@@ -2,6 +2,12 @@
   publish = "dist"
   command = "npm run build"
 
+# Node 24 for the build and, through it, the functions runtime (Netlify
+# runs functions on the build's Node version). Node 24 bundles OpenSSL 3.5,
+# so the AWS SDK (Athena, CloudWatch) uses hybrid post-quantum TLS.
+[build.environment]
+  NODE_VERSION = "24"
+
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
