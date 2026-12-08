@@ -889,9 +889,11 @@ open class SellwildAdView @JvmOverloads constructor(
      * flush) but no label, matching the web widget's payload, and is deduped by
      * [firstAdViewedGuard] so it lands once per surface mount even across refreshes.
      */
-    private fun emitAdRender() {
+    private fun emitAdRender(bidder: String? = null, cpm: Double? = null) {
         val q = SellwildEventQueue.shared(context)
-        q.track("adRenderSucceeded", label = zoneId.orEmpty())
+        // The Prebid-only path passes the winning bidder and CPM ([SellwildAdRender]).
+        val render = SellwildAdRender.of(bidder, cpm)
+        q.track(SellwildAdRender.EVENT, action = render.action, label = zoneId.orEmpty(), amount = render.amount)
         firstAdViewedGuard.fireOnce {
             q.track("firstAdViewed")
             android.util.Log.d(
@@ -1044,7 +1046,7 @@ open class SellwildAdView @JvmOverloads constructor(
             self.tightenPrebidSlot(w, h)
             self.listener?.onAdResize(self, w, h)
             self.listener?.onAdImpression(self, self.zoneId.orEmpty())
-            self.emitAdRender()
+            self.emitAdRender(bidder, response?.winningBid?.price)
             bannerView?.let { pb ->
                 val bid = response?.winningBid
                 self.monitorWithBoltive(

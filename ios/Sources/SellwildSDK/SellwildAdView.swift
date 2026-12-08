@@ -358,9 +358,10 @@ public final class SellwildAdView: UIView {
     /// Emit the per-render `adRenderSucceeded` (every render/refresh, unchanged)
     /// plus — once per ad surface — the web-parity `firstAdViewed`. The latter
     /// carries the same `attributes.code` (stamped in `sendEvent`) but no label,
-    /// matching the web widget, and is deduped by `firstAdViewedGuard`.
-    private func emitAdRender() {
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adRenderSucceeded", label: zoneId ?? ""))
+    /// matching the web widget, and is deduped by `firstAdViewedGuard`. The
+    /// Prebid-only path passes the winning bidder and CPM (SellwildAdRender).
+    private func emitAdRender(bidder: String? = nil, cpm: Double? = nil) {
+        SellwildAPIClient.shared.sendEvent(SellwildAdRender.event(zoneId: zoneId, bidder: bidder, cpm: cpm))
         firstAdViewedGuard.fireOnce {
             SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "firstAdViewed"))
             print("[SellwildEvents] firstAdViewed fired once for this ad surface (zone \(zoneId ?? ""))")
@@ -971,7 +972,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
         delegate?.sellwildAdViewDidLoad?(self)
         delegate?.sellwildAdView?(self, didRenderWithSize: renderedSize)
         delegate?.sellwildAdView?(self, didReceiveImpressionForZoneId: zoneId ?? "")
-        emitAdRender()
+        emitAdRender(bidder: bidder, cpm: bid.map { Double($0.price) })
         let adomain = (bid?.meta?["advertiserDomains"] as? [String])?.first
         monitorWithBoltive(bannerView, network: .prebid,
                            tag: .init(adUnitId: zoneId, advertiserId: adomain, sspRefreshCode: bidder),

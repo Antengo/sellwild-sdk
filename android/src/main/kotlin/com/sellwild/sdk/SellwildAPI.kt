@@ -269,6 +269,8 @@ data class SellwildEvent(
     val event: String,
     val action: String? = null,
     val label: String? = null,
+    /** The winning bid's CPM on a Prebid render ([SellwildAdRender]), as the web widget sends it. */
+    val amount: Double? = null,
     /**
      * Free-form passthrough bag that lands in BigQuery. The queue stamps
      * `platform` + `sdkVersion` here at flush time; any caller-supplied keys are
@@ -310,12 +312,12 @@ class SellwildEventQueue(context: Context) {
         }
     }
 
-    fun push(event: String, action: String? = null, label: String? = null) {
+    fun push(event: String, action: String? = null, label: String? = null, amount: Double? = null) {
         // track() pushes on the caller (main) thread while flush() drains on an
         // IO coroutine — guard the shared list so concurrent ad callbacks can't
         // trigger a ConcurrentModificationException / drop events.
         synchronized(queue) {
-            queue.add(SellwildEvent(event = event, action = action, label = label, uid = uid))
+            queue.add(SellwildEvent(event = event, action = action, label = label, amount = amount, uid = uid))
             trimLocked()
         }
     }
@@ -365,31 +367,7 @@ class SellwildEventQueue(context: Context) {
         var retry = false
         runCatching {
             val json = JSONArray().apply {
-                batch.forEach { e ->
-                    put(JSONObject().apply {
-                        put("event", e.event)
-                        e.action?.let { put("action", it) }
-                        e.label?.let { put("label", it) }
-                        put("uid", e.uid)
-                        put("createdTime", e.createdTime)
-                        // Stamp the analytics attributes bag ONCE. The events
-                        // pipeline reads `attributes.code` for partner attribution
-                        // (absent ⇒ the row lands as "Invalid") and `attributes.type`
-                        // for the ios/android discriminator (the events view does
-                        // JSON_EXTRACT(attributes,'type') → the `type` column);
-                        // `sdkVersion` rides along for an installed-base census.
-                        // Caller-supplied keys are preserved.
-                        put(
-                            "attributes",
-                            JSONObject().apply {
-                                e.attributes?.forEach { (k, v) -> put(k, v) }
-                                put("type", "android")
-                                put("sdkVersion", SellwildSDK.SDK_VERSION)
-                                partnerCode?.takeIf { it.isNotEmpty() }?.let { put("code", it) }
-                            },
-                        )
-                    })
-                }
+                batch.forEach { e -> put(eventJson(e, partnerCode)) }
             }
 
             val conn = URL(eventsUrl).openConnection() as HttpURLConnection
@@ -430,13 +408,40 @@ class SellwildEventQueue(context: Context) {
      * Fire-and-forget: queue one event and flush immediately. Mirrors iOS
      * `SellwildAPIClient.sendEvent` — call sites don't need their own scope.
      */
-    fun track(event: String, action: String? = null, label: String? = null) {
+    fun track(event: String, action: String? = null, label: String? = null, amount: Double? = null) {
         if (!enabled) return
-        push(event, action, label)
+        push(event, action, label, amount)
         scope.launch { flush() }
     }
 
     companion object {
+        /**
+         * One event as the events endpoint takes it. Stamps the analytics
+         * attributes bag ONCE. The events pipeline reads `attributes.code` for
+         * partner attribution (absent ⇒ the row lands as "Invalid") and
+         * `attributes.type` for the ios/android discriminator (the events view
+         * does JSON_EXTRACT(attributes,'type') → the `type` column);
+         * `sdkVersion` rides along for an installed-base census. Caller-supplied
+         * keys are preserved. `amount` (a render's CPM) only when set.
+         */
+        internal fun eventJson(e: SellwildEvent, partnerCode: String?): JSONObject = JSONObject().apply {
+            put("event", e.event)
+            e.action?.let { put("action", it) }
+            e.label?.let { put("label", it) }
+            e.amount?.let { put("amount", it) }
+            put("uid", e.uid)
+            put("createdTime", e.createdTime)
+            put(
+                "attributes",
+                JSONObject().apply {
+                    e.attributes?.forEach { (k, v) -> put(k, v) }
+                    put("type", "android")
+                    put("sdkVersion", SellwildSDK.SDK_VERSION)
+                    partnerCode?.takeIf { it.isNotEmpty() }?.let { put("code", it) }
+                },
+            )
+        }
+
         private const val MAX_QUEUE = 1000
         private const val MAX_BATCH = 100 // matches iOS maxEventBatch
         private const val RETRY_DELAY_MS = 10_000L
