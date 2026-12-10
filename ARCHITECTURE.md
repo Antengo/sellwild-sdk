@@ -254,10 +254,10 @@ flowchart TD
 
 | Platform | Package | Registry | Version | Status |
 |---|---|---|---|---|
-| TS core | `@sellwild/sdk-core` | npm | 1.7.0 | ✅ live |
-| React Native | `@sellwild/react-native-sdk` | npm | 1.7.0 | ✅ live |
-| iOS | `SellwildSDK` | CocoaPods + SPM | 1.7.0 | ✅ live |
-| Android | `com.sellwild:sdk` | `s3://maven.sellwild.com/releases/` | 1.7.0 | ✅ live |
+| TS core | `@sellwild/sdk-core` | npm | 1.9.0 (1.10.0 pending publish) | ✅ live |
+| React Native | `@sellwild/react-native-sdk` | npm | 1.9.0 (1.10.0 pending publish) | ✅ live |
+| iOS | `SellwildSDK` | SPM, CocoaPods from the git tag (trunk has up to 1.9.0) | 1.10.0 | ✅ live |
+| Android | `com.sellwild:sdk` | `s3://maven.sellwild.com/releases/` | 1.10.0 | ✅ live |
 
 **Open follow-ups**
 - iOS `load()` / Android three-call ceremony could collapse into the initializer.

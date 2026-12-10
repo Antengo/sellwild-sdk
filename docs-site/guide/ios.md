@@ -47,7 +47,7 @@ SellwildSDK requires `Google-Mobile-Ads-SDK` 12.0 or newer. If your project is s
 
 ## Installation
 
-The SDK is available through both Swift Package Manager and CocoaPods. SPM is the recommended path for new integrations. Pick one — don't mix them in the same project.
+The SDK is available through both Swift Package Manager and CocoaPods (from the release tag, see below). SPM is the recommended path for new integrations. Pick one — don't mix them in the same project.
 
 ### Swift Package Manager (recommended)
 
@@ -58,7 +58,7 @@ The SDK is available through both Swift Package Manager and CocoaPods. SPM is th
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-3. Set the dependency rule to **Up to Next Major Version** starting at `1.9.0`.
+3. Set the dependency rule to **Up to Next Major Version** starting at `1.10.0`.
 4. Select the **SellwildSDK** library product and add it to your app target.
 
 No credentials are required — the repository is public. Xcode will resolve `SellwildSDK`, `SellwildPrebidSDK` (our namespace-shaded Prebid Mobile), `Boltive`, `GoogleMobileAds`, and `GoogleUserMessagingPlatform` automatically.
@@ -69,7 +69,7 @@ If you prefer to declare the dependency in a `Package.swift` manifest:
 dependencies: [
     .package(
         url: "https://github.com/Antengo/sellwild-sdk.git",
-        from: "1.9.0"
+        from: "1.10.0"
     )
 ],
 targets: [
@@ -92,9 +92,11 @@ platform :ios, '13.0'
 target 'YourApp' do
   use_frameworks! :linkage => :static
 
-  pod 'SellwildSDK', '~> 1.9.0'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
 end
 ```
+
+CocoaPods trunk stopped accepting new versions on December 2, 2026, so SellwildSDK 1.10.0 and later are not on trunk. Point the pod at the release tag as above, and change the tag to upgrade. A version constraint such as `'~> 1.9.0'` still installs, but only up to 1.9.0. The SDK's dependencies (`SellwildPrebid`, Google Mobile Ads, Boltive) still come from trunk as usual. Swift Package Manager is the recommended path for new integrations.
 
 `:linkage => :static` is required because `Google-Mobile-Ads-SDK` and `GoogleUserMessagingPlatform` are distributed as static binaries.
 

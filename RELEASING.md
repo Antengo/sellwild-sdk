@@ -9,10 +9,10 @@ because we skipped steps below. Do not skip them.
 A release is complete only when ALL of these pass:
 
 - [ ] iOS SPM: fresh `swift package resolve` pulls the new version
-- [ ] iOS CocoaPods: `pod install --repo-update` in a **scratch project** (not this repo) installs the new version from the **public trunk**
+- [ ] iOS CocoaPods: `pod install --repo-update` in a **scratch project** (not this repo) installs the new version with `pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => 'X.Y.Z'` (CocoaPods trunk is read-only since 2026-12-02; see iOS Release Steps)
 - [ ] Android: new AAR resolves from `https://maven.sellwild.com` (not Maven Local), including its transitive `com.sellwild:PrebidMobile-*` fork deps
 - [ ] npm: `@sellwild/sdk-core` published before `@sellwild/react-native-sdk`, and a scratch RN app installs + builds
-- [ ] Coexistence smoke test: scratch Podfile with `pod 'PrebidMobile', '~> 3.0'` + `pod 'SellwildSDK'` builds with 0 errors
+- [ ] Coexistence smoke test: scratch Podfile with `pod 'PrebidMobile', '~> 3.0'` + the git-tag `pod 'SellwildSDK'` line builds with 0 errors
 - [ ] ObjC dual-import test: an **Objective-C** file with `@import PrebidMobile; @import SellwildPrebidSDK;` that *uses* types from both compiles clean (Swift-only tests miss "different definitions in different modules" errors — this is what broke 1.4.2 for WeatherBug)
 - [ ] Only after all of the above: notify partners
 
@@ -23,65 +23,53 @@ A release is complete only when ALL of these pass:
 | 1.4.1 | Updated Package.swift but not SellwildSDK.podspec — CocoaPods users (WeatherBug) couldn't install | Always update BOTH distribution files |
 | 1.4.2 | Tagged on GitHub but never ran `pod trunk push` — version didn't exist on the public trunk. Then the jsDelivr CDN purge webhook failed, hiding the fix for 30+ more minutes | Trunk-publish is a mandatory step; verify via scratch-project install, not `pod spec lint` |
 | 1.4.1 (tag) | Re-pointed an existing tag, poisoning partner caches | Never move a tag — cut a new version |
+| 1.10.0 | `pod trunk push` exited 0 but published nothing: CocoaPods trunk became read-only on 2026-12-02 | No trunk push; CocoaPods users install from the git tag. Check `pod trunk info`, never the push's exit code |
 | 1.4.2 | Public @objc types (AdUnit, ResultCode, etc.) kept upstream ObjC names — WeatherBug's ObjC code importing both modules got "different definitions in different modules". Our coexistence test was Swift-only and never caught it | ObjC dual-import compile test is part of the Definition of Done; fixed in 1.4.3 via `@objc(SWPB*)` names |
 
 ## iOS Release Steps
 
-### 1. Fork repo first (Antengo/sellwild-prebid-mobile-ios) — only if it changed
+**CocoaPods trunk is read-only since 2026-12-02.** It accepts no new podspecs; everything already on it stays installable (SellwildSDK up to 1.9.0, SellwildPrebid / SellwildPrebidGAMEventHandlers up to 1.4.5). `pod trunk push` still exits 0 while publishing nothing. So the git tag is the whole iOS release: SPM resolves it, and CocoaPods users point their Podfile at it:
 
-```bash
-# Bump version in ALL podspecs: SellwildPrebid.podspec,
-# SellwildPrebidGAMEventHandlers.podspec, SellwildPrebidAdMobAdapters.podspec,
-# SellwildPrebidMAXAdapters.podspec
-git commit -am "chore: bump to X.Y.Z" && git tag X.Y.Z && git push origin master --tags
-
-# Publish to trunk IN DEPENDENCY ORDER (--synchronous waits for indexing):
-pod trunk push SellwildPrebid.podspec --allow-warnings
-pod trunk push SellwildPrebidGAMEventHandlers.podspec --allow-warnings --synchronous
+```ruby
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => 'X.Y.Z'
 ```
+
+The podspec still has to be right, because CocoaPods reads `SellwildSDK.podspec` from the tag.
+
+### 1. Fork repo (Antengo/sellwild-prebid-mobile-ios) — only if it changed
+
+Bump all four podspecs (`SellwildPrebid`, `SellwildPrebidGAMEventHandlers`, `SellwildPrebidAdMobAdapters`, `SellwildPrebidMAXAdapters`) and `Package.swift`, tag, push. A new fork version can't reach trunk either, so CocoaPods users would also need `pod 'SellwildPrebid'` and `pod 'SellwildPrebidGAMEventHandlers'` lines pointing at the fork's tag. Not tried yet: test it in the scratch project before relying on it.
 
 ### 2. This repo (sellwild-sdk)
 
-```bash
-# Bump version in BOTH files:
-#   - SellwildSDK.podspec  (s.version AND the SellwildPrebid dependency pins)
-#   - Package.swift        (fork dependency pin)
-git commit -am "chore: release X.Y.Z" && git tag X.Y.Z && git push origin main --tags
-
-pod trunk push SellwildSDK.podspec --allow-warnings --synchronous
-```
-
-### 3. Verify (mandatory, from a scratch project)
+Bump the version in the files listed in Hard Rules (podspec `s.version`, and the fork pins in the podspec and `Package.swift` if the fork changed). Merge the release PR, then tag the merge commit:
 
 ```bash
-mkdir /tmp/release-check && cd /tmp/release-check
-# Podfile: platform :ios, '13.0'; target with use_frameworks! :linkage => :static
-# and: pod 'PrebidMobile', '~> 3.0'   +   pod 'SellwildSDK', '~> X.Y.Z'
-pod install --repo-update        # must resolve X.Y.Z from trunk
-xcodebuild build ...             # must succeed with 0 errors
+git tag -a X.Y.Z <merge-sha> -F <message-file> && git push origin refs/tags/X.Y.Z
 ```
 
-If `pod install` can't find the version but `pod trunk info SellwildSDK` shows it:
-the CDN is stale. Purge the shard manually:
+### 3. Verify (mandatory, from scratch projects)
 
-```bash
-# shard = first 3 hex chars of md5 of the pod name
-M=$(printf '%s' "SellwildSDK" | md5)
-curl "https://purge.jsdelivr.net/cocoa/all_pods_versions_${M:0:1}_${M:1:1}_${M:2:1}.txt"
-# repeat for SellwildPrebid and SellwildPrebidGAMEventHandlers
-```
+- **SPM:** a package with `.package(url: "https://github.com/Antengo/sellwild-sdk.git", exact: "X.Y.Z")`; `swift package resolve` must pin the tagged commit, and a simulator build must succeed.
+- **CocoaPods:** a Podfile with `use_frameworks! :linkage => :static`, `pod 'PrebidMobile', '~> 3.0'` and the git-tag `SellwildSDK` line, plus an Objective-C file that `@import`s both `PrebidMobile` and `SellwildPrebidSDK` and uses types from each. `pod install --repo-update` must install X.Y.Z and the build must have 0 errors.
+
+**Xcode 27:** pods that target iOS below 15 fail to build for the simulator. Scratch Podfiles need `platform :ios, '15.0'` and a `post_install` hook that raises every pod target's `IPHONEOS_DEPLOYMENT_TARGET` to 15.0.
 
 ## Android Release Steps
 
 ```bash
 # 1. Bump version in build.gradle.kts (publishing block)
-# 2. Publish with Android Studio's Java 17 (system Java 25 breaks Gradle):
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+# 2. Publish with a Java 17 JDK (system Java 25 breaks Gradle), from the tag:
+JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home" \
   ./gradlew publishReleasePublicationToMavenLocal
 
-# 3. Sync to the public Maven repo:
-aws s3 sync ~/.m2/repository/com/sellwild/ s3://maven.sellwild.com/releases/com/sellwild/ \
-  --cache-control "max-age=86400,public"
+# 3. Upload ONLY the new version folder. Maven Local's metadata lists just the
+#    new version, so never sync it over the bucket's maven-metadata.xml:
+aws s3 sync ~/.m2/repository/com/sellwild/sdk/X.Y.Z/ s3://maven.sellwild.com/releases/com/sellwild/sdk/X.Y.Z/ \
+  --cache-control "max-age=86400,public" --exclude "maven-metadata-local.xml*"
+#    Then download the bucket's sdk/maven-metadata.xml, add X.Y.Z to <versions>,
+#    set <latest>/<release> to X.Y.Z and <lastUpdated> to now (UTC), regenerate
+#    its .md5/.sha1/.sha256/.sha512 (bare hash, no newline) and upload all five.
 
 # 4. Invalidate CloudFront (distribution E16P8KJDWTNW2W):
 aws cloudfront create-invalidation --distribution-id E16P8KJDWTNW2W --paths "/releases/com/sellwild/*"
@@ -131,6 +119,7 @@ against them (`react-native/android/build.gradle` pins `com.sellwild:sdk`, and
 # 2. Core FIRST. RN imports core APIs (eventQueue.setPlatform, SellwildGeo /
 #    SellwildEid types) at module load, so publishing RN against an older core
 #    crashes host apps on launch.
+# npm publishing needs the package owner's login and authenticator approval.
 cd core && npm run typecheck && npm run test:smoke
 npm publish --access public          # prepublishOnly runs the tsc build
 npm view @sellwild/sdk-core version  # expect X.Y.Z
@@ -148,13 +137,14 @@ npm view @sellwild/react-native-sdk version  # expect X.Y.Z
 npm install --legacy-peer-deps && git commit -am "chore(rn): refresh lockfile for core X.Y.Z"
 ```
 
-Verify in a scratch RN app: `npm install @sellwild/react-native-sdk@X.Y.Z`, then
-build both platforms. Import errors or unresolved native symbols mean a version
+Verify in a scratch RN app: `npm install @sellwild/react-native-sdk@X.Y.Z`, add the
+git-tag `pod 'SellwildSDK'` line to `ios/Podfile` (the RN pod requires
+`SellwildSDK >= X.Y.Z`, which isn't on trunk), then build both platforms. Import errors or unresolved native symbols mean a version
 pin above was missed.
 
 ## Hard Rules
 
 1. **Never move an existing tag.** Cut a new patch version instead.
 2. **Never announce a release based on `pod spec lint` or a local build.** Only a clean-environment install counts.
-3. **Version numbers stay in lockstep** across podspec, Package.swift, build.gradle.kts, both package.json files, and the RN bridge's `com.sellwild:sdk` pin.
-4. **Fork before SDK.** The fork's pods must be on trunk before SellwildSDK's podspec (which pins them) can validate.
+3. **Version numbers stay in lockstep** across `SellwildSDK.podspec`, `android/build.gradle.kts`, `SDK_VERSION` in `SellwildSDK.kt` and `core/src/config.ts`, `sdkVersion` in `SellwildRemoteConfig.swift`, both `package.json` files (and RN's `@sellwild/sdk-core` range), the RN bridge's `com.sellwild:sdk` pin, and the README install line. `Package.swift` pins only the fork.
+4. **Fork before SDK.** Tag and release the fork before the SDK version that pins it.

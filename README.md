@@ -97,12 +97,12 @@ function ListingsScreen() {
 
 **Swift Package Manager** — add to `Package.swift`:
 ```swift
-.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.7.0")
+.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.10.0")
 ```
 
-**CocoaPods:**
+**CocoaPods** (1.10.0+ is not on trunk, so point at the release tag):
 ```ruby
-pod 'SellwildSDK', '~> 1.8'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
 ```
 
 **UIKit:**

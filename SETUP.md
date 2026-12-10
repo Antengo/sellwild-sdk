@@ -106,14 +106,14 @@ module.exports = {
 
 In Xcode: File → Add Package Dependencies → enter:
 ```
-https://github.com/sellwild/sdk-ios.git
+https://github.com/Antengo/sellwild-sdk.git
 ```
-Select version `1.0.0` and add `SellwildSDK` to your target.
+Select version `1.10.0` (Up to Next Major) and add `SellwildSDK` to your target.
 
 **CocoaPods:**
 ```ruby
-# Podfile
-pod 'SellwildSDK', '~> 1.0'
+# Podfile: 1.10.0+ is not on CocoaPods trunk, so point at the release tag
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
 ```
 Then run `pod install`.
 
