@@ -40,6 +40,8 @@ All three platform SDKs:
 npm install @sellwild/react-native-sdk
 ```
 
+Android also needs `maven { url "https://maven.sellwild.com/releases" }` in the root `android/build.gradle` repositories, and iOS needs the git-tag `pod 'SellwildSDK'` line shown under iOS below. See the [React Native guide](docs-site/guide/react-native.md#installation) for both, and for the Kotlin 1.9 setting.
+
 **All-in-one native feed (listings + interleaved ads):**
 ```tsx
 import { configure, SellwildFeed } from '@sellwild/react-native-sdk'
@@ -97,12 +99,12 @@ function ListingsScreen() {
 
 **Swift Package Manager** — add to `Package.swift`:
 ```swift
-.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.10.0")
+.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.10.1")
 ```
 
 **CocoaPods** (1.10.0+ is not on trunk, so point at the release tag):
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
 ```
 
 **UIKit:**
@@ -157,7 +159,7 @@ struct ContentView: View {
 Add to `build.gradle.kts`:
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.10.0")
+    implementation("com.sellwild:sdk:1.10.1")
 }
 ```
 

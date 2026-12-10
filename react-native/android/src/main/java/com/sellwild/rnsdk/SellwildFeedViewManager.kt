@@ -237,7 +237,8 @@ class SellwildFeedViewManager : SimpleViewManager<SellwildFeedView>() {
             // Apply the raw CDN payload first.
             if (map.hasKey("remote") && !map.isNull("remote")) {
                 val remoteMap = map.getMap("remote")!!.toHashMap()
-                val remoteJson = JSONObject(remoteMap)
+                // Cast: on RN 0.76+ toHashMap() returns HashMap<String, Any> (see the banner manager).
+                val remoteJson = JSONObject(remoteMap as Map<*, *>)
                 config = SellwildSDK.apply(remoteJson, config).copy(
                     remoteJson = remoteJson.toString()
                 )

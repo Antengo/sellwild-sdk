@@ -66,7 +66,7 @@ No other peer packages are required. Every SDK surface is native, so `react-nati
 From 1.10.0, the native iOS SDK is not on CocoaPods trunk (trunk stopped accepting new versions on December 2, 2026). Add this line inside your app target in `ios/Podfile`, using the same version as the npm package:
 
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
 ```
 
 Then install:
@@ -81,9 +81,41 @@ If you are using the New Architecture, ensure your Podfile includes:
 ENV['RCT_NEW_ARCH_ENABLED'] = '1'
 ```
 
-### 3. Android -- Auto-linking
+### 3. Android -- Gradle setup
 
-No additional steps are required. React Native auto-linking resolves the Sellwild RN bridge automatically during the Gradle build.
+React Native auto-linking adds the Sellwild bridge to your Gradle build. The native Android SDK it depends on, `com.sellwild:sdk`, is published to Sellwild's own Maven repository, so your app's root `android/build.gradle` must list that repository:
+
+```groovy
+allprojects {
+    repositories {
+        maven { url "https://maven.sellwild.com/releases" }
+    }
+}
+```
+
+Without it the build fails with `Could not find com.sellwild:sdk:<version>`.
+
+**If your app uses Kotlin 1.9** (React Native 0.76 and earlier set `kotlinVersion = "1.9.x"` in `android/build.gradle`), also pin the Kotlin standard library to your own Kotlin version, inside the same `allprojects` block:
+
+```groovy
+allprojects {
+    repositories {
+        maven { url "https://maven.sellwild.com/releases" }
+    }
+    configurations.all {
+        resolutionStrategy.eachDependency { details ->
+            if (details.requested.group == 'org.jetbrains.kotlin' &&
+                details.requested.name.startsWith('kotlin-stdlib')) {
+                details.useVersion(rootProject.ext.kotlinVersion)
+            }
+        }
+    }
+}
+```
+
+The Android SDK is built with Kotlin 2.1 but emits class files that Kotlin 1.9 can read. Its dependency on `kotlin-stdlib` 2.1 would otherwise raise your app's standard library to 2.1, and the Kotlin 1.9 compiler then fails on your own code with `was compiled with an incompatible version of Kotlin`. The older standard library is safe at runtime.
+
+**React Native 0.76 and later need SDK 1.10.1 or later.** Earlier versions of the Android bridge fail to compile there with `Java type mismatch ... Use explicit cast`.
 
 Confirm auto-linking registered the package:
 
@@ -1282,6 +1314,14 @@ npx react-native start --reset-cache
 ```
 
 If developing against a local SDK checkout, ensure `extraNodeModules` is configured in `metro.config.js` (see [Metro Configuration](#metro-configuration)).
+
+---
+
+### Android build fails after installing the package
+
+- `Could not find com.sellwild:sdk:<version>`: add `https://maven.sellwild.com/releases` to the repositories in your root `android/build.gradle`. See [step 3 of Installation](#_3-android-gradle-setup).
+- `was compiled with an incompatible version of Kotlin. The actual metadata version is 2.1.0`: your app uses Kotlin 1.9. Add the `kotlin-stdlib` pin from the same step.
+- `Java type mismatch ... Use explicit cast` in `SellwildBannerViewManager.kt` or `SellwildFeedViewManager.kt`: upgrade to `@sellwild/react-native-sdk` 1.10.1 or later.
 
 ---
 

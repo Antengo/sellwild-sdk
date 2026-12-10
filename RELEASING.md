@@ -23,6 +23,7 @@ A release is complete only when ALL of these pass:
 | 1.4.1 | Updated Package.swift but not SellwildSDK.podspec — CocoaPods users (WeatherBug) couldn't install | Always update BOTH distribution files |
 | 1.4.2 | Tagged on GitHub but never ran `pod trunk push` — version didn't exist on the public trunk. Then the jsDelivr CDN purge webhook failed, hiding the fix for 30+ more minutes | Trunk-publish is a mandatory step; verify via scratch-project install, not `pod spec lint` |
 | 1.4.1 (tag) | Re-pointed an existing tag, poisoning partner caches | Never move a tag — cut a new version |
+| 1.10.0 | The RN Android bridge didn't compile on React Native 0.76 (`JSONObject(HashMap<String, Any>)` needs a cast), and the RN guide omitted the Maven repository and the Kotlin 1.9 stdlib pin. Only the RN 0.74 demo app had ever built it | Scratch RN app on the current CLI is part of the RN verification; fixed in 1.10.1 |
 | 1.10.0 | `pod trunk push` exited 0 but published nothing: CocoaPods trunk became read-only on 2026-12-02 | No trunk push; CocoaPods users install from the git tag. Check `pod trunk info`, never the push's exit code |
 | 1.4.2 | Public @objc types (AdUnit, ResultCode, etc.) kept upstream ObjC names — WeatherBug's ObjC code importing both modules got "different definitions in different modules". Our coexistence test was Swift-only and never caught it | ObjC dual-import compile test is part of the Definition of Done; fixed in 1.4.3 via `@objc(SWPB*)` names |
 
@@ -137,10 +138,17 @@ npm view @sellwild/react-native-sdk version  # expect X.Y.Z
 npm install --legacy-peer-deps && git commit -am "chore(rn): refresh lockfile for core X.Y.Z"
 ```
 
-Verify in a scratch RN app: `npm install @sellwild/react-native-sdk@X.Y.Z`, add the
-git-tag `pod 'SellwildSDK'` line to `ios/Podfile` (the RN pod requires
-`SellwildSDK >= X.Y.Z`, which isn't on trunk), then build both platforms. Import errors or unresolved native symbols mean a version
-pin above was missed.
+Verify in a scratch RN app made with the current React Native CLI (not only the
+repo's demo app, which is on RN 0.74): `npm install @sellwild/react-native-sdk@X.Y.Z`,
+add the git-tag `pod 'SellwildSDK'` line to `ios/Podfile` (the RN pod requires
+`SellwildSDK >= X.Y.Z`, which isn't on trunk), add the Maven repository (and the
+`kotlin-stdlib` pin on Kotlin 1.9) from the React Native guide's Android Gradle setup
+to `android/build.gradle`, then build both platforms. Import errors or unresolved
+native symbols mean a version pin above was missed.
+
+On this release machine (Xcode 27), React Native 0.76's `fmt` pod also needs
+`CLANG_CXX_LANGUAGE_STANDARD = c++17`, set after `react_native_post_install` in the
+scratch Podfile. That's a local workaround, not a partner step.
 
 ## Hard Rules
 
