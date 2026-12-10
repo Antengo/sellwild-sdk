@@ -6,6 +6,10 @@
 // tuned from the CDN with no app release:
 //   - Global:   BANNER_SIZES           (["300x250","320x50"] or [[300,250],[320,50]])
 //   - Per-zone: BANNER_SIZES_BY_ZONE   ({ "<zoneId>": ["300x250","320x50"] })
+//   - Tablets:  BANNER_SIZES_TABLET, same shape as BANNER_SIZES. On a tablet
+//     (smallest screen width >= 600dp) it replaces both keys above when set;
+//     otherwise the normal keys apply. Lets bigger sizes (e.g. 300x600) go to
+//     tablets only, since a phone would reserve the space.
 //
 // The primary size (the AdSize the host passes to SellwildAdView) is always
 // included and always first; remote entries are additional. Applied to all
@@ -34,21 +38,24 @@ object SellwildAdSizes {
     /**
      * Ordered, de-duplicated size set for a placement: [primary] first, then any
      * remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` entries (per-zone overrides
-     * global). Returns `[primary]` when nothing is configured.
+     * global). On a tablet, `BANNER_SIZES_TABLET` wins when set. Returns
+     * `[primary]` when nothing is configured.
      */
-    fun resolve(remoteJson: String?, zoneId: String?, primary: Size): List<Size> {
+    fun resolve(remoteJson: String?, zoneId: String?, primary: Size, isTablet: Boolean = false): List<Size> {
         val out = LinkedHashSet<Size>()
         out.add(primary)
 
         val obj = remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return out.toList()
 
+        fun value(key: String): Any? = if (obj.has(key) && !obj.isNull(key)) obj.get(key) else null
         val raw: Any? = run {
+            if (isTablet) value("BANNER_SIZES_TABLET")?.let { return@run it }
             if (zoneId != null) {
                 obj.optJSONObject("BANNER_SIZES_BY_ZONE")?.let { byZone ->
                     if (byZone.has(zoneId) && !byZone.isNull(zoneId)) return@run byZone.get(zoneId)
                 }
             }
-            if (obj.has("BANNER_SIZES") && !obj.isNull("BANNER_SIZES")) obj.get("BANNER_SIZES") else null
+            value("BANNER_SIZES")
         }
         parseList(raw).forEach { if (it.width > 0 && it.height > 0) out.add(it) }
         return out.toList()
@@ -60,6 +67,12 @@ object SellwildAdSizes {
      * auction may return, so a fallback never clips (including on prebidOnly,
      * where the winning creative size isn't surfaced back to the SDK).
      */
+    /** Smallest screen width (dp) at which a device gets the tablet size keys. */
+    const val TABLET_MIN_WIDTH_DP = 600
+
+    /** Whether a device with this smallest screen width gets the tablet keys. */
+    fun isTablet(smallestScreenWidthDp: Int): Boolean = smallestScreenWidthDp >= TABLET_MIN_WIDTH_DP
+
     fun boundingSize(sizes: List<Size>): Size =
         Size(sizes.maxOfOrNull { it.width } ?: 0, sizes.maxOfOrNull { it.height } ?: 0)
 

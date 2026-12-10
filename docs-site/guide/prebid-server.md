@@ -443,7 +443,7 @@ The SDK supports the **Prebid native ad format**. Unlike banner/outstream (auto-
 or per placement:
 
 ```json
-{ "NATIVE_ENABLED_BY_ZONE": { "280": true } }
+{ "NATIVE_ENABLED_BY_ZONE": { "acme-mobile-ios": true } }
 ```
 
 Precedence mirrors `AD_STACK` / `VIDEO_ENABLED`: global flag, then per-zone.
@@ -469,7 +469,7 @@ Native has no protocol max-height (the image asset carries only `w/h/wmin/hmin`,
 { "NATIVE_MAX_HEIGHT": 300 }
 ```
 ```json
-{ "NATIVE_MAX_HEIGHT_BY_ZONE": { "280": 360 } }
+{ "NATIVE_MAX_HEIGHT_BY_ZONE": { "acme-mobile-ios": 360 } }
 ```
 
 Unset defaults to the placement slot height, so the view is always bounded. Under the cap the **main image absorbs the squeeze** while title / sponsoredBy / body / CTA keep their size — a tight cap never clips the CTA. On React Native the slot **tracks the rendered height automatically** (see [Dynamic Slot Sizing](#dynamic-slot-sizing)), so a cap larger than the slot renders taller with no extra wiring.
@@ -495,10 +495,20 @@ A placement can request more than one banner size in a single auction so demand 
 or per placement:
 
 ```json
-{ "BANNER_SIZES_BY_ZONE": { "280": ["300x250", "320x50"] } }
+{ "BANNER_SIZES_BY_ZONE": { "acme-mobile-ios": ["300x250", "320x50"] } }
 ```
 
 The placement **primary** (the `AdSize` the host passes to the ad view) is always requested and always first; `BANNER_SIZES` entries are additional. Accepts `"WxH"` strings or `[w,h]` pairs; per-zone overrides global.
+
+**What a zone ID is.** The keys ending in `_BY_ZONE` are keyed by zone ID: the ad slot ID the app config gives each placement, from `MOBILE_ZID_IOS` / `MOBILE_ZID_ANDROID` (or the shared `MOBILE_ZID`), for example `acme-mobile-ios`. It is also the Prebid Server stored imp ID. iOS and Android have different zone IDs, so a `_BY_ZONE` entry can also set one platform apart. An app with a single placement per platform can use the global key instead.
+
+**Tablet sizes (release after 1.9.0).** `BANNER_SIZES_TABLET` has the same shape as `BANNER_SIZES` and applies only on tablets: iPad on iOS, a smallest screen width of 600dp or more on Android (React Native follows the platform). On a tablet it replaces both `BANNER_SIZES` and `BANNER_SIZES_BY_ZONE` when set; when it isn't set, tablets use the normal keys. Use it for sizes that need room, such as 300×600, so phones don't reserve that space:
+
+```json
+{ "BANNER_SIZES_TABLET": ["300x600", "336x280", "300x250", "320x50"] }
+```
+
+Older SDK versions ignore it. Sizes the app sends override the size list in the Prebid Server stored imp, so no server change is needed to offer them.
 
 ### Applies to all three stacks
 
@@ -512,7 +522,16 @@ The GAM path is well-supported; the Prebid-bid and `prebidOnly` multi-size calls
 
 ### Slot sizing
 
-With multiple sizes the rendered height varies by which size wins. In `both`/`gamOnly` GAM resizes the slot; in `prebidOnly` the `BannerView` renders the winning size. On React Native the `<SellwildBanner>` resizes itself to match — see below.
+With multiple sizes the rendered size varies by which size wins, and the **container around the ad view** has to follow it, or a bigger creative clips. Who does that depends on the surface:
+
+| Surface | Follows the winning size? |
+|---------|---------------------------|
+| `SellwildFeedView` ad rows, Android | Yes: the ad view is `WRAP_CONTENT` and `onAdResize` re-measures the row. |
+| `SellwildFeedView` ad rows, iOS | Yes, from the release after 1.9.0: the row starts at the primary size and follows `didRenderWithSize` (`AdRowCell` in `SellwildFeedView.swift`, via `SellwildAdSizes.feedSlotSize`). Earlier iOS versions lock the ad to the primary size, so a bigger creative clips; only offer them sizes no bigger than the primary. |
+| `<SellwildBanner>` (React Native) | Yes, automatically (see below). |
+| A `SellwildAdView` the host places itself | Only if the host resizes its container from `didRenderWithSize` / `onAdResize`. |
+
+The feed's other resize, swapping a full-width listing card in when an ad doesn't fill, is separate: it switches the row between the fixed ad slot and the card, and on its own never fits the slot to a creative. Inside the ad view itself, GAM resizes in `both`/`gamOnly` and the `BannerView` renders the winning size in `prebidOnly`.
 
 ---
 
@@ -527,7 +546,7 @@ Native hosts resize their container from this callback. **React Native handles i
 
 **No-clip baseline.** The slot starts at the **bounding box of the requested size set** — `max(width) × max(height)` across the primary and any `BANNER_SIZES` fallbacks — not the primary alone. Fallbacks can be *wider* than the primary (a `320×50` fallback in a `300×250` request: 320 > 300) or taller, so reserving the bounding box guarantees no clip in any dimension before/without the resize callback (`SellwildAdSizes.boundingSize` on native; computed in JS on RN). The callback then reports the **actual** size so the slot can tighten.
 
-Reported size by path: `both`/`gamOnly` → the winning GAM creative size; native → the capped template height; `prebidOnly` banner → the winning creative's size (iOS reports the winning bid's `w`/`h`; Android reports the rendered creative size), so the slot tightens to it. Feed ad rows are not yet self-sizing.
+Reported size by path: `both`/`gamOnly` → the winning GAM creative size; native → the capped template height; `prebidOnly` banner → the winning creative's size (iOS reports the winning bid's `w`/`h`; Android reports the rendered creative size), so the slot tightens to it. `SellwildFeedView` ad rows use this callback themselves (Android always; iOS from the release after 1.9.0), so feed hosts need no code; see **Slot sizing** above.
 
 **Bids without a size (1.8.1+).** Some bidders omit `w`/`h`. For those renders the SDK reports the placement's **primary** size instead of 0×0, so a host that sizes its slot from the callback never collapses it. Each time this happens it emits an **`adSizeMissing`** analytics event (`label` = zone, `action` = the bidder from `hb_bidder`, or `unknown`).
 

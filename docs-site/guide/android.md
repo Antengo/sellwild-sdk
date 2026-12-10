@@ -908,6 +908,8 @@ A placement can request additional banner sizes (`BANNER_SIZES` / `BANNER_SIZES_
 
 See **[Multi-Size Banners](./prebid-server.md#multi-size-banners)** for the config format and per-stack behavior.
 
+Tablets (smallest screen width 600dp or more) read `BANNER_SIZES_TABLET` first, so bigger sizes can go to tablets only. Feed ad rows resize to the creative that rendered.
+
 ## House ads
 
 `SellwildAdView` renders a **house-ad backdrop** behind the ad slot. It shows through only when a paid creative is absent — a no-fill, or the transient blank while a `prebidOnly` slot tears down one creative and renders the next on refresh. When a real creative renders it covers the backdrop, so the slot auto-reverts to the paid ad. In practice this **removes the "ad goes blank then pops back" flash on the `prebidOnly` refresh path** and **backfills no-fills** with your own inventory.

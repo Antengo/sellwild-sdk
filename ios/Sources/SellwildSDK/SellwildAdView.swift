@@ -98,12 +98,14 @@ public final class SellwildAdView: UIView {
     }
 
     /// The banner size set for this placement — the `adSize` primary plus any
-    /// remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` fallbacks (primary first).
+    /// remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` fallbacks (primary first),
+    /// or `BANNER_SIZES_TABLET` on an iPad when set.
     private var resolvedAdSizes: [CGSize] {
         SellwildAdSizes.resolve(
             remoteValues: config.remoteValues,
             zoneId: zoneId,
-            primary: adSize.cgSize
+            primary: adSize.cgSize,
+            isTablet: SellwildAdSizes.isTabletDevice
         )
     }
 

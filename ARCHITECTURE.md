@@ -228,7 +228,7 @@ flowchart TD
 
     subgraph iOS["Swift"]
         iOS1["let config = await SellwildSDK.configure(partnerCode:, slug:)"]
-        iOS2["let adView = SellwildAdView(config: config, adSize: .mrec, zoneId: '280')"]
+        iOS2["let adView = SellwildAdView(config: config, adSize: .mrec, zoneId: 'acme-mobile-ios')"]
         iOS3["view.addSubview(adView)"]
         iOS4["adView.load()  ← required, separate call"]
         iOS1 --> iOS2 --> iOS3 --> iOS4
@@ -237,7 +237,7 @@ flowchart TD
     subgraph Android["Kotlin"]
         AND1["val config = SellwildSDK.configure(partnerCode, slug)"]
         AND2["val adView = SellwildAdView(context)"]
-        AND3["adView.setup(config, AdSize.MREC_300x250, zoneId = '280')"]
+        AND3["adView.setup(config, AdSize.MREC_300x250, zoneId = 'acme-mobile-android')"]
         AND4["adView.load()  ← required, separate call"]
         AND1 --> AND2 --> AND3 --> AND4
     end

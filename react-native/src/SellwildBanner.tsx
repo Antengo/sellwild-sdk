@@ -1,5 +1,5 @@
 import React from 'react'
-import { Platform, requireNativeComponent, UIManager, StyleProp, ViewStyle, View, Text, StyleSheet, NativeSyntheticEvent } from 'react-native'
+import { Dimensions, Platform, requireNativeComponent, UIManager, StyleProp, ViewStyle, View, Text, StyleSheet, NativeSyntheticEvent } from 'react-native'
 import { resolveAdStack, type SellwildConfig, type AdSize } from '@sellwild/sdk-core'
 import { toNativeConfig } from './nativeConfig'
 
@@ -35,6 +35,23 @@ function parseSizeList(raw: unknown): Array<{ width: number; height: number }> {
     }
   }
   return out
+}
+
+// Whether this device reads BANNER_SIZES_TABLET. Mirrors the native
+// SDKs: iPad on iOS; smallest screen side >= 600dp on Android.
+function isTabletDevice(): boolean {
+  if (Platform.OS === 'ios') return Boolean((Platform as { isPad?: boolean }).isPad)
+  const { width, height } = Dimensions.get('screen')
+  return Math.min(width, height) >= 600
+}
+
+// The configured size list for a zone: per-zone, then global.
+function lookupSizes(remote: Record<string, unknown>, key: string, zoneId: string): unknown {
+  const byZone = remote[`${key}_BY_ZONE`]
+  const zoned = byZone && typeof byZone === 'object'
+    ? (byZone as Record<string, unknown>)[zoneId]
+    : undefined
+  return zoned ?? remote[key] ?? undefined
 }
 
 // ─── Native component bridge ─────────────────────────────────────────────────
@@ -118,7 +135,8 @@ export function SellwildBanner({
   const dim = AD_DIMENSIONS[size]
 
   // The widest/tallest size the auction may return for this placement: the
-  // primary plus any BANNER_SIZES / BANNER_SIZES_BY_ZONE fallbacks. We reserve
+  // primary plus any BANNER_SIZES / BANNER_SIZES_BY_ZONE fallbacks (or the
+  // BANNER_SIZES_TABLET on a tablet, matching native). We reserve
   // this as the slot's baseline so a wider or taller fallback creative — e.g. a
   // 320x50 winning a 300-wide MREC request, where 320 > 300 — never clips
   // before, or without, the onAdResize callback. This also covers the Android
@@ -126,11 +144,11 @@ export function SellwildBanner({
   // creative size (so onAdResize can't shrink it back down there).
   const baseline = React.useMemo(() => {
     const remote = (config.remote ?? {}) as Record<string, unknown>
-    const byZone = remote['BANNER_SIZES_BY_ZONE']
-    const zoned = byZone && typeof byZone === 'object'
-      ? (byZone as Record<string, unknown>)[String(zoneId)]
-      : undefined
-    const sizes = [dim, ...parseSizeList(zoned ?? remote['BANNER_SIZES'])]
+    const zone = String(zoneId)
+    // Same order as native SellwildAdSizes.resolve: BANNER_SIZES_TABLET first on a tablet.
+    const raw = (isTabletDevice() ? remote['BANNER_SIZES_TABLET'] ?? undefined : undefined)
+      ?? lookupSizes(remote, 'BANNER_SIZES', zone)
+    const sizes = [dim, ...parseSizeList(raw)]
     return {
       width: Math.max(...sizes.map((s) => s.width)),
       height: Math.max(...sizes.map((s) => s.height)),
