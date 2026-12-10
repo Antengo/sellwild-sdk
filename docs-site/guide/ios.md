@@ -58,7 +58,7 @@ The SDK is available through both Swift Package Manager and CocoaPods (from the 
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-3. Set the dependency rule to **Up to Next Major Version** starting at `1.10.0`.
+3. Set the dependency rule to **Up to Next Major Version** starting at `1.10.1`.
 4. Select the **SellwildSDK** library product and add it to your app target.
 
 No credentials are required — the repository is public. Xcode will resolve `SellwildSDK`, `SellwildPrebidSDK` (our namespace-shaded Prebid Mobile), `Boltive`, `GoogleMobileAds`, and `GoogleUserMessagingPlatform` automatically.
@@ -69,7 +69,7 @@ If you prefer to declare the dependency in a `Package.swift` manifest:
 dependencies: [
     .package(
         url: "https://github.com/Antengo/sellwild-sdk.git",
-        from: "1.10.0"
+        from: "1.10.1"
     )
 ],
 targets: [
@@ -92,7 +92,7 @@ platform :ios, '13.0'
 target 'YourApp' do
   use_frameworks! :linkage => :static
 
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
 end
 ```
 

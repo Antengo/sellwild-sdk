@@ -34,6 +34,14 @@ yarn add @sellwild/react-native-sdk
 
 ### 2. iOS — install pods (React Native 0.60+, auto-linking handles the native module)
 
+The native iOS SDK is not on CocoaPods trunk from 1.10.0, so add this inside your app target in `ios/Podfile`, with the same version as the npm package:
+
+```ruby
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
+```
+
+Then:
+
 ```bash
 cd ios && pod install
 ```
@@ -47,7 +55,21 @@ If you see `NSAllowsArbitraryLoads` warnings, add to `ios/YourApp/Info.plist`:
 </dict>
 ```
 
-### 3. Android — allow cleartext traffic (for ad networks that still use HTTP)
+### 3. Android — add the Sellwild Maven repository
+
+In the root `android/build.gradle`:
+
+```groovy
+allprojects {
+    repositories {
+        maven { url "https://maven.sellwild.com/releases" }
+    }
+}
+```
+
+Apps on Kotlin 1.9 (React Native 0.76 and earlier) also need a `kotlin-stdlib` pin; see [Android Gradle setup](docs-site/guide/react-native.md#_3-android-gradle-setup) in the React Native guide.
+
+### 4. Android — allow cleartext traffic (for ad networks that still use HTTP)
 
 In `android/app/src/main/AndroidManifest.xml`:
 ```xml
@@ -58,7 +80,7 @@ In `android/app/src/main/AndroidManifest.xml`:
 
 Or use a Network Security Config for finer control (see Android section below).
 
-### 4. Use in your app
+### 5. Use in your app
 
 ```tsx
 import { configure, SellwildFeed, SellwildBanner } from '@sellwild/react-native-sdk'
@@ -85,7 +107,7 @@ const config = await configure('mysite', 'mysite-main')
 />
 ```
 
-### 5. Metro bundler — allow symlinks from local SDK (dev only)
+### 6. Metro bundler — allow symlinks from local SDK (dev only)
 
 If consuming the SDK from a local path instead of npm:
 
@@ -108,12 +130,12 @@ In Xcode: File → Add Package Dependencies → enter:
 ```
 https://github.com/Antengo/sellwild-sdk.git
 ```
-Select version `1.10.0` (Up to Next Major) and add `SellwildSDK` to your target.
+Select version `1.10.1` (Up to Next Major) and add `SellwildSDK` to your target.
 
 **CocoaPods:**
 ```ruby
 # Podfile: 1.10.0+ is not on CocoaPods trunk, so point at the release tag
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
 ```
 Then run `pod install`.
 

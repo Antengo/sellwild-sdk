@@ -259,7 +259,9 @@ class SellwildBannerViewManager : SimpleViewManager<SellwildAdView>() {
             val adRefreshIntervalMs = if (map.hasKey("adRefreshIntervalMs")) map.getDouble("adRefreshIntervalMs").toLong() else 30_000L
 
             val remoteJson = if (map.hasKey("remote") && !map.isNull("remote")) {
-                JSONObject(map.getMap("remote")!!.toHashMap()).toString()
+                // Cast: on RN 0.76+ toHashMap() returns HashMap<String, Any>, which Kotlin
+                // won't pass to JSONObject(Map) without one.
+                JSONObject(map.getMap("remote")!!.toHashMap() as Map<*, *>).toString()
             } else {
                 null
             }
