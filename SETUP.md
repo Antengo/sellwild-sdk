@@ -81,7 +81,7 @@ const config = await configure('mysite', 'mysite-main')
 <SellwildBanner
   config={config}
   size="320x50"
-  zoneId="98765"
+  zoneId="acme-mobile"
 />
 ```
 
@@ -159,7 +159,7 @@ class MyViewController: UIViewController {
             partnerCode: "mysite",
         )
         config.gamTag = "/12345678/mysite-mobile"
-        config.bannerZid = "98765"
+        config.bannerZid = "mysite-mobile-banner-ios"
         config.adRefreshMaxMobile = 5
 
         // All-in-one native feed (listings + interleaved ads)
@@ -212,7 +212,7 @@ struct ContentView: View {
 ### 5. Banner-only ad
 
 ```swift
-let banner = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "98765")
+let banner = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "acme-mobile-ios")
 banner.delegate = self
 banner.load()
 // Add to view hierarchy + constrain to 300x250
@@ -285,7 +285,7 @@ class MainActivity : AppCompatActivity() {
         val config = SellwildConfig(
             partnerCode = "mysite",
             gamTag = "/12345678/mysite-mobile",
-            bannerZid = "98765",
+            bannerZid = "mysite-mobile-banner-android",
             adRefreshMaxMobile = 5,
         )
 

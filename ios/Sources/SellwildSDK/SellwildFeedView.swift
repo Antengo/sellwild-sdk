@@ -806,6 +806,13 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
     private var hasHouseImage = false
     private var adConstraints: [NSLayoutConstraint] = []
     private var cardConstraints: [NSLayoutConstraint] = []
+    // The ad slot starts at the placement's primary size and follows the
+    // creative that actually rendered (`didRenderWithSize`): a bigger
+    // multi-size win (e.g. 300x600 in a 300x250 placement) grows the row instead
+    // of clipping, and a smaller one (320x50) shrinks it.
+    private var adWidthConstraint: NSLayoutConstraint?
+    private var adHeightConstraint: NSLayoutConstraint?
+    private var adSlotSize: CGSize = .zero
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -869,12 +876,21 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         ad.translatesAutoresizingMaskIntoConstraints = false
         ad.delegate = self
         contentView.addSubview(ad)
+        adSlotSize = adSize.cgSize
+        // Width yields to the row's width (priority 999 + the <= cap), so a
+        // creative wider than the feed can't break the layout.
+        let width = ad.widthAnchor.constraint(equalToConstant: adSlotSize.width)
+        width.priority = UILayoutPriority(999)
+        let height = ad.heightAnchor.constraint(equalToConstant: adSlotSize.height)
+        adWidthConstraint = width
+        adHeightConstraint = height
         adConstraints = [
             ad.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
             ad.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
             ad.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            ad.widthAnchor.constraint(equalToConstant: adSize.cgSize.width),
-            ad.heightAnchor.constraint(equalToConstant: adSize.cgSize.height),
+            ad.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor),
+            width,
+            height,
         ]
         adView = ad
         showAdSlot()   // start on the fixed ad slot; swap to the card only on no-fill
@@ -913,6 +929,17 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
 
     func sellwildAdView(_ adView: SellwildAdView, didReceiveImpressionForZoneId zoneId: String) {
         owner?.handleAdImpression(zoneId)
+    }
+
+    func sellwildAdView(_ adView: SellwildAdView, didRenderWithSize size: CGSize) {
+        // Fit the slot to the creative that rendered (multi-size win, refresh to
+        // a different size, native template height) and reflow the row.
+        let next = SellwildAdSizes.feedSlotSize(rendered: size, current: adSlotSize)
+        guard next != adSlotSize else { return }
+        adSlotSize = next
+        adWidthConstraint?.constant = next.width
+        adHeightConstraint?.constant = next.height
+        if fallbackCard.isHidden { owner?.reflowRowHeights() }
     }
 
     func sellwildAdView(_ adView: SellwildAdView, didRecordHouseImpressionForZoneId zoneId: String) {

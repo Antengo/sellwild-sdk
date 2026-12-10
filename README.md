@@ -63,7 +63,7 @@ import { SellwildBanner } from '@sellwild/react-native-sdk'
 <SellwildBanner
   config={config}
   size="320x50"
-  zoneId="98765"
+  zoneId="acme-mobile"
   onImpression={() => analytics.track('ad_impression')}
 />
 ```
@@ -121,7 +121,7 @@ feed.load()
 view.addSubview(feed)
 
 // Banner ad
-let banner = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "98765")
+let banner = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "acme-mobile-ios")
 banner.delegate = self
 banner.load()
 view.addSubview(banner)
@@ -144,7 +144,7 @@ struct ContentView: View {
             })
             .frame(height: 400)
 
-            SellwildAdBanner(config: config, adSize: .banner320x50, zoneId: "98765")
+            SellwildAdBanner(config: config, adSize: .banner320x50, zoneId: "acme-mobile-ios")
         }
     }
 }
@@ -182,7 +182,7 @@ feed.load()
 
 // Banner ad
 val banner = SellwildAdView(this)
-banner.setup(config, AdSize.MREC_300x250, zoneId = "98765")
+banner.setup(config, AdSize.MREC_300x250, zoneId = "acme-mobile-android")
 banner.listener = object : SellwildAdView.Listener {
     override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
         analytics.track("ad_impression", mapOf("zoneId" to zoneId))

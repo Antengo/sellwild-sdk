@@ -6,6 +6,10 @@
 // tuned from the CDN with no app release:
 //   - Global:   BANNER_SIZES           (["300x250","320x50"] or [[300,250],[320,50]])
 //   - Per-zone: BANNER_SIZES_BY_ZONE   ({ "<zoneId>": ["300x250","320x50"] })
+//   - Tablets:  BANNER_SIZES_TABLET, same shape as BANNER_SIZES. On a tablet
+//     (iPad) it replaces both keys above when set; otherwise the normal keys
+//     apply. Lets bigger sizes (e.g. 300x600) go to iPads only, since a phone
+//     would reserve the space.
 //
 // The primary size (the `AdSize` the host passes to SellwildAdView) is always
 // included and always first; remote entries are additional. Applied to all
@@ -17,6 +21,7 @@
 // SellwildNative.
 
 import Foundation
+import UIKit
 import GoogleMobileAds
 import SellwildPrebidSDK
 
@@ -24,8 +29,10 @@ enum SellwildAdSizes {
 
     /// Ordered, de-duplicated size set for a placement: `primary` first, then any
     /// remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` entries (per-zone overrides
-    /// global). Returns `[primary]` when nothing is configured.
-    static func resolve(remoteValues: [String: Any]?, zoneId: String?, primary: CGSize) -> [CGSize] {
+    /// global). On a tablet, `BANNER_SIZES_TABLET` wins when set. Returns
+    /// `[primary]` when nothing is configured.
+    static func resolve(remoteValues: [String: Any]?, zoneId: String?, primary: CGSize,
+                        isTablet: Bool = false) -> [CGSize] {
         var seen = Set<String>()
         var out: [CGSize] = []
         func add(_ s: CGSize) {
@@ -35,16 +42,28 @@ enum SellwildAdSizes {
         }
         add(primary)
 
+        func value(_ key: String) -> Any? {
+            guard let v = remoteValues?[key], !(v is NSNull) else { return nil }
+            return v
+        }
         let raw: Any?
-        if let zoneId,
-           let byZone = remoteValues?["BANNER_SIZES_BY_ZONE"] as? [String: Any],
-           let perZone = byZone[zoneId] {
+        if isTablet, let tablet = value("BANNER_SIZES_TABLET") {
+            raw = tablet
+        } else if let zoneId,
+                  let byZone = value("BANNER_SIZES_BY_ZONE") as? [String: Any],
+                  let perZone = byZone[zoneId], !(perZone is NSNull) {
             raw = perZone
         } else {
-            raw = remoteValues?["BANNER_SIZES"]
+            raw = value("BANNER_SIZES")
         }
         parseList(raw).forEach(add)
         return out
+    }
+
+    /// Whether this device gets the tablet size keys: an iPad, the same test
+    /// that sends `devicetype` 5 to Prebid (`SellwildPrebidMobile.deviceType`).
+    static var isTabletDevice: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
     }
 
     /// The smallest box that contains every size in the set — `max(width) ×
@@ -65,6 +84,14 @@ enum SellwildAdSizes {
     /// `didRenderWithSize` collapses it to nothing.
     static func renderedSize(reported: CGSize, primary: CGSize) -> CGSize {
         reported.width > 0 && reported.height > 0 ? reported : primary
+    }
+
+    /// The size a feed ad row should give its slot after a render: the
+    /// reported creative size, or the current slot size when the report is
+    /// empty (0×0 or negative), so a bad report never collapses the row.
+    /// `SellwildFeedView`'s ad rows call this from `didRenderWithSize`.
+    static func feedSlotSize(rendered: CGSize, current: CGSize) -> CGSize {
+        rendered.width > 0 && rendered.height > 0 ? rendered : current
     }
 
     // MARK: Apply (per stack)

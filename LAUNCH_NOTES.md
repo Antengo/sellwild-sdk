@@ -64,6 +64,7 @@ VIDEO_ENABLED, VIDEO_ENABLED_BY_ZONE
 NATIVE_ENABLED, NATIVE_ENABLED_BY_ZONE
 NATIVE_MAX_HEIGHT, NATIVE_MAX_HEIGHT_BY_ZONE          (dp/pt)
 BANNER_SIZES, BANNER_SIZES_BY_ZONE                    (["300x250","320x50"])
+BANNER_SIZES_TABLET                                   (tablets only; release after 1.9.0)
 PBS_DEBUG
 ```
 None of these leak into the auction ext: Android sends empty inline bidder
@@ -116,7 +117,10 @@ cd <widget> && git push -u origin cms/mobile-native-toggle
 - [ ] **prebidOnly multi-size** still can't *tighten*: the rendering `BannerView`
       doesn't surface the winning creative size, so a prebidOnly slot stays at the
       reserved bounding box (no clip, but no shrink either). Fork limitation.
-- [ ] **Feed ad rows** are not self-sizing (only `<SellwildBanner>` is).
+- [x] **Feed ad rows self-size.** Android's feed row was already `WRAP_CONTENT` +
+      `onAdResize`. iOS `AdRowCell` locked the ad to the primary size (it resized
+      only to swap in the listing card on no-fill) until 2026-12-09; it now follows
+      `didRenderWithSize` (`SellwildAdSizes.feedSlotSize`).
 - [ ] Native↔banner multiformat fallback (render whichever wins) — needs a
       branch-on-`mediaType` renderer; deferred.
 - [ ] RN geo → per-state listing-cache URL wiring (deferred).

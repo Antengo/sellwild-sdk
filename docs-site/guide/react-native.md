@@ -939,7 +939,7 @@ When `prebidServer` is set, `<SellwildBanner>`:
 The remote `GROWTHCODE_*` keys ride the CMS/remote passthrough automatically — **no JS needed** to enable it. For a code-pinned value, pass an optional `growthCode` object on the `config` prop (precedence: local field → remote `GROWTHCODE_*` → default):
 
 ```tsx
-<SellwildBanner config={{ ...config, growthCode: { partnerId: 'YOUR_PID', syncUrl: 'https://example.com' } }} size="300x250" zoneId="43" />
+<SellwildBanner config={{ ...config, growthCode: { partnerId: 'YOUR_PID', syncUrl: 'https://example.com' } }} size="300x250" zoneId="acme-mobile" />
 ```
 
 The MAID policy is handled natively per platform: iOS reads the IDFA only when the app already has ATT authorization; Android reads the GAID by reflection with no added dependency. The SDK never prompts for tracking and adds no new dependency.

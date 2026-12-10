@@ -898,6 +898,8 @@ A placement can request additional banner sizes (`BANNER_SIZES` / `BANNER_SIZES_
 
 See **[Multi-Size Banners](./prebid-server.md#multi-size-banners)** for the config format and per-stack behavior.
 
+**Who resizes the slot.** `SellwildFeedView` ad rows grow or shrink to the creative that rendered (from the release after 1.9.0; earlier versions keep the primary size and clip anything bigger). If you place a `SellwildAdView` in your own layout, resize its container from `sellwildAdView(_:didRenderWithSize:)`. See **[Slot sizing](./prebid-server.md#slot-sizing)**. To offer bigger sizes on iPad only, use `BANNER_SIZES_TABLET` (see **[Multi-Size Banners](./prebid-server.md#multi-size-banners)**).
+
 ## House ads
 
 `SellwildAdView` renders a **house-ad backdrop** behind the ad slot. It shows through only when a paid creative is absent — a no-fill, or the transient blank while a `prebidOnly` slot tears down one creative and renders the next on refresh. When a real creative renders it covers the backdrop, so the slot auto-reverts to the paid ad. In practice this **removes the "ad goes blank then pops back" flash on the `prebidOnly` refresh path** and **backfills no-fills** with your own inventory.

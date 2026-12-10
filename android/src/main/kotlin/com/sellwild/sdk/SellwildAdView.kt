@@ -226,13 +226,15 @@ open class SellwildAdView @JvmOverloads constructor(
 
     /**
      * The banner size set for this placement — the [adSize] primary plus any
-     * remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` fallbacks (primary first).
+     * remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` fallbacks (primary first),
+     * or `BANNER_SIZES_TABLET` on a tablet when set.
      */
     private val resolvedAdSizes: List<SellwildAdSizes.Size>
         get() = SellwildAdSizes.resolve(
             config.remoteJson,
             zoneId,
             SellwildAdSizes.Size(adSize.width, adSize.height),
+            SellwildAdSizes.isTablet(resources.configuration.smallestScreenWidthDp),
         )
 
     /**
