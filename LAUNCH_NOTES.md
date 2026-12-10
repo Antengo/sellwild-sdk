@@ -64,7 +64,7 @@ VIDEO_ENABLED, VIDEO_ENABLED_BY_ZONE
 NATIVE_ENABLED, NATIVE_ENABLED_BY_ZONE
 NATIVE_MAX_HEIGHT, NATIVE_MAX_HEIGHT_BY_ZONE          (dp/pt)
 BANNER_SIZES, BANNER_SIZES_BY_ZONE                    (["300x250","320x50"])
-BANNER_SIZES_TABLET                                   (tablets only; release after 1.9.0)
+BANNER_SIZES_TABLET                                   (tablets only; 1.10.0)
 PBS_DEBUG
 ```
 None of these leak into the auction ext: Android sends empty inline bidder

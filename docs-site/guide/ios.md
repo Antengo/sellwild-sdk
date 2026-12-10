@@ -898,7 +898,7 @@ A placement can request additional banner sizes (`BANNER_SIZES` / `BANNER_SIZES_
 
 See **[Multi-Size Banners](./prebid-server.md#multi-size-banners)** for the config format and per-stack behavior.
 
-**Who resizes the slot.** `SellwildFeedView` ad rows grow or shrink to the creative that rendered (from the release after 1.9.0; earlier versions keep the primary size and clip anything bigger). If you place a `SellwildAdView` in your own layout, resize its container from `sellwildAdView(_:didRenderWithSize:)`. See **[Slot sizing](./prebid-server.md#slot-sizing)**. To offer bigger sizes on iPad only, use `BANNER_SIZES_TABLET` (see **[Multi-Size Banners](./prebid-server.md#multi-size-banners)**).
+**Who resizes the slot.** `SellwildFeedView` ad rows grow or shrink to the creative that rendered (from 1.10.0; earlier versions keep the primary size and clip anything bigger). If you place a `SellwildAdView` in your own layout, resize its container from `sellwildAdView(_:didRenderWithSize:)`. See **[Slot sizing](./prebid-server.md#slot-sizing)**. To offer bigger sizes on iPad only, use `BANNER_SIZES_TABLET` (see **[Multi-Size Banners](./prebid-server.md#multi-size-banners)**).
 
 ## House ads
 
