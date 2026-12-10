@@ -115,35 +115,20 @@ SPM uses git tags and resolves by **bare SemVer** (`1.2.0`, not `v1.2.0`).
 After pushing both `v1.2.0` and `1.2.0` tags (see [Versioning](#versioning)),
 consumers add the package via its git URL:
 ```
-https://github.com/sellwild/sdk-ios.git
+https://github.com/Antengo/sellwild-sdk.git
 ```
 
 No separate publish step — the tag IS the release.
 
 ### CocoaPods
 
-CocoaPods also resolves by bare SemVer. The `1.2.0` tag (no `v` prefix) **must
-exist on the remote** before `pod trunk push`, otherwise lint fails with
-`Unable to find a specification for SellwildSDK (= 1.2.0)`.
+CocoaPods trunk became read-only on 2026-12-02 and accepts no new podspecs, so there is no `pod trunk push` step any more. CocoaPods resolves the podspec straight from the bare SemVer tag (`1.10.0`, no `v` prefix), so the tag must exist on the remote:
 
-1. Validate the podspec:
-   ```bash
-   cd sdk/ios
-   pod spec lint SellwildSDK.podspec --allow-warnings
-   ```
+```ruby
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
+```
 
-2. Publish to the CocoaPods trunk:
-   ```bash
-   pod trunk push SellwildSDK.podspec --allow-warnings
-   ```
-   (Requires a CocoaPods trunk account: `pod trunk register sdk@sellwild.com`)
-
-3. For a private spec repo (recommended for internal distribution):
-   ```bash
-   pod repo push sellwild-specs SellwildSDK.podspec --allow-warnings
-   ```
-
----
+See [RELEASING.md](./RELEASING.md) for the full procedure.
 
 ## Android
 

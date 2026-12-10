@@ -8,42 +8,16 @@ The WebView widget (`SellwildWidgetView` / `SellwildWidget` — Prebid.js inside
 
 **Full release procedure lives in [RELEASING.md](./RELEASING.md) — follow it step by step. A release is not done until a partner can install it from a clean machine.**
 
-When releasing a new iOS SDK version, you MUST update BOTH distribution paths:
+**CocoaPods trunk is read-only since 2026-12-02** and takes no new podspecs. `pod trunk push` exits 0 but publishes nothing. From 1.10.0 the git tag is the iOS release: SPM resolves it, and CocoaPods users (WeatherBug and other partners) install with:
 
-1. **Package.swift** — SPM users
-2. **SellwildSDK.podspec** — CocoaPods users
-
-If the release involves dependency changes (e.g., switching from `PrebidMobile` to `SellwildPrebid`), verify BOTH paths resolve correctly:
-
-```bash
-# SPM: resolve dependencies
-swift package resolve
-
-# CocoaPods: lint the podspec
-pod spec lint SellwildSDK.podspec --allow-warnings
+```ruby
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => 'X.Y.Z'
 ```
 
-**DO NOT** declare a release complete until you've verified both SPM and CocoaPods work. WeatherBug and other partners use CocoaPods.
+So keep BOTH `Package.swift` (SPM) and `SellwildSDK.podspec` (read from the tag by CocoaPods) correct, and verify both from scratch projects as RELEASING.md describes. **DO NOT** declare a release complete until both install and build.
 
 ### Namespace-Shaded Prebid (1.4.2+)
 
-The SDK depends on `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` from `Antengo/sellwild-prebid-mobile-ios`. As of 1.4.2 all three pods ARE on the public CocoaPods trunk, so partners just need:
+The SDK depends on `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` from `Antengo/sellwild-prebid-mobile-ios`, pinned at 1.4.5, which is on trunk and still installs. A new fork version can't go to trunk: CocoaPods users would need git-tag lines for the fork pods too (untested; see RELEASING.md).
 
-```ruby
-pod 'SellwildSDK', '~> 1.4.2'
-```
-
-**Publishing a new version to trunk** (dependency order matters):
-
-```bash
-# 1. In the fork repo: bump all 4 podspec versions, tag, push
-pod trunk push SellwildPrebid.podspec --allow-warnings
-pod trunk push SellwildPrebidGAMEventHandlers.podspec --allow-warnings --synchronous
-# 2. In this repo: bump podspec + Package.swift pins, tag, push
-pod trunk push SellwildSDK.podspec --allow-warnings --synchronous
-```
-
-Gotchas learned the hard way:
-- Trunk publishes go to the Specs git repo immediately, but `cdn.cocoapods.org` (jsDelivr) shard files can stay stale for 30+ min if the purge webhook fails. Manually purge: `curl https://purge.jsdelivr.net/cocoa/all_pods_versions_X_Y_Z.txt` (shard = first 3 hex chars of `md5(podname)`).
-- Verify with a real `pod install --repo-update` in a scratch project before telling partners it's live.
 - Never move an existing tag — cut a new version.

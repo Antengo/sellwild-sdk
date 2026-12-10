@@ -63,6 +63,14 @@ No other peer packages are required. Every SDK surface is native, so `react-nati
 
 ### 2. iOS -- Install native dependencies
 
+From 1.10.0, the native iOS SDK is not on CocoaPods trunk (trunk stopped accepting new versions on December 2, 2026). Add this line inside your app target in `ios/Podfile`, using the same version as the npm package:
+
+```ruby
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
+```
+
+Then install:
+
 ```bash
 cd ios && pod install && cd ..
 ```
@@ -1281,7 +1289,7 @@ If developing against a local SDK checkout, ensure `extraNodeModules` is configu
 
 **Symptom:** `[!] CocoaPods could not find compatible versions for pod "SellwildSDK"` .
 
-**Fix:**
+**Fix:** from 1.10.0, first check that `ios/Podfile` has the `pod 'SellwildSDK', :git => ..., :tag => '<version>'` line from [step 2 of Installation](#_2-ios-install-native-dependencies), with the same version as the npm package. Without it CocoaPods looks on trunk, where the newest version is 1.9.0. If the line is there:
 
 ```bash
 cd ios

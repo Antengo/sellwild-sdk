@@ -17,18 +17,18 @@ For full integration guides with all ad formats, GDPR, lifecycle management, and
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-Pick the **SellwildSDK** library product, rule **Up to Next Major Version** from `1.9.0`. No credentials are required — the repository is public.
+Pick the **SellwildSDK** library product, rule **Up to Next Major Version** from `1.10.0`. No credentials are required — the repository is public.
 
 **CocoaPods** -- Add to your `Podfile`:
 
 ```ruby
 target 'YourApp' do
   use_frameworks! :linkage => :static
-  pod 'SellwildSDK', '~> 1.9.0'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.0'
 end
 ```
 
-Then run `pod install` and open the `.xcworkspace` file.
+Then run `pod install` and open the `.xcworkspace` file. Releases from 1.10.0 on are not on CocoaPods trunk, which stopped accepting new versions on December 2, 2026, so the pod points at the release tag; change the tag to upgrade.
 
 ### 2. Marketplace Feed (Recommended)
 
@@ -194,7 +194,7 @@ Add the dependency to `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.9.0")
+    implementation("com.sellwild:sdk:1.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 }
 ```
