@@ -46,7 +46,9 @@ pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 ```
 
-Not tried yet: test it in the scratch project before relying on it, and put these lines in every install snippet (README, SETUP, DEPLOYMENT, docs-site guides) in the release PR.
+Tested for 1.11.0: with these two lines next to the git-tag `SellwildSDK` line and `pod 'PrebidMobile', '~> 3.0'`, `pod install` resolves all three from GitHub and the ObjC dual-import build is clean. Every install snippet (README, SETUP, DEPLOYMENT, docs-site guides) carries them.
+
+At launch, an app with both `PrebidMobile` and the fork logs `Class OMIDPrebidorg… is implemented in both` for the OMSDK classes: `OMSDK_Sellwild.xcframework` is upstream's OMSDK binary renamed, with its classes unchanged. It has been that way since the fork began and both copies are the same OMSDK build, so it's harmless; renaming the classes means rebuilding OMSDK.
 
 ### 2. This repo (sellwild-sdk)
 
