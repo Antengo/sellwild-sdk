@@ -32,7 +32,7 @@ The Sellwild SDK delivers programmatic display and video ads into native mobile 
 
 | Platform | Language | Min Version | Package Manager |
 |----------|----------|-------------|-----------------|
-| iOS | Swift 5.5 | iOS 13+ | SPM / CocoaPods |
+| iOS | Swift 5.5 | iOS 15+ | SPM / CocoaPods |
 | Android | Kotlin | API 21+ | Gradle (Maven) |
 | React Native | TypeScript | RN 0.70+ | npm / yarn |
 

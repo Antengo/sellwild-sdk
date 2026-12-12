@@ -66,7 +66,9 @@ No other peer packages are required. Every SDK surface is native, so `react-nati
 From 1.10.0, the native iOS SDK is not on CocoaPods trunk (trunk stopped accepting new versions on December 2, 2026). Add this line inside your app target in `ios/Podfile`, using the same version as the npm package:
 
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.0'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 ```
 
 Then install:

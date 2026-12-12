@@ -7,7 +7,7 @@ Multi-platform SDK for embedding Sellwild marketplace listings and ad units in m
 | Platform | Directory | Language | Min Version |
 |----------|-----------|----------|-------------|
 | React Native | `react-native/` | TypeScript | RN 0.70+ |
-| iOS | `ios/` | Swift 5.5 | iOS 13+ |
+| iOS | `ios/` | Swift 5.5 | iOS 15+ |
 | Android | `android/` | Kotlin | API 21+ |
 | Core (shared) | `core/` | TypeScript | Node / Browser |
 
@@ -99,12 +99,14 @@ function ListingsScreen() {
 
 **Swift Package Manager** — add to `Package.swift`:
 ```swift
-.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.10.1")
+.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.11.0")
 ```
 
 **CocoaPods** (1.10.0+ is not on trunk, so point at the release tag):
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.0'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 ```
 
 **UIKit:**
@@ -159,7 +161,7 @@ struct ContentView: View {
 Add to `build.gradle.kts`:
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.10.1")
+    implementation("com.sellwild:sdk:1.11.0")
 }
 ```
 
