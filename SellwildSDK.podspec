@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'SellwildSDK'
-  s.version          = '1.10.1'
+  s.version          = '1.11.0'
   s.summary          = 'Sellwild mobile advertising SDK for iOS'
   s.description      = <<-DESC
     SellwildSDK provides native iOS components for embedding
@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
   s.author           = { 'Sellwild' => 'sdk@sellwild.com' }
   s.source           = { :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => s.version.to_s }
 
-  s.ios.deployment_target = '13.0'
+  s.ios.deployment_target = '15.0'
   s.swift_version = '5.5'
 
   # Required because GMA + UMP ship as static binaries; consumers should add
@@ -33,8 +33,8 @@ Pod::Spec.new do |s|
   # SellwildPrebid is our namespace-shaded fork of Prebid Mobile SDK. This
   # allows Sellwild ads to coexist with a partner's own Prebid implementation
   # without singleton conflicts (SellwildPrebid.shared vs Prebid.shared).
-  s.dependency 'SellwildPrebid', '1.4.5'
-  s.dependency 'SellwildPrebidGAMEventHandlers', '1.4.5'
+  s.dependency 'SellwildPrebid', '1.5.0'
+  s.dependency 'SellwildPrebidGAMEventHandlers', '1.5.0'
   s.dependency 'Google-Mobile-Ads-SDK', '>= 12.0', '< 14.0'
   # Boltive ad-quality monitor. Dormant unless MOBILE_BOLTIVE_ENABLED is on.
   # A range, not an exact pin, so a partner that already has the Boltive pod

@@ -22,6 +22,6 @@ So keep BOTH `Package.swift` (SPM) and `SellwildSDK.podspec` (read from the tag 
 
 ### Namespace-Shaded Prebid (1.4.2+)
 
-The SDK depends on `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` from `Antengo/sellwild-prebid-mobile-ios`, pinned at 1.4.5, which is on trunk and still installs. A new fork version can't go to trunk: CocoaPods users would need git-tag lines for the fork pods too (untested; see RELEASING.md).
+The SDK depends on `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` from `Antengo/sellwild-prebid-mobile-ios`, pinned at 1.5.0 (upstream Prebid Mobile 3.4.1, which needs iOS 15). Fork 1.5.0 is not on CocoaPods trunk (read-only since 2026-12-02; trunk stops at 1.4.5), so CocoaPods users need git-tag lines for both fork pods next to the `SellwildSDK` line (see RELEASING.md). Auction bodies go to prebid.sellwild.com gzip-compressed (`SellwildPrebidGzip`, remote kill switch `MOBILE_PBS_GZIP: false`).
 
 - Never move an existing tag — cut a new version.

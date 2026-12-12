@@ -120,7 +120,7 @@ aws cloudfront create-invalidation --distribution-id E16P8KJDWTNW2W --paths "/*"
 | ACM Certificate | `arn:aws:acm:us-east-1:457870823482:certificate/689f47f8-081d-423b-a427-f6c454e4d4c6` |
 | Route53 Zone | `Z3G3982AWLHGHP` (sellwild.com) |
 | DNS | `maven.sellwild.com` CNAME → CloudFront |
-| Maven Coordinates | `com.sellwild:sdk:<version>` (latest: 1.10.1) |
+| Maven Coordinates | `com.sellwild:sdk:<version>` (latest: 1.11.0) |
 | Also hosted | `com.sellwild:PrebidMobile-*` / `omsdk-android` (Prebid fork), `com.boltive:boltive-sdk` (Boltive mirror) |
 
 ---
@@ -148,7 +148,9 @@ Publish `@sellwild/sdk-core` **before** `@sellwild/react-native-sdk`, because RN
 CocoaPods trunk became read-only on 2026-12-02 and takes no new versions; 1.9.0 is the last SellwildSDK on trunk. From 1.10.0 there is no publish step: the git tag is the release, and CocoaPods users install from it:
 
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.0'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 ```
 
 See [RELEASING.md](../RELEASING.md) for the release and verification steps.

@@ -33,7 +33,7 @@ Integration guide for the Sellwild native ad SDK. The SDK runs server-side heade
 | Requirement | Minimum Version |
 |-------------|-----------------|
 | Xcode | 16.0 or later (required for PrebidMobile 3.x) |
-| iOS deployment target | 13.0 |
+| iOS deployment target | 15.0 |
 | Swift | 5.5 or later |
 | macOS (build host) | 14.0 (Sonoma) |
 
@@ -58,7 +58,7 @@ The SDK is available through both Swift Package Manager and CocoaPods (from the 
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-3. Set the dependency rule to **Up to Next Major Version** starting at `1.10.1`.
+3. Set the dependency rule to **Up to Next Major Version** starting at `1.11.0`.
 4. Select the **SellwildSDK** library product and add it to your app target.
 
 No credentials are required — the repository is public. Xcode will resolve `SellwildSDK`, `SellwildPrebidSDK` (our namespace-shaded Prebid Mobile), `Boltive`, `GoogleMobileAds`, and `GoogleUserMessagingPlatform` automatically.
@@ -69,7 +69,7 @@ If you prefer to declare the dependency in a `Package.swift` manifest:
 dependencies: [
     .package(
         url: "https://github.com/Antengo/sellwild-sdk.git",
-        from: "1.10.1"
+        from: "1.11.0"
     )
 ],
 targets: [
@@ -87,12 +87,14 @@ targets: [
 Add the following to your `Podfile`:
 
 ```ruby
-platform :ios, '13.0'
+platform :ios, '15.0'
 
 target 'YourApp' do
   use_frameworks! :linkage => :static
 
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.0'
+  pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+  pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 end
 ```
 

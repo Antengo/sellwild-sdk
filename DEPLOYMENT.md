@@ -125,7 +125,9 @@ No separate publish step — the tag IS the release.
 CocoaPods trunk became read-only on 2026-12-02 and accepts no new podspecs, so there is no `pod trunk push` step any more. CocoaPods resolves the podspec straight from the bare SemVer tag (`1.10.0`, no `v` prefix), so the tag must exist on the remote:
 
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.10.1'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.0'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 ```
 
 See [RELEASING.md](./RELEASING.md) for the full procedure.

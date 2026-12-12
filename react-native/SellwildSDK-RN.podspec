@@ -19,7 +19,7 @@ Pod::Spec.new do |s|
   s.author           = { 'Sellwild' => 'sdk@sellwild.com' }
   s.source           = { :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => s.version.to_s }
 
-  s.platforms        = { :ios => '13.0' }
+  s.platforms        = { :ios => '15.0' }
   s.swift_version    = '5.5'
 
   s.source_files     = 'ios/*.{swift,m,h}'
