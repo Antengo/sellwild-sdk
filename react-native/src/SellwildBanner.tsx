@@ -146,8 +146,8 @@ export function SellwildBanner({
     const remote = (config.remote ?? {}) as Record<string, unknown>
     const zone = String(zoneId)
     // Same order as native SellwildAdSizes.resolve: BANNER_SIZES_TABLET first on a tablet.
-    const raw = (isTabletDevice() ? remote['BANNER_SIZES_TABLET'] ?? undefined : undefined)
-      ?? lookupSizes(remote, 'BANNER_SIZES', zone)
+    const tabletSizes = isTabletDevice() ? remote['BANNER_SIZES_TABLET'] : undefined
+    const raw = tabletSizes ?? lookupSizes(remote, 'BANNER_SIZES', zone)
     const sizes = [dim, ...parseSizeList(raw)]
     return {
       width: Math.max(...sizes.map((s) => s.width)),
