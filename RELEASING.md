@@ -39,7 +39,14 @@ The podspec still has to be right, because CocoaPods reads `SellwildSDK.podspec`
 
 ### 1. Fork repo (Antengo/sellwild-prebid-mobile-ios) — only if it changed
 
-Bump all four podspecs (`SellwildPrebid`, `SellwildPrebidGAMEventHandlers`, `SellwildPrebidAdMobAdapters`, `SellwildPrebidMAXAdapters`) and `Package.swift`, tag, push. A new fork version can't reach trunk either, so CocoaPods users would also need `pod 'SellwildPrebid'` and `pod 'SellwildPrebidGAMEventHandlers'` lines pointing at the fork's tag. Not tried yet: test it in the scratch project before relying on it.
+Bump all four podspecs (`SellwildPrebid`, `SellwildPrebidGAMEventHandlers`, `SellwildPrebidAdMobAdapters`, `SellwildPrebidMAXAdapters`) and `Package.swift`, tag, push. A new fork version can't reach trunk either, so from fork 1.5.0 CocoaPods users also need the fork pods from its tag:
+
+```ruby
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+```
+
+Not tried yet: test it in the scratch project before relying on it, and put these lines in every install snippet (README, SETUP, DEPLOYMENT, docs-site guides) in the release PR.
 
 ### 2. This repo (sellwild-sdk)
 

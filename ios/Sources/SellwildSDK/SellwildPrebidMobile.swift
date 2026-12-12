@@ -64,6 +64,7 @@ public enum SellwildPrebidMobile {
                 // needless rewrite (e.g. a timeout-only change) can race them.
                 applyPerConfigFields(merged, updateHost: merged.serverURL != appliedFields?.serverURL)
             }
+            applyGzip(endpoint: merged.serverURL, remoteValues: config.remoteValues)
             return true
         }
 
@@ -91,6 +92,7 @@ public enum SellwildPrebidMobile {
         // Account / timeout / app identity / publisher id / cats, then the
         // combined global ORTB emit. The host is set by initializeSDK below.
         applyPerConfigFields(fields, updateHost: false)
+        applyGzip(endpoint: fields.serverURL, remoteValues: config.remoteValues)
 
         do {
             // Prebid 3.x signature: serverURL is required, GMA version is
@@ -227,6 +229,15 @@ public enum SellwildPrebidMobile {
             // consent — safe to always attach when the CMS provides it.
             cats: config.iabCats.isEmpty ? nil : config.iabCats
         )
+    }
+
+    /// Gzip auction bodies for Sellwild's Prebid Server (see `SellwildPrebidGzip`).
+    /// Caller holds `lock`. Written only on change: bid requests read it off-main.
+    private static func applyGzip(endpoint: String?, remoteValues: [String: Any]?) {
+        let enabled = SellwildPrebidGzip.isEnabled(endpoint: endpoint, remoteValues: remoteValues)
+        if SellwildPrebid.shared.gzipAuctionRequests != enabled {
+            SellwildPrebid.shared.gzipAuctionRequests = enabled
+        }
     }
 
     /// Push `f` into Prebid targeting and re-emit the global ORTB config.
