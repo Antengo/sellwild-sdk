@@ -4,6 +4,15 @@
 
 Maintainers work on this repo in a private workspace alongside other repos. The cross-repo map and shared working rules (accounts, approvals, secrets, commit messages) live in that workspace's `CLAUDE.md`, one folder up from this repo, not in this public repo. If you have it, its rules apply here too. Never copy internal details from it into this repo.
 
+## Keep the docs current
+
+Before you finish a change, check whether it makes a doc wrong or leaves something undocumented, and fix that in the same pull request.
+
+- Search the README, `RELEASING.md`, `DEPLOYMENT.md`, `docs-site/` and this file for the names you changed: public API, options, defaults, versions, install steps, commands.
+- A change that partners can see needs its guide in `docs-site/` updated, for every platform it affects.
+- This repo is public: no partner names or internal details in docs.
+- In the pull request, name the docs you updated, or say that none needed it.
+
 ## Core
 
 The WebView widget (`SellwildWidgetView` / `SellwildWidget` — Prebid.js inside a WebView) has been REMOVED from iOS, Android, and React Native. It could not produce the CPMs the deal needs. Native (Prebid Mobile + GAM via `SellwildAdView` / `SellwildAdBanner` / `SellwildFeedView` / `SellwildNativeAdView`) is the only supported path. DO NOT reintroduce a WebView ad or listings surface.
