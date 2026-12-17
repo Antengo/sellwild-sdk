@@ -13,51 +13,55 @@ Words used below:
 
 ## 1. Hashes
 
-1. `fnv1a32(s)`: FNV-1a 32-bit over the string's UTF-16 code units (the web's `charCodeAt`), unsigned. Vectors: `fnv1a32`.
-2. `hashKey(s)`: vectors `hashKey`. Web source: `src/utils/feedArm.ts`.
+1. `fnv1a32(s)`: FNV-1a 32-bit over the string's UTF-8 bytes (the web's `TextEncoder`; a lone surrogate encodes as U+FFFD), unsigned. Vectors: `fnv1a32`.
+2. `hashKey(s)`: FNV-1a 32-bit over the string's UTF-16 code units (`charCodeAt`), unsigned. Vectors: `hashKey`. Web source: `src/utils/feedArm.ts`.
 3. `feedTag(experiment, arm, rv)`: 6 characters, base 36. Vectors: `feedTag`.
+4. `rotationSlice(slices, uid, now)`: `1 + (fnv1a32("slices:" + uid) + floor(now / 3600000)) % slices` (an hourly turn); no uid: a random start; `slices` of 1 or less: none. Vectors: `rotationSlice`.
 
 ## 2. Feed slices (remote config `SLICES`)
 
 On when `SLICES` is true and the partner code is set.
 
 1. Count: `SLICE_COUNT`, read by `sliceCountOf` (whole number 1..4, else 1). Vectors: `sliceCountOf`.
-2. Manifest: `cacheBase(LISTINGS) + "/slices/pubs/<code>.json"`. `cacheBase` is the URL's origin. Read with `manifestSliceIds`: the `slices` array's entries, each a string or an array whose first item is the id; keep ids matching `^s-[a-z0-9]{1,12}$`, first time only, in order. Vectors: `manifestSliceIds`, `urls`.
+2. Manifest: `cacheBase(LISTINGS) + "/slices/pubs/<code>.json"`. `cacheBase` is the feed URL up to its last `/` (the folder the feed file sits in). Read with `manifestSliceIds`: the `slices` array's entries, each a string or an array whose first item is the id; keep ids matching `^s-[a-z0-9]{1,12}$`, first time only, in order. Vectors: `manifestSliceIds`, `urls`.
 3. Pick: `stepSlices(ids, sliceStart(ids.length, uid), step, n)` with step from the step store, key `slices:<code>`. No uid: a random start, no step read or written. Vectors: `sliceStart`, `stepSlices`, `sliceStartNoId`.
-4. Slice file: `cacheBase + "/slices/<id>"`, plus `-avif` when the feed URL contains `-avif`. The body is a feed response (`{rs: [...]}`). Join the `n` files' listings in pick order and drop ids seen before.
+4. Slice file: `cacheBase + "/slices/<id>"`, plus `-avif` when the feed URL contains `-avif`. The body is a feed response (`{result: {rs: [...]}}`). Join the `n` files' listings in pick order and drop ids seen before.
 5. Each fetch (manifest, slice) times out after 1500 ms.
 6. The step goes up once per slice, the first time a card from that slice is viewable (section 6).
-7. Fallback: any failure (no code, manifest fetch fails or times out, no ids, a slice fails, all slices empty) shows the normal feed from `LISTINGS` and reports `feed.slice.missing` (section 9) with context `reason` one of `no-code`, `manifest`, `no-slices`, `fetch`, `timeout`, `empty`, plus `file` and `ms`.
-8. Feed config sent with clicks and views (section 7): slices shown `swx=slices`, `swr=<first slice id>`, `swv=<rv from the manifest, if any>`, `swc=<n>`; fallback `swx=slices`, `swr=fallback`.
+7. Fallback: any failure (no code, manifest fetch fails or times out, no ids, the first slice fails or times out, the first slice is empty) shows the normal feed from `LISTINGS` and reports `feed.slice.missing` (section 9) with context `reason` one of `no-code`, `manifest`, `no-slices`, `fetch`, `timeout`, `empty`, plus `file` and `ms` (sent as `ctx.reason`, `ctx.file`, `ctx.ms`). An extra slice (2nd and on) that fails is left out, not reported.
+8. Feed config sent with clicks and views (section 7): slices shown `swx=slices`, `swr=<first slice id>`, `swv=<rv from the manifest, else the first slice file's rv, else empty>`, `swc=<partner code>`; fallback `swx=slices`, `swr=fallback`, `swv` empty, `swc=<partner code>` when it is a valid code.
 
 Web source: `src/utils/slices.ts`, `src/utils/sliceSteps.ts`, `src/core/utils/stateSlices.ts`.
 
 ## 3. Local cars (remote config `LOCAL_CAR_LANES`)
 
-1. Lanes: `localCarLanes(LOCAL_CAR_LANES)`: a list (or JSON text of one) of `{lane, percent}`; lane matches `^[a-z0-9-]{1,40}$`, percent a number or numeric text above 0; repeats of a lane add up. Vectors: `localCarLanes`.
+1. Lanes: `localCarLanes(LOCAL_CAR_LANES)`: a list (or JSON text of one) of `{lane, percent}`; lane matches `^[a-z0-9][a-z0-9-]{0,24}$`, percent a number or numeric text above 0 (`true` reads as 10); repeats of a lane add up; each lane and the total cap at 100. Vectors: `localCarLanes`.
 2. One lane per feed load, weighted by percent: `localCarsIntegration(lanes, rng)`. Its `frequency` is the sum of all lanes' percents. Vectors: `localCarsIntegration` (rng is a fixed value).
 3. The reader's state: from the geo lookup the SDK already makes, two upper-case letters (`normState`). No state: no cars.
-4. Manifest: `https://cache.sellwild.com/vehicles/<lane>/states/<st>.json`, state lower-case; read with `manifestSlices(json, lane, st)` (v 1, lane and state must match). Slice: `.../vehicles/<lane>/s/<id>.json`. Pick 3 (1 plus 2 extra) with step key `<lane>:<st>`. Timeouts 1000 ms. Vectors: `manifestSlices`, `urls`.
-5. Fallback when the manifest or every slice fails: the numbered file `vehicles/<lane>/vehicles-img-data-sm-<st>-<n>.json`, `n` from `pickNumberedFile` over 80 files (`1 + (sliceStart(80, uid) + step) % 80`, same step key), then the un-numbered file. Its arm is `localCarsFileId(lane, st, n)`.
+4. Manifest: `https://cache.sellwild.com/vehicles/<lane>/states/<st>.json`, state lower-case; read with `manifestSlices(json, lane, st)` (v 1, lane and state must match). Slice: `.../vehicles/<lane>/s/<id>.json`. Pick 3 (1 plus 2 extra) with step key `<lane>:<st>`: the first goes in the feed, the 2 extras are fetched only for house-ad fallback cards. Timeouts 1000 ms. Vectors: `manifestSlices`, `urls`.
+5. Fallback when the manifest or the first slice fails: this hour's numbered file `vehicles/<lane>/vehicles-img-data-sm-<st>-<n>.json`, `n = rotationSlice(80, uid, now)` (section 1); the extras are the next numbered files. No un-numbered file for cars. Its arm is `localCarsFileId(lane, st, n)`.
 6. Mix: `insertEveryNth(feed, cars, everyNth(frequency))`: each car once, none already in the feed, at every Nth place; the feed keeps every listing. Vectors: `everyNth`, `insertEveryNth`.
 7. A car card shows its `locationText` on the price line when it has one.
+8. House cards: when a card ad slot first gets no ad and no house image is set, the 2 extra files are fetched (once a feed load, a missing extra slice falling to its numbered file, unreported) and the slot waits for them 1500 ms at most. It shows the first extra car, in file order, with a photo, whose id and title (`titleKey`: lower case, letters and digits only) no card shows and whose kind (`carKind`: the first two words of the title after a leading year) no card shows; else the first whose kind differs from the cards just before and after the slot; else the feed's own pick. Its card counts for its file (`pf_cx`). Web source: `src/ads/houseAd.ts`, `src/ads/houseAdPlan.ts`.
 
 Web source: `src/core/utils/localizedListings.ts`, `src/core/utils/localizedMix.ts`, `src/core/utils/stateSlices.ts`.
 
 ## 4. Sports listings (`LOCALIZED_LISTINGS` with `urlTemplate` `sports-img-data-sm-{state}.json`)
 
-1. Slices first: manifest `https://cache.sellwild.com/sports-slices/states/<st>.json`, slice `.../sports-slices/s/<id>.json`, step key `sports:<st>`, same rules as cars.
-2. Fallback: the numbered file over 100 files (`pickNumberedFile`), then the un-numbered file.
+1. Slices first: manifest `<baseUrl>/sports-slices/states/<st>.json`, slice `<baseUrl>/sports-slices/s/<id>.json` (`baseUrl` from `LOCALIZED_LISTINGS`), step key `sports:<st>`, same rules as cars (1 slice, no extras).
+2. Fallback: the numbered file over 100 files (`pickNumberedFile`: `1 + (sliceStart(100, uid) + step) % 100`, same step key), then the state file from `urlTemplate` (numbered by `rotationSlice` only when `LOCALIZED_LISTINGS.slices` is above 1).
+4. With cars on too: sports go in first, then cars with `insertEveryNth`.
 3. Mix with `insertShuffled`: shuffle the sports listings, then `insertEveryNth`. Never replace a feed listing, never show one twice.
 
 ## 5. Links
 
 The URL a tap opens. Vectors: `listingUrl`, `lotlinxTaggedUrl`, `tradedoublerClickUrl`, `withWidgetUid`.
 
-1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]+$` after lower-casing leaves the link alone.
-2. A SportServer link goes through Tradedoubler: `https://clk.tradedoubler.com/click?p=405617&a=<site>&url=<link>`, site from remote config `TRADEDOUBLER` (default `3505126`). The link's `utm_*` parameters are dropped first.
-3. A listing with no link opens `https://sellwild.com/product/<id>?p=<code>&utm_source=<code>&sw=<feedTag(swx or "base", swr or "control", swv)>`. Any sellwild.com link also gets `sw_wuid=<uid>` (replacing one already there).
-4. A link that is not http or https is refused: open the sellwild.com product page instead, and report `listings.item_url.refused`.
+1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]{1,40}$` after trimming and lower-casing leaves the link alone. A listing's `remote_url` is used only for data source `31` and only when it is a LotLinx link.
+2. A SportServer link goes through Tradedoubler: `https://clk.tradedoubler.com/click?p=405617&a=<site>&url=<link>`, site from remote config `TRADEDOUBLER` (default `3505126`). The link's `utm_*` parameters are dropped first. A product page of a data source `35` listing also gets `&tda=<site>` when `TRADEDOUBLER` sets the widget's own site.
+3. A listing with no link opens `https://sellwild.com/product/<id>?p=<code>&utm_source=<code>&sw=<feedTag(swx or "base", swr or "control", swv)>`. Any https sellwild.com link also gets `sw_wuid=<uid>` (replacing one already there).
+5. Any other link of the listing's own (sellwild.com included) gets `tag=<BH_TAG>` when the theme sets one (replacing any tag); one that is not absolute keeps no tag and reports `listings.item_url.invalid`.
+4. A link that is not http or https is refused: open the sellwild.com product page instead, and report `listings.item_url.invalid`.
 
 Web source: `src/core/customizations/urls.ts`.
 
@@ -70,13 +74,13 @@ A card is viewable once at least 50% of it is on screen for 1 continuous second 
 Sent on the SDK's existing events queue to the events endpoint. Every attribute is a string; empty ones are left out.
 
 1. **Click**, on every tap that opens a link:
-   `{event: "clickLotlinx" | "click", label: "<listing id>", attributes: {widgetType: "app", widgetName: "<slug>", code: "<partner code>", version: "<sdk version>", release: "<sdk version>", swx, swr, swv}, uid, createdTime}`. `clickLotlinx` when the listing's link is a LotLinx link.
-2. **feedView**, once per feed load, when the app goes to the background or the feed leaves the screen (and at most once): the web's `blockerCheck` feed fields, with the same names, under `attributes`:
-   1. `pf_fx` feed experiment (`slices`, or `base`), `pf_fr` arm (first slice id, `fallback`, or `control`), `pf_fv` rv, `pf_fc` feed code (`feedCode(LISTINGS)`, vectors `feedCode`).
+   `{event: "clickLotlinx" | "click", label: "<listing id>", attributes: {widgetType: "app", widgetName: "<slug>", code: "<partner code>", version: "<sdk version>", release: "<sdk version>", swx, swr, swv}, uid, createdTime}`. `clickLotlinx` when the listing's `dataSourceId` is `31` (the car dealer feed).
+2. **feedView**, once per feed load, when the app goes to the background, the feed leaves the screen or a new feed load replaces it (and at most once): the web's `blockerCheck` feed fields, with the same names, under `attributes`:
+   1. `pf_fx` feed experiment (`slices`, or `base`), `pf_fr` arm (first slice id, `fallback`, or `control`), `pf_fv` rv, `pf_fc` feed code (`swc` for slice readers, else `feedCode(LISTINGS)`, vectors `feedCode`). Sent only once a feed card was viewable.
    2. `pf_fk` clicks on feed cards, `pf_fo` clicks that left the app.
-   3. Cars: `pf_cf` file or slice id shown, `pf_cs` cars shown, `pf_ck` car clicks, `pf_co` car cards viewable, `pf_cx` lane, `pf_cr` read result.
+   3. Cars: `pf_cf` first file or slice id drawn, `pf_cs` car cards viewable, `pf_ck` car clicks, `pf_co` car clicks that left sellwild.com, `pf_cx` extra files as `file:seen:clicks:offsite`, comma-joined (at most 4), `pf_cr` read result. Counts cap at 9999.
    4. Sports: the same with `pf_l*` (`pf_lf`, `pf_ls`, `pf_lk`, `pf_lo`, `pf_lr`).
-   5. `pf_cr` / `pf_lr` read codes: `ok` shown; else `m` (manifest) or `s` (slice) followed by `to` (timeout), `404`, `5xx`, `4xx`, `net`, `bad` (not JSON), `none` (no slice for the state). Web source: `src/core/utils/stateSlices.ts` `SLICE_READS`.
+   5. `pf_cr` / `pf_lr` read codes: `ok` shown; else `m` (manifest) or `s` (slice) followed by `to` (timeout), `404`, `5xx`, `4xx`, `net`, `bad` (not JSON), `none` (no slice for the state); `sempty` (the slice had no listings), `x` (the read threw). Web source: `src/core/utils/stateSlices.ts` `SLICE_READS`.
    Web source for every field: `src/utils/feedExposure.ts`, `src/failures/viewSignals.ts`.
 3. **view**, once per feed load when the first card is drawn: `{event: "view", attributes: {surface: "app", code, release: "<sdk version>"}}`.
 
@@ -85,11 +89,11 @@ The events Lambda reads `feedView` the way it reads `blockerCheck` for these fie
 ## 8. Network
 
 1. A failed feed fetch (network error, non-2xx, body not JSON) is retried once after 1000 ms, ignoring caches.
-2. Every fetch above has its own timeout; none blocks the ads.
+2. Every fetch above has its own timeout; none blocks the ads. iOS: feed slices 1500 ms, car and sports manifests and slices 1000 ms each, numbered and state files 3000 ms.
 
 ## 9. Failures
 
-Failures are reported as `clientFailure` events (the web's `docs/LOGFAILURE.md` section 4 shape): `action` the code, `label` the component, `attributes` `{code, client: "ios"|"android"|"rn", clientVersion, severity, msg}`. Never thrown, never printed. Codes used here: `feed.slice.missing` (warn), `listings.item_url.refused` (warn), `storage.read.exception` (warn), `storage.write.exception` (warn).
+Failures are reported as `clientFailure` events (the web's `docs/LOGFAILURE.md` section 4 shape): `action` the code, `label` the component, `attributes` `{code, client: "ios"|"android"|"rn", clientVersion, severity, msg}`. Never thrown, never printed. Other context goes as `ctx.<key>`, and `httpStatus` when there is one. Codes used here: `feed.slice.missing` (warn), `listings.item_url.invalid` (warn), `storage.read.exception` (warn), `storage.write.exception` (warn), `localized.slice.http` / `localized.slice.parse` (a car or sports manifest or slice answered 5xx or 4xx other than 403/404, or not JSON; warn), `localized.slice.exception` (the read threw; warn); for a numbered or state file `localized.fetch.http` (not 403/404), `localized.fetch.network`, `localized.fetch.parse` (not JSON), `localized.parse.invalid` (no `result.rs` list), all warn.
 
 ## 10. Not copied
 
