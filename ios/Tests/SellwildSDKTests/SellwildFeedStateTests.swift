@@ -1,0 +1,267 @@
+import XCTest
+@testable import SellwildSDK
+
+/// Step store, failure reporter, viewability, feed events and the reader id.
+final class SellwildFeedStateTests: XCTestCase {
+
+    // MARK: Step store
+
+    func testStepReadsWholeNumbersAboveZeroOnly() {
+        let store = MemoryStore()
+        let steps = SellwildSliceSteps(store: store, reporter: nil)
+        XCTAssertEqual(steps.read("k"), 0)
+        for (raw, want) in [("5", 5), ("0", 0), ("-3", 0), ("2.5", 0), ("abc", 0), ("", 0)] {
+            store.values["_sw_slice_step:k"] = raw
+            XCTAssertEqual(steps.read("k"), want, raw)
+        }
+    }
+
+    func testStepIncrementsAndWraps() {
+        let store = MemoryStore()
+        let steps = SellwildSliceSteps(store: store, reporter: nil)
+        steps.increment("k")
+        XCTAssertEqual(store.values["_sw_slice_step:k"], "1")
+        store.values["_sw_slice_step:k"] = "999999999"
+        steps.increment("k")
+        XCTAssertEqual(store.values["_sw_slice_step:k"], "0")
+    }
+
+    func testStorageErrorsReadAsZeroAndAreReported() {
+        let store = MemoryStore()
+        let reporter = CollectingReporter()
+        let steps = SellwildSliceSteps(store: store, reporter: reporter)
+        store.throwOnRead = true
+        XCTAssertEqual(steps.read("k"), 0)
+        XCTAssertEqual(reporter.codes, ["storage.read.exception"])
+        store.throwOnRead = false
+        store.throwOnWrite = true
+        steps.increment("k")
+        XCTAssertEqual(reporter.codes, ["storage.read.exception", "storage.write.exception"])
+        XCTAssertEqual(reporter.failures.last?.context["op"], "slice_step")
+        XCTAssertEqual(reporter.failures.last?.component, "storage")
+    }
+
+    func testDefaultsStoreReadsTextAndNumbers() throws {
+        let defaults = UserDefaults(suiteName: "sellwild.tests.\(UUID().uuidString)")!
+        let store = SellwildDefaultsStore(defaults)
+        XCTAssertNil(try store.string(forKey: "a"))
+        try store.set("3", forKey: "a")
+        XCTAssertEqual(try store.string(forKey: "a"), "3")
+        defaults.set(4, forKey: "b")
+        XCTAssertEqual(try store.string(forKey: "b"), "4")
+        defaults.set([1], forKey: "c")
+        XCTAssertNil(try store.string(forKey: "c"))
+    }
+
+    func testPickSlicesFromTheReadersPlaceAndStepOncePerSlice() {
+        let store = MemoryStore()
+        let steps = SellwildSliceSteps(store: store, reporter: nil)
+        let ids = ["s-a1", "s-b2", "s-c3", "s-d4", "s-e5"]
+        // sliceStart(5, the vectors' first reader) is 3.
+        let uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
+        store.values["_sw_slice_step:slices:examplepub"] = "1"
+        let picked = steps.pickSlices(key: "slices:examplepub", ids: ids, readerId: uid, n: 2, rng: { XCTFail("no rng with an id"); return 0 })
+        XCTAssertEqual(picked, ["s-e5", "s-a1"])
+        XCTAssertEqual(steps.picked["s-e5"], "slices:examplepub")
+
+        steps.noteSeen("s-e5")
+        steps.noteSeen("s-e5")
+        steps.noteSeen("s-zz")
+        XCTAssertEqual(store.values["_sw_slice_step:slices:examplepub"], "2", "one step per slice, picked ones only")
+        steps.noteSeen("s-a1")
+        XCTAssertEqual(store.values["_sw_slice_step:slices:examplepub"], "3")
+    }
+
+    func testNoReaderIdStartsAtRandomAndKeepsNoPlace() {
+        let store = MemoryStore()
+        store.throwOnRead = true
+        let reporter = CollectingReporter()
+        let steps = SellwildSliceSteps(store: store, reporter: reporter)
+        XCTAssertEqual(steps.pickSlices(key: "k", ids: ["s-a", "s-b", "s-c"], readerId: nil, n: 1, rng: { 0.5 }), ["s-b"])
+        XCTAssertEqual(steps.pickNumberedFile(key: "k", files: 10, readerId: "", fileId: { "f\($0)" }, rng: { 0.5 }), 6)
+        XCTAssertTrue(steps.picked.isEmpty)
+        XCTAssertTrue(reporter.failures.isEmpty, "no step is read")
+    }
+
+    func testPickNumberedFile() {
+        let store = MemoryStore()
+        let steps = SellwildSliceSteps(store: store, reporter: nil)
+        let uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"   // sliceStart(100) is 83
+        store.values["_sw_slice_step:sports:tx"] = "20"
+        let n = steps.pickNumberedFile(key: "sports:tx", files: 100, readerId: uid, fileId: { "tx-\($0)" }, rng: { 0 })
+        XCTAssertEqual(n, 4, "1 + (83 + 20) % 100")
+        XCTAssertEqual(steps.picked["tx-4"], "sports:tx")
+        XCTAssertEqual(steps.pickNumberedFile(key: "x", files: 0, readerId: uid, fileId: { _ in nil }, rng: { 0 }), 1)
+    }
+
+    // MARK: Failure reporter
+
+    func testFailureEventShape() {
+        let failure = SellwildFailure(code: "feed.slice.missing", component: "feed", message: "slice not used (timeout)",
+                                      context: ["reason": "timeout", "file": "examplepub.json", "ms": "", "z": "1"])
+        let event = SellwildFailureReporter.event(for: failure, partnerCode: "examplepub")
+        XCTAssertEqual(event.event, "clientFailure")
+        XCTAssertEqual(event.action, "feed.slice.missing")
+        XCTAssertEqual(event.label, "feed")
+        XCTAssertEqual(event.attributes, [
+            "code": "examplepub", "client": "ios", "clientVersion": SellwildSDK.sdkVersion, "severity": "warn",
+            "msg": "slice not used (timeout)", "ctx.file": "examplepub.json", "ctx.reason": "timeout", "ctx.z": "1",
+        ])
+        XCTAssertNil(SellwildFailureReporter.event(for: failure, partnerCode: nil).attributes?["code"])
+        let http = SellwildFailure(code: "localized.fetch.http", component: "localized", message: "m", httpStatus: 500)
+        XCTAssertEqual(SellwildFailureReporter.event(for: http, partnerCode: nil).attributes?["httpStatus"], "500")
+    }
+
+    func testReporterCapsDedupesAndKillSwitches() {
+        var sent: [SellwildEvent] = []
+        let reporter = SellwildFailureReporter(send: { sent.append($0) })
+        for _ in 0..<5 { reporter.report(SellwildFailure(code: "a", component: "c", message: "same")) }
+        XCTAssertEqual(sent.count, 3, "the same failure at most 3 times")
+        for i in 0..<30 { reporter.report(SellwildFailure(code: "b\(i)", component: "c", message: "m")) }
+        XCTAssertEqual(sent.count, 20, "at most 20 a session")
+        XCTAssertEqual(sent.last?.attributes?["capped"], "1")
+
+        sent = []
+        let off = SellwildFailureReporter(send: { sent.append($0) })
+        off.configure(remoteValues: ["FAILURES_ENABLED": false], partnerCode: "examplepub", uid: "u")
+        off.report(SellwildFailure(code: "a", component: "c", message: "m"))
+        off.configure(remoteValues: ["EVENTS_ENABLED": "false"], partnerCode: "examplepub", uid: "u")
+        off.report(SellwildFailure(code: "a", component: "c", message: "m"))
+        off.configure(remoteValues: ["FAILURES_SAMPLE_RATE": 0], partnerCode: "examplepub", uid: "u")
+        off.report(SellwildFailure(code: "a", component: "c", message: "m"))
+        XCTAssertTrue(sent.isEmpty)
+        off.configure(remoteValues: [:], partnerCode: "examplepub", uid: "u")
+        off.report(SellwildFailure(code: "a", component: "c", message: "m"))
+        XCTAssertEqual(sent.first?.attributes?["code"], "examplepub")
+    }
+
+    func testSampling() {
+        XCTAssertTrue(SellwildFailureReporter.isSampled(uid: "x", rate: 1))
+        XCTAssertFalse(SellwildFailureReporter.isSampled(uid: "x", rate: 0))
+        XCTAssertFalse(SellwildFailureReporter.isSampled(uid: "x", rate: .nan))
+        let share = Double(SellwildFeedHash.fnv1a32("x:failures")) / 4_294_967_296
+        XCTAssertTrue(SellwildFailureReporter.isSampled(uid: "x", rate: share + 0.0001))
+        XCTAssertFalse(SellwildFailureReporter.isSampled(uid: "x", rate: share))
+    }
+
+    // MARK: Viewability
+
+    func testViewableAfterOneContinuousSecondAtHalf() {
+        var t = SellwildViewableTracker()
+        XCTAssertEqual(t.update(ratios: ["a": 0.5, "b": 0.49], now: 10, active: true), [])
+        XCTAssertEqual(t.update(ratios: ["a": 0.8, "b": 1], now: 10.9, active: true), [])
+        XCTAssertEqual(t.update(ratios: ["a": 0.6, "b": 1], now: 11.0, active: true), ["a"])
+        XCTAssertEqual(t.update(ratios: ["a": 1, "b": 1], now: 12.0, active: true), ["b"])
+        XCTAssertEqual(t.update(ratios: ["a": 1, "b": 1], now: 20, active: true), [], "once per card")
+    }
+
+    func testDroppingBelowHalfOrGoingInactiveRestartsTheSecond() {
+        var t = SellwildViewableTracker()
+        _ = t.update(ratios: ["a": 1], now: 0, active: true)
+        _ = t.update(ratios: ["a": 0.2], now: 0.5, active: true)
+        XCTAssertEqual(t.update(ratios: ["a": 1], now: 1.0, active: true), [])
+        XCTAssertEqual(t.update(ratios: [:], now: 1.5, active: true), [], "off screen")
+        _ = t.update(ratios: ["a": 1], now: 2.0, active: true)
+        XCTAssertEqual(t.update(ratios: ["a": 1], now: 2.5, active: false), [])
+        XCTAssertEqual(t.update(ratios: ["a": 1], now: 3.0, active: true), [])
+        XCTAssertEqual(t.update(ratios: ["a": 1], now: 3.5, active: true), [])
+        XCTAssertEqual(t.update(ratios: ["a": 1], now: 4.0, active: true), ["a"])
+        t.reset()
+        XCTAssertTrue(t.fired.isEmpty, "a new feed load counts every card again")
+    }
+
+    func testVisibleRatio() {
+        let visible = CGRect(x: 0, y: 0, width: 100, height: 100)
+        XCTAssertEqual(SellwildViewableTracker.visibleRatio(card: CGRect(x: 0, y: 50, width: 100, height: 100), visible: visible), 0.5)
+        XCTAssertEqual(SellwildViewableTracker.visibleRatio(card: CGRect(x: 0, y: 200, width: 100, height: 100), visible: visible), 0)
+        XCTAssertEqual(SellwildViewableTracker.visibleRatio(card: .zero, visible: visible), 0)
+    }
+
+    // MARK: Events
+
+    private func exposureLoad(tag: SellwildFeedTag, origins: [String: SellwildListingOrigin] = [:],
+                              reads: [SellwildLocalKind: String] = [:], store: MemoryStore = MemoryStore()) -> SellwildFeedLoad {
+        SellwildFeedLoad(listings: [], tag: tag, feedUrl: "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub",
+                         origins: origins, sliceReads: reads, steps: SellwildSliceSteps(store: store, reporter: nil))
+    }
+
+    func testClickEvent() {
+        let config = makeConfig(partnerCode: "ExamplePub")
+        let tag = SellwildFeedTag(swx: "slices", swr: "s-a1", swv: "", swc: "examplepub")
+        let click = SellwildFeedEvents.click(listing: makeListing("9"), config: config, tag: tag)
+        XCTAssertEqual(click.event, "click")
+        XCTAssertEqual(click.label, "9")
+        XCTAssertEqual(click.attributes, [
+            "widgetType": "app", "widgetName": "examplepub-app", "code": "examplepub",
+            "version": SellwildSDK.sdkVersion, "release": SellwildSDK.sdkVersion, "swx": "slices", "swr": "s-a1",
+        ])
+        XCTAssertEqual(SellwildFeedEvents.click(listing: makeListing("9", ["dataSourceId": "31"]), config: config, tag: tag).event, "clickLotlinx")
+    }
+
+    func testViewAndFeedViewEvents() {
+        let config = makeConfig()
+        let view = SellwildFeedEvents.view(config: config)
+        XCTAssertEqual(view.event, "view")
+        XCTAssertEqual(view.attributes, ["surface": "app", "code": "examplepub", "release": SellwildSDK.sdkVersion])
+        let feedView = SellwildFeedEvents.feedView(config: config, fields: ["pf_fx": "base", "pf_fv": ""])
+        XCTAssertEqual(feedView.event, "feedView")
+        XCTAssertEqual(feedView.attributes, ["pf_fx": "base", "surface": "app", "code": "examplepub", "release": SellwildSDK.sdkVersion])
+        XCTAssertEqual(SellwildFeedEvents.count(-1), "0")
+        XCTAssertEqual(SellwildFeedEvents.count(123_456), "9999")
+    }
+
+    func testFeedFieldsOnlyOnceAFeedCardWasViewable() {
+        let exposure = SellwildFeedExposure(load: exposureLoad(tag: .base(rv: "d0")))
+        exposure.noteClick("1", url: "https://sellwild.com/product/1")
+        XCTAssertNil(exposure.takeFeedView(), "nothing seen, nothing read: no feedView")
+        exposure.noteViewable("1")
+        exposure.noteClick("2", url: "https://dealer.example/x")
+        XCTAssertEqual(exposure.takeFeedView(), [
+            "pf_fx": "base", "pf_fr": "control", "pf_fv": "d0", "pf_fc": "examplepub", "pf_fk": "2", "pf_fo": "1",
+        ])
+        XCTAssertNil(exposure.takeFeedView(), "at most once")
+        XCTAssertTrue(exposure.feedViewSent)
+    }
+
+    func testSliceReaderFieldsCarryThePubCodeAndMoveTheStep() {
+        let store = MemoryStore()
+        let load = exposureLoad(tag: SellwildFeedTag(swx: "slices", swr: "s-a1", swv: "r12", swc: "examplepub"),
+                                origins: ["1": .slice("s-a1")], store: store)
+        _ = load.steps.pickSlices(key: "slices:examplepub", ids: ["s-a1"], readerId: "u", n: 1, rng: { 0 })
+        let exposure = SellwildFeedExposure(load: load)
+        exposure.noteViewable("1")
+        exposure.noteViewable("1")
+        XCTAssertEqual(store.values["_sw_slice_step:slices:examplepub"], "1")
+        XCTAssertEqual(exposure.fields["pf_fc"], "examplepub")
+        XCTAssertEqual(exposure.fields["pf_fr"], "s-a1")
+        XCTAssertEqual(exposure.fields["pf_fv"], "r12")
+    }
+
+    func testLocalCardsCountForTheirFile() {
+        let store = MemoryStore()
+        let load = exposureLoad(tag: .base(rv: nil),
+                                origins: ["c1": .local(.cars, "gcc-tx-1"), "c2": .local(.cars, "gcc-tx-1"), "s1": .local(.local, "tx-4")],
+                                reads: [.cars: "ok", .local: "m404"], store: store)
+        _ = load.steps.pickSlices(key: "gcc:tx", ids: ["gcc-tx-1"], readerId: "u", n: 1, rng: { 0 })
+        let exposure = SellwildFeedExposure(load: load)
+        XCTAssertEqual(exposure.fields, ["pf_cr": "ok", "pf_lr": "m404"], "reads go even with no card drawn")
+
+        exposure.notePainted("c1")
+        exposure.notePainted("plain")
+        exposure.noteViewable("c1")
+        exposure.noteViewable("c2")
+        exposure.noteClick("c1", url: "https://dealer.example/car")
+        exposure.noteClick("s1", url: "https://sellwild.com/product/s1")   // its file drew no card: counted nowhere
+        exposure.noteClick("plain", url: "https://sellwild.com/product/plain")
+        XCTAssertEqual(store.values["_sw_slice_step:gcc:tx"], "1")
+        let f = exposure.fields
+        XCTAssertEqual(f["pf_cf"], "gcc-tx-1")
+        XCTAssertEqual(f["pf_cs"], "2")
+        XCTAssertEqual(f["pf_ck"], "1")
+        XCTAssertEqual(f["pf_co"], "1")
+        XCTAssertNil(f["pf_lf"])
+        XCTAssertEqual(f["pf_fk"], "1")
+        XCTAssertEqual(f["pf_fo"], "0")
+        XCTAssertEqual(f["pf_fc"], "examplepub")
+    }
+}
