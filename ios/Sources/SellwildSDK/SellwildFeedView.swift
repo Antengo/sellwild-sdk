@@ -108,6 +108,23 @@ public final class SellwildFeedView: UIView {
     /// See `SellwildFirstAdViewedGuard`.
     fileprivate let firstAdViewedGuard = SellwildFirstAdViewedGuard()
 
+    /// Builds each feed load (slices, sports, cars) from the feed file.
+    private let feedLoader = SellwildFeedLoader(fetcher: SellwildURLSessionFetcher(), uid: SellwildSession.shared.uid)
+    /// The current feed load's counts for its events; nil before the first.
+    private var exposure: SellwildFeedExposure?
+    /// Which `load()` is current, so a slow older one is dropped.
+    private var loadGeneration = 0
+    /// The current feed load's view event was sent.
+    private var viewSent = false
+    private var viewableTracker = SellwildViewableTracker()
+    private var viewableTimer: Timer?
+    private var appActive = true
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    /// The current feed load's extra car files for house cards.
+    private var houseCars: SellwildHouseCars?
+    /// The listings house cards of this feed load showed, by id.
+    private var houseShown: [String: SellwildListing] = [:]
+
     /// KVO token for `tableView.contentSize`, driving the content-height
     /// callback and self-sizing. Torn down in `deinit`.
     private var contentSizeObservation: NSKeyValueObservation?
@@ -125,6 +142,7 @@ public final class SellwildFeedView: UIView {
         applyTheme()
         rows = [.header]
         tableView.reloadData()
+        observeLifecycle()
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(config:)") }
@@ -141,20 +159,31 @@ public final class SellwildFeedView: UIView {
 
     /// Fetch listings and render the feed.
     public func load() {
-        NSLog("[Sellwild] load() partner=%@ col1=%@ listingsUrl=%@",
-              config.partnerCode, config.col1 ?? "(nil)", config.effectiveListingsUrl)
+        // A new feed load ends the last one: its feedView goes now.
+        sendFeedView()
+        loadGeneration += 1
+        let generation = loadGeneration
+        let config = self.config
+        let remote = config.remoteValues
+        SellwildFailureReporter.shared.configure(remoteValues: remote, partnerCode: config.partnerCode,
+                                                 uid: SellwildSession.shared.uid)
+        SellwildAPIClient.shared.eventsEnabled = SellwildEvents.isEnabled(remoteValues: remote)
+        SellwildAPIClient.shared.partnerCode = config.partnerCode
         refreshControl.beginRefreshing()
         apiClient.fetchListings(config: config) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.refreshControl.endRefreshing()
+                guard let self = self, generation == self.loadGeneration else { return }
                 switch result {
                 case .success(let response):
-                    NSLog("[Sellwild] fetchListings success count=%d schedule=%@",
-                          response.listings.count, self.schedule)
-                    self.applyLocalizedDispersion(primary: response.listings)
+                    // Slices, sports and cars each fail open to this feed.
+                    self.feedLoader.load(primary: response, config: config,
+                                         geoState: SellwildGeoStore.current?.state) { [weak self] load in
+                        guard let self = self, generation == self.loadGeneration else { return }
+                        self.refreshControl.endRefreshing()
+                        self.finishLoad(with: load)
+                    }
                 case .failure(let error):
-                    NSLog("[Sellwild] fetchListings FAILED: %@", error.localizedDescription)
+                    self.refreshControl.endRefreshing()
                     self.delegate?.sellwildFeed(self, didFailWithError: error.localizedDescription)
                     self.renderAdsAfterListingsFailure()
                 }
@@ -186,52 +215,24 @@ public final class SellwildFeedView: UIView {
 
     deinit {
         contentSizeObservation?.invalidate()
+        viewableTimer?.invalidate()
+        lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
-    // MARK: Localized dispersion
+    // MARK: Feed load
 
-    /// After the primary fetch, optionally disperse geo-based secondary
-    /// listings into the feed before rendering. When the integration is off,
-    /// no state resolves, or the secondary fetch fails/404s, the primary feed
-    /// renders unchanged (current behavior). Runs on the main thread.
-    private func applyLocalizedDispersion(primary: [SellwildListing]) {
-        guard let integration = SellwildLocalizedListings.resolve(config: config) else {
-            finishLoad(with: primary)
-            return
-        }
-        let everyN = SellwildLocalizedListings.everyN(frequencyPercent: integration.frequency)
-        guard everyN > 0,
-              let state = SellwildLocalizedListings.resolveState(integration, geoState: SellwildGeoStore.current?.state),
-              let url = SellwildLocalizedListings.buildCacheURL(integration, state: state) else {
-            finishLoad(with: primary)
-            return
-        }
-
-        NSLog("[Sellwild] localized listings state=%@ everyN=%d url=%@", state, everyN, url.absoluteString)
-        apiClient.fetchCacheListings(url: url) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                switch result {
-                case .success(let secondary):
-                    let merged = SellwildLocalizedListings.merge(primary: primary, secondary: secondary, everyN: everyN)
-                    NSLog("[Sellwild] localized merge primary=%d secondary=%d merged=%d",
-                          primary.count, secondary.count, merged.count)
-                    self.finishLoad(with: merged)
-                case .failure(let error):
-                    NSLog("[Sellwild] localized fetch skipped: %@", error.localizedDescription)
-                    self.finishLoad(with: primary)
-                }
-            }
-        }
-    }
-
-    private func finishLoad(with listings: [SellwildListing]) {
-        self.listings = listings
-        self.rebuildRows()
-        NSLog("[Sellwild] rebuildRows -> rowCount=%d", self.rows.count)
-        self.delegate?.sellwildFeedDidLoad(self)
+    private func finishLoad(with load: SellwildFeedLoad) {
+        exposure = SellwildFeedExposure(load: load)
+        houseCars = load.houseCars
+        houseShown = [:]
+        viewSent = false
+        viewableTracker.reset()
+        listings = load.listings
+        rebuildRows()
+        delegate?.sellwildFeedDidLoad(self)
         // Reliable "listings bound" signal (count == 0 ⇒ empty/header-only).
-        self.delegate?.sellwildFeed(self, didBecomeReadyWithListingCount: self.listings.count)
+        delegate?.sellwildFeed(self, didBecomeReadyWithListingCount: listings.count)
+        updateViewableTimer()
     }
 
     /// A listings failure must not take the ads down with it. If nothing but
@@ -245,7 +246,134 @@ public final class SellwildFeedView: UIView {
     private func renderAdsAfterListingsFailure() {
         guard rows.count <= 1 else { return }
         rebuildRows()
-        NSLog("[Sellwild] listings failed; ads-only rows -> rowCount=%d", rows.count)
+    }
+
+    // MARK: Viewability and events
+
+    private func observeLifecycle() {
+        let center = NotificationCenter.default
+        let watch: [(Notification.Name, (SellwildFeedView) -> Void)] = [
+            (UIApplication.didEnterBackgroundNotification, { $0.sendFeedView() }),
+            (UIApplication.willResignActiveNotification, { $0.appActive = false; $0.updateViewableTimer() }),
+            (UIApplication.didBecomeActiveNotification, { $0.appActive = true; $0.updateViewableTimer() }),
+        ]
+        for (name, action) in watch {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self = self else { return }
+                action(self)
+            })
+        }
+    }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // Leaving the screen ends the feed load's feedView.
+        if window == nil { sendFeedView() }
+        updateViewableTimer()
+    }
+
+    /// Sample what is on screen while the feed is in a window, the app is
+    /// active and a feed load is shown.
+    private func updateViewableTimer() {
+        let run = window != nil && appActive && exposure != nil
+        if run, viewableTimer == nil {
+            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.sampleViewable() }
+            RunLoop.main.add(timer, forMode: .common)
+            viewableTimer = timer
+        } else if !run {
+            viewableTimer?.invalidate()
+            viewableTimer = nil
+            _ = viewableTracker.update(ratios: [:], now: ProcessInfo.processInfo.systemUptime, active: false)
+        }
+    }
+
+    private func sampleViewable() {
+        guard let exposure = exposure, let window = window else { return }
+        var ratios: [String: Double] = [:]
+        if !isHidden && alpha > 0.01 {
+            let visible = window.bounds.intersection(convert(bounds, to: window))
+            for indexPath in tableView.indexPathsForVisibleRows ?? [] {
+                guard indexPath.row < rows.count, let cell = tableView.cellForRow(at: indexPath) else { continue }
+                let card: (SellwildListing, CGRect)
+                if case .listing(let listing) = rows[indexPath.row] {
+                    card = (listing, cell.convert(cell.bounds, to: window))
+                } else if let ad = cell as? AdRowCell, let house = ad.shownHouseCard(in: window) {
+                    card = house
+                } else {
+                    continue
+                }
+                guard let id = SellwildJSValue.listingId(card.0) else { continue }
+                let r = SellwildViewableTracker.visibleRatio(card: card.1, visible: visible)
+                ratios[id] = max(ratios[id] ?? 0, r)
+            }
+        }
+        for id in viewableTracker.update(ratios: ratios, now: ProcessInfo.processInfo.systemUptime, active: appActive) {
+            exposure.noteViewable(id)
+        }
+    }
+
+    /// The feed load's feedView, once.
+    private func sendFeedView() {
+        guard let fields = exposure?.takeFeedView() else { return }
+        SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.feedView(config: config, fields: fields))
+        SellwildAPIClient.shared.flushEvents()
+    }
+
+    /// A listing card was drawn: the feed load's view goes with the first.
+    fileprivate func listingDrawn(_ listing: SellwildListing) {
+        if let id = SellwildJSValue.listingId(listing) { exposure?.notePainted(id) }
+        guard exposure != nil, !viewSent else { return }
+        viewSent = true
+        SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.view(config: config))
+    }
+
+    /// The listing an empty ad slot shows as a house card: with a car lane
+    /// on, an extra car that adds variety (fetched on the first house card,
+    /// waited for 1.5 s at most), else `fallback` from the feed.
+    fileprivate func resolveHouseListing(row: Int, fallback: SellwildListing?,
+                                         done: @escaping (SellwildListing?) -> Void) {
+        guard let houseCars = houseCars else { return done(fallback) }
+        let generation = loadGeneration
+        houseCars.whenReady { [weak self] cars in
+            guard let self = self, generation == self.loadGeneration else { return }
+            self.exposure?.addOrigins(houseCars.origins)
+            done(self.extraCar(from: cars, row: row) ?? fallback)
+        }
+    }
+
+    /// Whether an empty ad slot can show a house card at all.
+    fileprivate var hasHouseCars: Bool { houseCars != nil }
+
+    private func extraCar(from cars: [SellwildListing], row: Int) -> SellwildListing? {
+        guard !cars.isEmpty else { return nil }
+        typealias Pick = SellwildHouseCarsPick
+        var page = Pick.Page()
+        let shown = rows.compactMap { r -> SellwildListing? in
+            if case .listing(let l) = r { return l }
+            return nil
+        } + Array(houseShown.values)
+        for l in shown {
+            page.ids.insert(l.id)
+            page.titles.insert(Pick.titleKey(l.title))
+            page.kinds.insert(Pick.carKind(l.title))
+        }
+        for i in [row - 1, row + 1] where rows.indices.contains(i) {
+            if case .listing(let l) = rows[i] { page.neighborKinds.insert(Pick.carKind(l.title)) }
+        }
+        return Pick.pickExtraCar(cars, page: page)
+    }
+
+    /// A house card was drawn: it counts as a card of its file.
+    fileprivate func houseCardShown(_ listing: SellwildListing) {
+        houseShown[listing.id] = listing
+        if let id = SellwildJSValue.listingId(listing) { exposure?.notePainted(id) }
+    }
+
+    /// A local car's place, shown on its card's price line.
+    fileprivate func place(of listing: SellwildListing) -> String? {
+        guard case .local(.cars, _)? = exposure?.origin(of: listing.id) else { return nil }
+        let place = listing.locationText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return place.isEmpty ? nil : place
     }
 
     // MARK: Setup
@@ -397,9 +525,17 @@ public final class SellwildFeedView: UIView {
 
     fileprivate func handleListingTap(_ listing: SellwildListing) {
         let handled = delegate?.sellwildFeed(self, didTapListing: listing) ?? false
-        if !handled {
-            openURL(listing.tapURL(partnerCode: config.partnerCode, bhTag: config.bhTag))
-        }
+        guard !handled else { return }
+        let tag = exposure?.tag ?? .base(rv: nil)
+        let resolved = SellwildListingLinks.listingUrl(
+            listing, tag: tag, partnerCode: SellwildFeedEvents.partnerCode(config), bhTag: config.bhTag,
+            tradedoubler: .from(remote: config.remoteValues?["TRADEDOUBLER"]))
+        if let failure = resolved.failure { SellwildFailureReporter.shared.report(failure) }
+        let url = SellwildListingLinks.withWidgetUid(resolved.url, uid: SellwildSession.shared.uid)
+        guard SellwildSafeURL.external(url) != nil else { return }
+        exposure?.noteClick(listing.id, url: url)
+        SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.click(listing: listing, config: config, tag: tag))
+        openURL(url)
     }
 
     fileprivate func handleAdImpression(_ zoneId: String) {
@@ -504,19 +640,20 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
             return cell
         case .listing(let listing):
             let cell = tableView.dequeueReusableCell(withIdentifier: ListingCardCell.reuseId, for: indexPath) as! ListingCardCell
-            cell.configure(config: config, listing: listing)
+            cell.configure(config: config, listing: listing, place: place(of: listing))
+            listingDrawn(listing)
             return cell
         case .gamAd(let zone), .directAd(let zone):
             let cell = tableView.dequeueReusableCell(withIdentifier: AdRowCell.reuseId, for: indexPath) as! AdRowCell
             // MREC can house-backfill with a listing when no CMS image is set.
-            cell.configure(config: config, adSize: .mrec300x250, zoneId: zone, owner: self,
+            cell.configure(config: config, adSize: .mrec300x250, zoneId: zone, owner: self, row: indexPath.row,
                            houseListing: houseListing(for: indexPath.row),
                            gpid: gpidByRowIndex[indexPath.row])
             return cell
         case .banner(let zone):
             let cell = tableView.dequeueReusableCell(withIdentifier: AdRowCell.reuseId, for: indexPath) as! AdRowCell
             // 320x50 is too small for a listing card — CMS house image only.
-            cell.configure(config: config, adSize: .banner320x50, zoneId: zone, owner: self,
+            cell.configure(config: config, adSize: .banner320x50, zoneId: zone, owner: self, row: indexPath.row,
                            houseListing: nil,
                            gpid: gpidByRowIndex[indexPath.row])
             return cell
@@ -605,6 +742,7 @@ final class SellwildListingCardView: UIView {
     private let photoView = UIImageView()
     private let titleLabel = UILabel()
     private let priceLabel = UILabel()
+    private let placeLabel = UILabel()
     private let sellerLabel = UILabel()
     private lazy var tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(tapped))
     private var imageTask: URLSessionDataTask?
@@ -633,9 +771,19 @@ final class SellwildListingCardView: UIView {
         sellerLabel.font = .systemFont(ofSize: 11, weight: .regular)
         sellerLabel.textColor = UIColor(red: 0.42, green: 0.45, blue: 0.50, alpha: 1)
 
+        // A local car's place ("Dublin, OH") on the price line, right-aligned.
+        placeLabel.translatesAutoresizingMaskIntoConstraints = false
+        placeLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        placeLabel.textColor = sellerLabel.textColor
+        placeLabel.textAlignment = .right
+        placeLabel.lineBreakMode = .byTruncatingTail
+        placeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        priceLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
         addSubview(photoView)
         addSubview(titleLabel)
         addSubview(priceLabel)
+        addSubview(placeLabel)
         addSubview(sellerLabel)
 
         NSLayoutConstraint.activate([
@@ -650,7 +798,10 @@ final class SellwildListingCardView: UIView {
 
             priceLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
             priceLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            priceLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+
+            placeLabel.firstBaselineAnchor.constraint(equalTo: priceLabel.firstBaselineAnchor),
+            placeLabel.leadingAnchor.constraint(greaterThanOrEqualTo: priceLabel.trailingAnchor, constant: 8),
+            placeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
 
             sellerLabel.topAnchor.constraint(equalTo: priceLabel.bottomAnchor, constant: 6),
             sellerLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
@@ -666,11 +817,14 @@ final class SellwildListingCardView: UIView {
 
     @objc private func tapped() { onTap?() }
 
-    func configure(config: SellwildConfig, listing: SellwildListing) {
+    /// `place`: a local car's place, shown on the price line in place of the
+    /// seller line.
+    func configure(config: SellwildConfig, listing: SellwildListing, place: String? = nil) {
         titleLabel.text = listing.title
         priceLabel.text = Self.formatPrice(currency: listing.currency, price: listing.price)
         priceLabel.textColor = SellwildFeedView.parseColor(config.linkColor) ?? UIColor(red: 0.15, green: 0.39, blue: 0.92, alpha: 1)
-        sellerLabel.text = Self.formatSeller(listing.user)
+        placeLabel.text = place
+        sellerLabel.text = place == nil ? Self.formatSeller(listing.user) : nil
         loadImage(listing.photos?.first?.url)
     }
 
@@ -782,8 +936,8 @@ private final class ListingCardCell: UITableViewCell {
         cardView.reset()
     }
 
-    func configure(config: SellwildConfig, listing: SellwildListing) {
-        cardView.configure(config: config, listing: listing)
+    func configure(config: SellwildConfig, listing: SellwildListing, place: String?) {
+        cardView.configure(config: config, listing: listing, place: place)
     }
 }
 
@@ -800,7 +954,13 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
     private var boundZoneId: String?
     private weak var owner: SellwildFeedView?
     private var config: SellwildConfig?
+    /// The feed's own pick for this slot's house card.
     private var houseListing: SellwildListing?
+    /// The listing the house card shows now; nil while the ad slot shows.
+    private var shownHouseListing: SellwildListing?
+    private var row = 0
+    /// Drops a house card answer that came after the slot moved on.
+    private var houseToken = 0
     // A CMS house IMAGE renders in-slot via the ad view (MREC), so when one is
     // configured we keep the fixed slot instead of the full-width listing card.
     private var hasHouseImage = false
@@ -830,29 +990,29 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
             fallbackCard.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
         ]
         fallbackCard.onTap = { [weak self] in
-            guard let self, let listing = self.houseListing else { return }
+            guard let self, let listing = self.shownHouseListing else { return }
             self.owner?.handleListingTap(listing)
         }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(config: SellwildConfig, adSize: AdSize, zoneId: String, owner: SellwildFeedView,
+    func configure(config: SellwildConfig, adSize: AdSize, zoneId: String, owner: SellwildFeedView, row: Int,
                    houseListing: SellwildListing?, gpid: String?) {
         self.owner = owner
         self.config = config
         self.houseListing = houseListing
+        self.row = row
         self.hasHouseImage = SellwildHouseAd.resolve(
             remoteValues: config.remoteValues, zoneId: zoneId, size: adSize.cgSize
         ) != nil
         if boundZoneId == zoneId, adView != nil {
             // Reused for the same zone: keep the ad view (and its refresh cadence).
             // Refresh the fallback content if it's currently showing.
-            if !fallbackCard.isHidden, let listing = houseListing {
-                fallbackCard.configure(config: config, listing: listing)
-            }
+            if !fallbackCard.isHidden { showHouseCard() }
             return
         }
+        houseToken += 1
         boundZoneId = zoneId
         adView?.removeFromSuperview()
 
@@ -897,22 +1057,44 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         ad.load()
     }
 
+    /// The house card's listing and frame in `view`, while one shows.
+    func shownHouseCard(in view: UIView) -> (SellwildListing, CGRect)? {
+        guard let listing = shownHouseListing, !fallbackCard.isHidden else { return nil }
+        return (listing, fallbackCard.convert(fallbackCard.bounds, to: view))
+    }
+
     /// Show the fixed MREC ad slot (paid creative or in-slot house image).
     private func showAdSlot() {
+        shownHouseListing = nil
         NSLayoutConstraint.deactivate(cardConstraints)
         fallbackCard.isHidden = true
         adView?.isHidden = false
         NSLayoutConstraint.activate(adConstraints)
     }
 
+    /// Ask the feed which listing the house card shows (an extra car may
+    /// take a moment), then show it; the ad slot stays until then.
+    private func showHouseCard() {
+        houseToken += 1
+        let token = houseToken
+        guard let owner = owner else { return showAdSlot() }
+        owner.resolveHouseListing(row: row, fallback: houseListing) { [weak self] listing in
+            guard let self = self, token == self.houseToken else { return }
+            guard let listing = listing else { return self.showAdSlot() }
+            self.showFallbackCard(listing)
+        }
+    }
+
     /// Swap to the full-width listing fallback and grow the row to fit it.
-    private func showFallbackCard() {
-        guard let listing = houseListing, let config = config else { showAdSlot(); return }
+    private func showFallbackCard(_ listing: SellwildListing) {
+        guard let config = config else { showAdSlot(); return }
         NSLayoutConstraint.deactivate(adConstraints)
         adView?.isHidden = true
-        fallbackCard.configure(config: config, listing: listing)
+        fallbackCard.configure(config: config, listing: listing, place: owner?.place(of: listing))
         fallbackCard.isHidden = false
+        shownHouseListing = listing
         NSLayoutConstraint.activate(cardConstraints)
+        owner?.houseCardShown(listing)
         owner?.handleHouseAdImpression(boundZoneId ?? "")
         owner?.reflowRowHeights()
     }
@@ -923,6 +1105,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         // Paid creative filled — ensure the ad slot is showing (shrinks the row
         // back if a fallback card had grown it).
         let wasCard = !fallbackCard.isHidden
+        houseToken += 1
         showAdSlot()
         if wasCard { owner?.reflowRowHeights() }
     }
@@ -950,10 +1133,13 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
     func sellwildAdView(_ adView: SellwildAdView, didFailWithError error: Error) {
         // No-fill. A CMS house image (if any) renders in-slot via the ad view, so
         // keep the fixed slot; otherwise show the full-width listing fallback.
-        if hasHouseImage || houseListing == nil {
+        if shownHouseListing != nil && !fallbackCard.isHidden {
+            // Another no-fill while the house card shows: it stays, and counts again.
+            owner?.handleHouseAdImpression(boundZoneId ?? "")
+        } else if hasHouseImage || (houseListing == nil && owner?.hasHouseCars != true) {
             showAdSlot()
         } else {
-            showFallbackCard()
+            showHouseCard()
         }
     }
 

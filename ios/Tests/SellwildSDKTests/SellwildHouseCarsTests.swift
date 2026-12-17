@@ -1,0 +1,237 @@
+import XCTest
+@testable import SellwildSDK
+
+/// House cards from the car lane's extra files (spec/FEED-PARITY.md
+/// section 3): the picks, the once-a-load loader, the loader's extra files
+/// and their pf_cx counts.
+final class SellwildHouseCarsTests: XCTestCase {
+
+    typealias Pick = SellwildHouseCarsPick
+
+    private func car(_ id: String, _ title: String, photo: Bool = true) -> SellwildListing {
+        makeListing(json: ["id": id, "title": title, "status": "1",
+                           "photos": photo ? [["url": "https://img.example/\(id).jpg"]] : []])
+    }
+
+    // MARK: Pure picks
+
+    func testNextSlicesWrapAndNeverRepeat() {
+        XCTAssertEqual(Pick.nextSlices(15, slices: 80, count: 2), [16, 17])
+        XCTAssertEqual(Pick.nextSlices(79, slices: 80, count: 2), [80, 1])
+        XCTAssertEqual(Pick.nextSlices(2, slices: 2, count: 2), [1], "never the slice itself")
+        XCTAssertEqual(Pick.nextSlices(nil, slices: 80, count: 2), [])
+        XCTAssertEqual(Pick.nextSlices(1, slices: 1, count: 2), [])
+        XCTAssertEqual(Pick.nextSlices(0, slices: 80, count: 2), [])
+        XCTAssertEqual(Pick.nextSlices(81, slices: 80, count: 2), [])
+    }
+
+    func testTitleKeyAndCarKind() {
+        XCTAssertEqual(Pick.titleKey("2027 Kia Carnival Hybrid EX"), "2027kiacarnivalhybridex")
+        XCTAssertEqual(Pick.titleKey(nil), "")
+        XCTAssertEqual(Pick.carKind("2027 Kia Carnival Hybrid EX"), "kia carnival")
+        XCTAssertEqual(Pick.carKind("2022 Ford F-150 XLT"), "ford f-150")
+        XCTAssertEqual(Pick.carKind("Tesla Model 3"), "tesla model", "no year: the first two words")
+        XCTAssertEqual(Pick.carKind("1899 Benz"), "1899 benz", "not a year this century or last")
+        XCTAssertEqual(Pick.carKind("  2024   Honda\tCivic!  "), "honda civic")
+        XCTAssertEqual(Pick.carKind(""), "")
+    }
+
+    func testPickExtraCarPrefersAKindNoCardShows() {
+        let cars = [car("a", "2024 Kia Carnival LX"), car("b", "2024 Ford Ranger"), car("c", "2024 Honda Civic")]
+        var page = Pick.Page()
+        page.kinds = ["kia carnival", "ford ranger"]
+        XCTAssertEqual(Pick.pickExtraCar(cars, page: page)?.id, "c")
+    }
+
+    func testPickExtraCarElseOneUnlikeItsNeighbours() {
+        let cars = [car("a", "2024 Kia Carnival LX"), car("b", "2024 Ford Ranger")]
+        var page = Pick.Page()
+        page.kinds = ["kia carnival", "ford ranger"]
+        page.neighborKinds = ["kia carnival"]
+        XCTAssertEqual(Pick.pickExtraCar(cars, page: page)?.id, "b")
+        page.neighborKinds = ["kia carnival", "ford ranger"]
+        XCTAssertNil(Pick.pickExtraCar(cars, page: page), "nothing adds variety: the feed's own pick")
+    }
+
+    func testPickExtraCarSkipsShownIdsTitlesAndPhotoless() {
+        let cars = [car("a", "2024 Kia Carnival LX"), car("b", "2024 Kia Soul"), car("c", "2024 Mazda CX-5", photo: false),
+                    car("d", "2024 Honda Civic")]
+        var page = Pick.Page()
+        page.ids = ["a"]
+        page.titles = [Pick.titleKey("2024 Kia Soul")]
+        XCTAssertEqual(Pick.pickExtraCar(cars, page: page)?.id, "d")
+        XCTAssertNil(Pick.pickExtraCar([], page: page))
+    }
+
+    // MARK: Once-a-load loader
+
+    func testExtraFilesFetchedOnceAndTaggedByFile() {
+        var fetches = 0
+        let house = SellwildHouseCars(wait: 5) { done in
+            fetches += 1
+            done([([self.car("x1", "a"), self.car("x2", "b")], "gcc-tx-2"), ([self.car("x2", "b"), self.car("y1", "c")], "gcc-tx-3")])
+        }
+        let first = expectation(description: "first")
+        let second = expectation(description: "second")
+        house.whenReady { cars in
+            XCTAssertEqual(ids(cars), ["x1", "x2", "y1"], "in file order, each once")
+            first.fulfill()
+        }
+        house.whenReady { _ in second.fulfill() }
+        wait(for: [first, second], timeout: 2)
+        XCTAssertEqual(fetches, 1)
+        XCTAssertEqual(house.origins["x2"], .local(.cars, "gcc-tx-2"))
+        XCTAssertEqual(house.origins["y1"], .local(.cars, "gcc-tx-3"))
+        var later: [SellwildListing]?
+        house.whenReady { later = $0 }
+        XCTAssertEqual(later.map(ids), ["x1", "x2", "y1"], "once loaded, answered at once")
+        XCTAssertEqual(fetches, 1)
+    }
+
+    func testSlowFilesTimeOutAndStillServeLaterAsks() {
+        var answer: ((SellwildHouseCars.Files) -> Void)?
+        let house = SellwildHouseCars(wait: 0.05) { answer = $0 }
+        let timedOut = expectation(description: "timed out")
+        house.whenReady { cars in
+            XCTAssertTrue(cars.isEmpty, "the slot stops waiting: the feed fills it")
+            timedOut.fulfill()
+        }
+        wait(for: [timedOut], timeout: 2)
+        answer?([([car("late", "2024 Kia Soul")], "gcc-tx-2")])
+        let late = expectation(description: "late")
+        DispatchQueue.main.async {
+            house.whenReady { cars in
+                XCTAssertEqual(ids(cars), ["late"])
+                late.fulfill()
+            }
+        }
+        wait(for: [late], timeout: 2)
+    }
+
+    // MARK: The loader's extra files
+
+    private let uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
+    private let cdn = "https://cache.sellwild.com/"
+    private let lanes: [String: Any] = ["LOCAL_CAR_LANES": [["lane": "gcc", "percent": 50]]]
+
+    private func load(_ fetcher: StubFetcher, reporter: CollectingReporter = CollectingReporter()) -> SellwildFeedLoad {
+        let loader = SellwildFeedLoader(fetcher: fetcher, store: MemoryStore(), reporter: reporter, uid: uid, rng: { 0 },
+                                        nowMs: { 0 }, callbackQueue: .main)
+        let response = SellwildListingsResponse(listings: ["1", "2"].map { makeListing($0) }, config: [:], widgetCacheVersionId: nil)
+        let done = expectation(description: "loaded")
+        var out: SellwildFeedLoad?
+        loader.load(primary: response, config: makeConfig(partnerCode: "examplepub", listingsUrl: cdn + "listings-img-data-sm-examplepub",
+                                                          remote: lanes), geoState: "TX") {
+            out = $0
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        return out!
+    }
+
+    private func extras(_ load: SellwildFeedLoad) -> [SellwildListing] {
+        let done = expectation(description: "extras")
+        var out: [SellwildListing] = []
+        load.houseCars!.whenReady {
+            out = $0
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        return out
+    }
+
+    func testExtrasAreTheTwoSlicesPickedAfterTheFirst() {
+        let fetcher = StubFetcher()
+        fetcher[cdn + "vehicles/gcc/states/tx.json"] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-2.json"] = .json(feedFile(["c2"]))
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-3.json"] = .json(feedFile(["c3"]))
+        let l = load(fetcher)
+        XCTAssertEqual(fetcher.requested.count, 2, "no extra file until a house card asks")
+        XCTAssertEqual(ids(extras(l)), ["c2", "c3"])
+        XCTAssertEqual(l.houseCars?.origins["c3"], .local(.cars, "gcc-tx-3"))
+        XCTAssertEqual(l.sliceReads, [.cars: "ok"], "extras never change the load's read")
+    }
+
+    func testAMissingExtraSliceFallsToTheNextNumberedFileUnreported() {
+        let fetcher = StubFetcher()
+        let reporter = CollectingReporter()
+        fetcher[cdn + "vehicles/gcc/states/tx.json"] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-3.json"] = .json(feedFile([]))
+        // This hour's file is 15 (vectors): the extras' numbered files are 16 and 17.
+        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-16.json"] = .json(feedFile(["n16"]))
+        let l = load(fetcher, reporter: reporter)
+        XCTAssertEqual(ids(extras(l)), ["n16"], "slice 2 missing: file 16; slice 3 empty: file 17 missing too")
+        XCTAssertEqual(l.houseCars?.origins["n16"], .local(.cars, "gcc-tx-16"))
+        XCTAssertTrue(reporter.failures.isEmpty)
+    }
+
+    func testBrokenExtraSliceIsReported() {
+        let fetcher = StubFetcher()
+        let reporter = CollectingReporter()
+        fetcher[cdn + "vehicles/gcc/states/tx.json"] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/gcc/s/gcc-tx-2.json"] = .http(500)
+        let l = load(fetcher, reporter: reporter)
+        XCTAssertTrue(extras(l).isEmpty)
+        XCTAssertEqual(reporter.codes, ["localized.slice.http"])
+    }
+
+    func testWithNoManifestTheExtrasAreTheNextNumberedFiles() {
+        let fetcher = StubFetcher()
+        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["n15"]))
+        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-16.json"] = .json(feedFile(["n16"]))
+        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-17.json"] = .json(feedFile(["n17"]))
+        let l = load(fetcher)
+        XCTAssertEqual(ids(l.listings), ["1", "n15", "2"])
+        XCTAssertEqual(ids(extras(l)), ["n16", "n17"])
+    }
+
+    func testNoLaneNoHouseCars() {
+        let loader = SellwildFeedLoader(fetcher: StubFetcher(), store: MemoryStore(), reporter: nil, uid: uid, callbackQueue: .main)
+        let done = expectation(description: "loaded")
+        loader.load(primary: SellwildListingsResponse(listings: [], config: [:], widgetCacheVersionId: nil),
+                    config: makeConfig(partnerCode: "examplepub", listingsUrl: cdn + "x", remote: [:]), geoState: "TX") { load in
+            XCTAssertNil(load.houseCars)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+    }
+
+    // MARK: pf_cx
+
+    func testExtraFilesCountInPfCx() {
+        let store = MemoryStore()
+        let l = SellwildFeedLoad(listings: [], tag: .base(rv: nil), feedUrl: cdn + "listings-img-data-sm-examplepub",
+                                 origins: ["c1": .local(.cars, "gcc-tx-1")], sliceReads: [.cars: "ok"],
+                                 steps: SellwildSliceSteps(store: store, reporter: nil))
+        let exposure = SellwildFeedExposure(load: l)
+        var extra: [String: SellwildListingOrigin] = ["x1": .local(.cars, "gcc-tx-2"), "x2": .local(.cars, "gcc-tx-3")]
+        for n in 4...8 { extra["z\(n)"] = .local(.cars, "gcc-tx-\(n)") }
+        exposure.addOrigins(extra)
+        exposure.addOrigins(["c1": .local(.cars, "other")])
+        XCTAssertEqual(exposure.origin(of: "c1"), .local(.cars, "gcc-tx-1"), "the load's own origin stays")
+
+        exposure.notePainted("c1")
+        exposure.notePainted("x1")
+        exposure.notePainted("x2")
+        exposure.noteViewable("x1")
+        exposure.noteClick("x1", url: "https://dealer.example/x1")
+        exposure.noteClick("x2", url: "https://sellwild.com/product/x2")
+        var f = exposure.fields
+        XCTAssertEqual(f["pf_cf"], "gcc-tx-1")
+        XCTAssertEqual(f["pf_cs"], "0")
+        XCTAssertEqual(f["pf_cx"], "gcc-tx-2:1:1:1,gcc-tx-3:0:1:0")
+        XCTAssertEqual(f["pf_fk"], "0", "a house car's click is its file's")
+
+        // At most 4 files past the first.
+        for n in 4...8 {
+            exposure.notePainted("z\(n)")
+            exposure.noteViewable("z\(n)")
+        }
+        f = exposure.fields
+        XCTAssertEqual(f["pf_cx"]?.split(separator: ",").count, 4)
+        XCTAssertFalse(f["pf_cx"]!.contains("gcc-tx-7"))
+    }
+}

@@ -42,6 +42,7 @@ Web source: `src/utils/slices.ts`, `src/utils/sliceSteps.ts`, `src/core/utils/st
 5. Fallback when the manifest or the first slice fails: this hour's numbered file `vehicles/<lane>/vehicles-img-data-sm-<st>-<n>.json`, `n = rotationSlice(80, uid, now)` (section 1); the extras are the next numbered files. No un-numbered file for cars. Its arm is `localCarsFileId(lane, st, n)`.
 6. Mix: `insertEveryNth(feed, cars, everyNth(frequency))`: each car once, none already in the feed, at every Nth place; the feed keeps every listing. Vectors: `everyNth`, `insertEveryNth`.
 7. A car card shows its `locationText` on the price line when it has one.
+8. House cards: when a card ad slot first gets no ad and no house image is set, the 2 extra files are fetched (once a feed load, a missing extra slice falling to its numbered file, unreported) and the slot waits for them 1500 ms at most. It shows the first extra car, in file order, with a photo, whose id and title (`titleKey`: lower case, letters and digits only) no card shows and whose kind (`carKind`: the first two words of the title after a leading year) no card shows; else the first whose kind differs from the cards just before and after the slot; else the feed's own pick. Its card counts for its file (`pf_cx`). Web source: `src/ads/houseAd.ts`, `src/ads/houseAdPlan.ts`.
 
 Web source: `src/core/utils/localizedListings.ts`, `src/core/utils/localizedMix.ts`, `src/core/utils/stateSlices.ts`.
 
@@ -56,10 +57,10 @@ Web source: `src/core/utils/localizedListings.ts`, `src/core/utils/localizedMix.
 
 The URL a tap opens. Vectors: `listingUrl`, `lotlinxTaggedUrl`, `tradedoublerClickUrl`, `withWidgetUid`.
 
-1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]+$` after lower-casing leaves the link alone. A listing's `remote_url` is used only for data source `31` and only when it is a LotLinx link.
+1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]{1,40}$` after trimming and lower-casing leaves the link alone. A listing's `remote_url` is used only for data source `31` and only when it is a LotLinx link.
 2. A SportServer link goes through Tradedoubler: `https://clk.tradedoubler.com/click?p=405617&a=<site>&url=<link>`, site from remote config `TRADEDOUBLER` (default `3505126`). The link's `utm_*` parameters are dropped first. A product page of a data source `35` listing also gets `&tda=<site>` when `TRADEDOUBLER` sets the widget's own site.
 3. A listing with no link opens `https://sellwild.com/product/<id>?p=<code>&utm_source=<code>&sw=<feedTag(swx or "base", swr or "control", swv)>`. Any https sellwild.com link also gets `sw_wuid=<uid>` (replacing one already there).
-5. A link that is not a LotLinx, SportServer or sellwild.com link gets `tag=<bhTag>` when the theme sets one (replacing any tag).
+5. Any other link of the listing's own (sellwild.com included) gets `tag=<BH_TAG>` when the theme sets one (replacing any tag); one that is not absolute keeps no tag and reports `listings.item_url.invalid`.
 4. A link that is not http or https is refused: open the sellwild.com product page instead, and report `listings.item_url.invalid`.
 
 Web source: `src/core/customizations/urls.ts`.
@@ -74,7 +75,7 @@ Sent on the SDK's existing events queue to the events endpoint. Every attribute 
 
 1. **Click**, on every tap that opens a link:
    `{event: "clickLotlinx" | "click", label: "<listing id>", attributes: {widgetType: "app", widgetName: "<slug>", code: "<partner code>", version: "<sdk version>", release: "<sdk version>", swx, swr, swv}, uid, createdTime}`. `clickLotlinx` when the listing's `dataSourceId` is `31` (the car dealer feed).
-2. **feedView**, once per feed load, when the app goes to the background or the feed leaves the screen (and at most once): the web's `blockerCheck` feed fields, with the same names, under `attributes`:
+2. **feedView**, once per feed load, when the app goes to the background, the feed leaves the screen or a new feed load replaces it (and at most once): the web's `blockerCheck` feed fields, with the same names, under `attributes`:
    1. `pf_fx` feed experiment (`slices`, or `base`), `pf_fr` arm (first slice id, `fallback`, or `control`), `pf_fv` rv, `pf_fc` feed code (`swc` for slice readers, else `feedCode(LISTINGS)`, vectors `feedCode`). Sent only once a feed card was viewable.
    2. `pf_fk` clicks on feed cards, `pf_fo` clicks that left the app.
    3. Cars: `pf_cf` first file or slice id drawn, `pf_cs` car cards viewable, `pf_ck` car clicks, `pf_co` car clicks that left sellwild.com, `pf_cx` extra files as `file:seen:clicks:offsite`, comma-joined (at most 4), `pf_cr` read result. Counts cap at 9999.
@@ -88,11 +89,11 @@ The events Lambda reads `feedView` the way it reads `blockerCheck` for these fie
 ## 8. Network
 
 1. A failed feed fetch (network error, non-2xx, body not JSON) is retried once after 1000 ms, ignoring caches.
-2. Every fetch above has its own timeout; none blocks the ads.
+2. Every fetch above has its own timeout; none blocks the ads. iOS: feed slices 1500 ms, car and sports manifests and slices 1000 ms each, numbered and state files 3000 ms.
 
 ## 9. Failures
 
-Failures are reported as `clientFailure` events (the web's `docs/LOGFAILURE.md` section 4 shape): `action` the code, `label` the component, `attributes` `{code, client: "ios"|"android"|"rn", clientVersion, severity, msg}`. Never thrown, never printed. Other context goes as `ctx.<key>`, and `httpStatus` when there is one. Codes used here: `feed.slice.missing` (warn), `listings.item_url.invalid` (warn), `storage.read.exception` (warn), `storage.write.exception` (warn), `localized.slice.http` / `localized.slice.parse` (a car or sports manifest or slice answered 5xx or 4xx other than 403/404, or not JSON; warn), `localized.slice.exception` (the read threw; warn).
+Failures are reported as `clientFailure` events (the web's `docs/LOGFAILURE.md` section 4 shape): `action` the code, `label` the component, `attributes` `{code, client: "ios"|"android"|"rn", clientVersion, severity, msg}`. Never thrown, never printed. Other context goes as `ctx.<key>`, and `httpStatus` when there is one. Codes used here: `feed.slice.missing` (warn), `listings.item_url.invalid` (warn), `storage.read.exception` (warn), `storage.write.exception` (warn), `localized.slice.http` / `localized.slice.parse` (a car or sports manifest or slice answered 5xx or 4xx other than 403/404, or not JSON; warn), `localized.slice.exception` (the read threw; warn); for a numbered or state file `localized.fetch.http` (not 403/404), `localized.fetch.network`, `localized.fetch.parse` (not JSON), `localized.parse.invalid` (no `result.rs` list), all warn.
 
 ## 10. Not copied
 

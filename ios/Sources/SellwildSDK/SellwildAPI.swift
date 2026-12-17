@@ -50,11 +50,14 @@ public struct SellwildListing: Codable, Identifiable {
     /// this is the URL the listing card should open. Falls back to `url`, then
     /// to a Sellwild item-detail link built from `id`.
     public let remoteUrl: String?
+    /// A local car's place as its file gives it ("Dublin, OH"). A car card
+    /// shows it on the price line, in place of the seller line.
+    public let locationText: String?
 
     enum CodingKeys: String, CodingKey {
         case id, status, title, text, url, categoryId, currency, price,
              strikePrice, has_photo, photos, createdDate, shippable,
-             dataSourceId, user, distance
+             dataSourceId, user, distance, locationText
         case remoteUrl = "remote_url"
     }
 
@@ -79,36 +82,23 @@ public struct SellwildListing: Codable, Identifiable {
         self.user         = try c.decodeIfPresent(SellwildUser.self, forKey: .user)
         self.distance     = try c.decodeIfPresent(Double.self, forKey: .distance)
         self.remoteUrl    = try c.decodeIfPresent(String.self, forKey: .remoteUrl)
+        self.locationText = try? c.decodeIfPresent(String.self, forKey: .locationText)
     }
 
-    /// The URL a listing card should open when tapped. Mirrors the web widget's
-    /// `getListingUrl()` so native feeds route to the same destination as
-    /// `widget.sellwild.com/partner.js`:
-    ///   1. `listing.url`               (legacy direct URL, optionally rewritten with `bhTag`)
-    ///   2. `dataSourceId == "31"` + `remote_url` (off-platform partner deep link)
-    ///   3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}` (canonical fallback)
+    /// The URL a listing card should open when tapped, as the web widget's
+    /// `getListingUrl()` builds it (see `SellwildListingLinks`):
+    ///   1. `listing.url` (a car dealer link tagged with the partner code, a
+    ///      sports shop link through the affiliate click tracker, any other
+    ///      tagged with `bhTag`)
+    ///   2. `dataSourceId == "31"` + `remote_url`
+    ///   3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw={tag}`
+    /// A link that is not http(s) gives the product page instead. Every
+    /// https sellwild.com link carries the reader id as `sw_wuid`.
     public func tapURL(partnerCode: String?, bhTag: String? = nil) -> String? {
-        // 1. Direct URL on the listing.
-        if let s = url, !s.isEmpty {
-            if let tag = bhTag, !tag.isEmpty,
-               var comps = URLComponents(string: s) {
-                var items = comps.queryItems ?? []
-                items.removeAll { $0.name == "tag" }
-                items.append(URLQueryItem(name: "tag", value: tag))
-                comps.queryItems = items
-                if let out = comps.string { return out }
-            }
-            return s
-        }
-        // 2. Off-platform remote_url (only when dataSourceId == "31", matching web widget).
-        if dataSourceId == "31", let s = remoteUrl, !s.isEmpty {
-            return s
-        }
-        // 3. Canonical Sellwild product URL.
-        guard !id.isEmpty else { return nil }
-        let partner = (partnerCode?.isEmpty == false) ? partnerCode! : "sellwild"
-        let encoded = partner.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? partner
-        return "https://sellwild.com/product/\(id)?p=\(encoded)&utm_source=\(encoded)"
+        if (url ?? "").isEmpty, (remoteUrl ?? "").isEmpty || dataSourceId != "31", id.isEmpty { return nil }
+        let partner = (partnerCode?.isEmpty == false) ? partnerCode!.lowercased() : "sellwild"
+        let resolved = SellwildListingLinks.listingUrl(self, tag: nil, partnerCode: partner, bhTag: bhTag)
+        return SellwildListingLinks.withWidgetUid(resolved.url, uid: SellwildSession.shared.uid)
     }
 
     private static func decodeFlexibleString(
@@ -249,35 +239,58 @@ public final class SellwildAPIClient {
             }
         }
 
+        sendListingsRequest(request, cacheKey: cacheKey, retriesLeft: 1, completion: completion)
+    }
+
+    /// Wait before the one retry of a failed feed fetch.
+    var feedRetryDelay: TimeInterval = 1.0
+
+    /// One feed fetch. A failure (no answer, a non-2xx, a body that is not a
+    /// feed) is tried once more after `feedRetryDelay`, ignoring caches.
+    private func sendListingsRequest(
+        _ request: URLRequest,
+        cacheKey: NSString,
+        retriesLeft: Int,
+        completion: @escaping (Result<SellwildListingsResponse, Error>) -> Void
+    ) {
         let task = session.dataTask(with: request) { [weak self] data, response, error in
-            if let error = error {
-                DispatchQueue.main.async { completion(.failure(error)) }
+            guard let self = self else { return }
+            let result = self.readListingsReply(data: data, response: response, error: error)
+            if case .failure = result, retriesLeft > 0 {
+                var retry = request
+                retry.cachePolicy = .reloadIgnoringLocalCacheData
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + self.feedRetryDelay) { [weak self] in
+                    self?.sendListingsRequest(retry, cacheKey: cacheKey, retriesLeft: retriesLeft - 1, completion: completion)
+                }
                 return
             }
-            guard let data = data else {
-                DispatchQueue.main.async { completion(.failure(SellwildError.noData)) }
-                return
+            if case .success(let parsed) = result {
+                self.listingCache.setObject(ListingsCacheEntry(response: parsed), forKey: cacheKey)
             }
-            // Seed the geo state from CloudFront's viewer-country-region header
-            // when the partner hasn't supplied one, so the localized-listings
-            // path can key a per-state cache. Mirrors the web widget's
-            // appendViewerHeaders seeding userLocation.state.
-            if let http = response as? HTTPURLResponse {
-                Self.seedGeoFromCloudFrontIfEmpty(from: http)
-            }
-            do {
-                let parsed = try self?.parseListingsResponse(data: data)
-                    ?? SellwildListingsResponse(listings: [], config: [:], widgetCacheVersionId: nil)
-
-                let entry = ListingsCacheEntry(response: parsed)
-                self?.listingCache.setObject(entry, forKey: cacheKey)
-
-                DispatchQueue.main.async { completion(.success(parsed)) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
-            }
+            DispatchQueue.main.async { completion(result) }
         }
         task.resume()
+    }
+
+    /// A feed reply as listings, or why it is not one.
+    private func readListingsReply(data: Data?, response: URLResponse?, error: Error?) -> Result<SellwildListingsResponse, Error> {
+        if let error = error { return .failure(error) }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            return .failure(SellwildError.invalidResponse)
+        }
+        guard let data = data else { return .failure(SellwildError.noData) }
+        // Seed the geo state from CloudFront's viewer-country-region header
+        // when the partner hasn't supplied one, so the localized-listings
+        // path can key a per-state cache. Mirrors the web widget's
+        // appendViewerHeaders seeding userLocation.state.
+        if let http = response as? HTTPURLResponse {
+            Self.seedGeoFromCloudFrontIfEmpty(from: http)
+        }
+        do {
+            return .success(try parseListingsResponse(data: data))
+        } catch {
+            return .failure(error)
+        }
     }
 
     @available(iOS 15, macOS 12, *)
@@ -486,17 +499,32 @@ public final class SellwildAPIClient {
         let config = result["config"] as? [String: Any] ?? [:]
         let versionId = result["widgetCacheVersionId"] as? String
 
-        let decoder = JSONDecoder()
-        let listings: [SellwildListing] = try rs.compactMap { dict in
-            let itemData = try JSONSerialization.data(withJSONObject: dict)
-            return try? decoder.decode(SellwildListing.self, from: itemData)
-        }
-
         return SellwildListingsResponse(
-            listings: listings,
+            listings: Self.decodeListings(rs),
             config: config,
             widgetCacheVersionId: versionId
         )
+    }
+
+    /// The listings of a feed file's `result.rs` (or a bare `rs`). A listing
+    /// that does not decode is left out.
+    static func decodeListings(_ rs: [[String: Any]]) -> [SellwildListing] {
+        let decoder = JSONDecoder()
+        return rs.compactMap { dict in
+            guard JSONSerialization.isValidJSONObject(dict),
+                  let itemData = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
+            return try? decoder.decode(SellwildListing.self, from: itemData)
+        }
+    }
+
+    /// A feed file's listings from its JSON, or nil when it has none (not a
+    /// feed file, or an empty one).
+    static func feedFileListings(_ json: Any?) -> [SellwildListing]? {
+        guard let obj = json as? [String: Any] else { return nil }
+        let result = (obj["result"] as? [String: Any]) ?? obj
+        guard let rs = result["rs"] as? [[String: Any]], !rs.isEmpty else { return nil }
+        let listings = decodeListings(rs)
+        return listings.isEmpty ? nil : listings
     }
 
     public func clearCache() {
@@ -551,16 +579,25 @@ public enum SellwildEvents {
 
 public final class SellwildSession {
     public static let shared = SellwildSession()
-    private let key = "_sw_uid"
+    static let key = "_sw_uid"
 
-    public lazy var uid: String = {
-        if let stored = UserDefaults.standard.string(forKey: key) {
-            return stored
+    /// The reader id (`_sw_uid`): a lower-case UUID v4, kept for good in
+    /// UserDefaults. The events, slice steps and `sw_wuid` all use it.
+    public lazy var uid: String = Self.readerId(defaults: .standard)
+
+    /// The stored reader id, made once. An id an older SDK stored upper-case
+    /// is lower-cased and written back, so the web and the app hash the same
+    /// id the same way.
+    static func readerId(defaults: UserDefaults) -> String {
+        if let stored = defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty {
+            let lower = stored.lowercased()
+            if lower != stored { defaults.set(lower, forKey: key) }
+            return lower
         }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: key)
+        let id = UUID().uuidString.lowercased()
+        defaults.set(id, forKey: key)
         return id
-    }()
+    }
 }
 
 // MARK: - Errors

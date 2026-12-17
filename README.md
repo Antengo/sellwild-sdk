@@ -26,7 +26,7 @@ sdk/
 All three platform SDKs:
 1. Load listings from the Sellwild API
 2. Render ad units natively via a Prebid Mobile → Google Mobile Ads auction (iOS, Android, React Native — **no WebView in the ad path**).
-3. Render listings natively on iOS, Android, and React Native — the all-in-one `SellwildFeed` (listings + interleaved ads) or your own UI over `fetchListings` / `useSellwildListings`
+3. Render listings natively on iOS, Android, and React Native — the all-in-one `SellwildFeed` (listings + interleaved ads) or your own UI over `fetchListings` / `useSellwildListings`. On iOS the feed shows the same listings as the web widget (slices, sports, local cars) and sends the same events: see [`spec/FEED-PARITY.md`](./spec/FEED-PARITY.md)
 4. Bridge listing clicks and ad impressions back to native callbacks
 5. Support the full `SellwildConfig` customization system from the web widget
 
@@ -286,6 +286,10 @@ ios/Sources/SellwildSDK/
 ├── SellwildAPI.swift           # API client + data models
 ├── SellwildAdView.swift        # UIView banner ad
 ├── SellwildFeedView.swift      # UIView all-in-one native feed
+├── SellwildFeedLoader.swift    # Feed load: slices, sports, local cars (web parity)
+├── SellwildHouseCars.swift     # House cards from the car lane's extra files
+├── SellwildListingLinks.swift  # The URL a listing tap opens (web parity)
+├── SellwildFeedEvents.swift    # view / click / feedView events and counts
 ├── SellwildNativeAdView.swift  # UIView native ad
 ├── SellwildSwiftUI.swift       # SwiftUI wrappers
 └── SellwildPrebidMobile.swift  # Optional: Prebid Mobile SDK helper (#if canImport)

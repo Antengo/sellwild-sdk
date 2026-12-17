@@ -237,10 +237,10 @@ LOCALIZED_LISTINGS = {
 ```
 
 - **State resolution order:** (1) `forceState` from the CMS (a fixed 2-letter override), (2) the user's geo state — partner-supplied geo (`config.geo.state` / `setGeo`) **or** the CloudFront `CloudFront-Viewer-Country-Region` header captured off the primary fetch automatically, (3) none → the localized cache is skipped and the feed renders unchanged.
-- **Dispersion:** deterministic every-Nth **replacement** (not insertion) — total count unchanged, secondary listings de-duped by `id`. The localized response is the same `{result:{rs:[...]}}` shape as the primary cache and reuses the existing parser; a `404` (a state with no data) is a normal skip.
+- **Dispersion (iOS):** inserted at every Nth place, each once, never in place of a feed listing (see the [iOS guide](./ios.md#feed-listings-slices-sports-and-local-cars)). Secondary listings are de-duped by `id`. The localized response is the same `{result:{rs:[...]}}` shape as the primary cache and reuses the existing parser; a `404` (a state with no data) is a normal skip.
 - **Image format:** match the `urlTemplate` variant to your primary cache's image format (standard caches are base64 `listings-img-data-sm-*`, so the SportServer default is the base64 variant above; a webp-URL variant `sports-img-data-sm-webp-{state}.json` also exists). All card renderers handle both base64 data-URIs and image URLs.
 
-Requires SDK 1.6+. See the [iOS guide](./ios.md#localized-geo-listings) for the full `LOCALIZED_LISTINGS` field list (`enabled`, `source`, `forceState`).
+Requires SDK 1.6+. See the [iOS guide](./ios.md#feed-listings-slices-sports-and-local-cars) for the full `LOCALIZED_LISTINGS` field list (`enabled`, `source`, `forceState`).
 
 ---
 

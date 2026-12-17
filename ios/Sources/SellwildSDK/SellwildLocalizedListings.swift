@@ -1,11 +1,12 @@
 // SellwildLocalizedListings.swift — geo-based secondary-listings on iOS.
 //
 // When enabled, the feed loads a SECOND listings cache keyed by the user's
-// state and disperses those listings into the primary feed at a configured
-// frequency (every Nth slot). This file is the single verify point for the
-// native iOS logic: config resolution, state resolution, URL templating, and
-// the every-Nth de-duped merge. It performs no I/O — the feed view drives the
-// fetch through `SellwildAPIClient.fetchCacheListings`.
+// state and puts those listings into the primary feed at a configured
+// frequency (every Nth place), each once, never in place of a feed listing
+// (`SellwildStateSlices.insertShuffled`). This file holds config resolution,
+// state resolution and URL templating. It performs no I/O — the feed loader
+// (`SellwildFeedLoader`) fetches, and for the sports files reads their state
+// slices first (`SellwildStateSlices`).
 //
 // State resolution order (highest first):
 //   1. integration.forceState  (remote/CMS force — a known-Alabama site, etc.)
@@ -36,6 +37,9 @@ public enum SellwildLocalizedListings {
         let frequency: Int
         /// Forced state (2-letter upper), or nil.
         let forceState: String?
+        /// Numbered files per state to rotate through hourly (2 or more), or
+        /// nil for the un-numbered file. Remote config only.
+        var slices: Int? = nil
     }
 
     /// Resolve the active integration: local `config.localizedListings` wins
@@ -56,13 +60,16 @@ public enum SellwildLocalizedListings {
 
         guard let raw = safeParseObject(config.remoteValues?["LOCALIZED_LISTINGS"]) else { return nil }
         if (raw["enabled"] as? Bool) == false { return nil }
-        return make(
+        var integration = make(
             source: nonEmpty(raw["source"]),
             baseUrl: nonEmpty(raw["baseUrl"]),
             urlTemplate: nonEmpty(raw["urlTemplate"]),
             frequency: numeric(raw["frequency"]).map { Int($0) },
             forceState: nonEmpty(raw["forceState"])
         )
+        let slices = Int((numeric(raw["slices"]) ?? 0).rounded(.down))
+        if slices > 1 { integration?.slices = slices }
+        return integration
     }
 
     private static func make(source: String?, baseUrl: String?, urlTemplate: String?,
@@ -116,34 +123,7 @@ public enum SellwildLocalizedListings {
     /// Slots between localized listings for a given percent. 25 → 4 (every 4th
     /// slot). 0/absent → 0 (disabled); >= 100 → 1 (every slot).
     static func everyN(frequencyPercent: Int) -> Int {
-        if frequencyPercent <= 0 { return 0 }
-        if frequencyPercent >= 100 { return 1 }
-        return max(1, Int((100.0 / Double(frequencyPercent)).rounded()))
-    }
-
-    /// Replace every Nth slot of `primary` with a localized listing, keeping the
-    /// total count unchanged. Secondary listings are first de-duped against
-    /// primary ids, then shuffled (random pick "from whatever was returned"),
-    /// then cycled so every Nth slot is filled. Returns `primary` unchanged when
-    /// there's nothing to disperse.
-    static func merge(primary: [SellwildListing], secondary: [SellwildListing], everyN: Int) -> [SellwildListing] {
-        if everyN <= 0 || secondary.isEmpty || primary.isEmpty { return primary }
-        let primaryIds = Set(primary.map { $0.id })
-        let pool = secondary.filter { !primaryIds.contains($0.id) }.shuffled()
-        if pool.isEmpty { return primary }
-
-        var out: [SellwildListing] = []
-        out.reserveCapacity(primary.count)
-        var s = 0
-        for i in 0..<primary.count {
-            if (i + 1) % everyN == 0 {
-                out.append(pool[s % pool.count])
-                s += 1
-            } else {
-                out.append(primary[i])
-            }
-        }
-        return out
+        SellwildStateSlices.everyNth(Double(frequencyPercent))
     }
 
     // MARK: Remote parsing
