@@ -15,6 +15,11 @@ export interface SellwildListingCardProps {
   config: SellwildConfig
   onPress?: (listing: SellwildListing) => void
   style?: ViewStyle
+  /**
+   * A local car's place, shown on the price line (useSellwildListings
+   * `cardLook(listing).place`). Unset: the card is drawn as before.
+   */
+  place?: string | null
 }
 
 export function SellwildListingCard({
@@ -22,6 +27,7 @@ export function SellwildListingCard({
   config,
   onPress,
   style,
+  place,
 }: SellwildListingCardProps) {
   const photo = listing.photos?.[0]
   const price = listing.price && !isNaN(Number(listing.price))
@@ -66,6 +72,11 @@ export function SellwildListingCard({
             <Text style={[styles.price, { color: config.priceFontColor || config.fontColor }]}>
               {currencySymbol}{price}
             </Text>
+            {place ? (
+              <Text style={[styles.place, { color: config.priceFontColor || config.fontColor }]} numberOfLines={1}>
+                {' · '}{place}
+              </Text>
+            ) : null}
           </View>
         )}
       </View>
@@ -115,6 +126,11 @@ const styles = StyleSheet.create({
   price: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  place: {
+    fontSize: 11,
+    marginLeft: 2,
+    maxWidth: 90,
   },
   strikePrice: {
     fontSize: 11,
