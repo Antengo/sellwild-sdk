@@ -39,6 +39,10 @@ export interface SellwildListing {
   dataSourceId: string
   user: SellwildUser
   distance?: number
+  /** The car dealer feed's own link (data source 31): opened when the listing has no `url`. */
+  remote_url?: string
+  /** A local car's place, shown on the price line of its card. */
+  locationText?: string
 }
 
 export interface SellwildListingsResponse {
@@ -399,6 +403,8 @@ export interface LocalizedListingsConfig {
   frequency?: number
   /** Force a state (2-letter), overriding geo resolution — e.g. a known-Alabama site. */
   forceState?: string
+  /** Numbered files per state (`{state}-1` .. `{state}-N`) the reader rotates through hourly; unset or 1 reads the un-numbered file. */
+  slices?: number
 }
 
 export type PartialSellwildConfig = Partial<SellwildConfig> & {
