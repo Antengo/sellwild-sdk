@@ -366,7 +366,7 @@ The CMS publishes this file. Native ads run Prebid Mobile in-process and native 
 | Response headers policy | `sellwild-cache-cors-star` | CORS `*` for the widget on partner domains |
 | Function (viewer response) | `add-viewer-headers` | Copies the viewer geo headers onto the response and adds them to `Access-Control-Expose-Headers` |
 
-The web widget (`appendViewerHeaders`), Shorts/TV, and the iOS/Android SDKs (`fetchListings`) read the viewer's state from those response headers. Without them, SportServer localized listings, state geo-blocking, and the SDK `device.geo` seed all quietly stop working. They were lost once (Aug 2026) and went unnoticed for weeks.
+The web widget (`appendViewerHeaders`), Shorts/TV, and the iOS/Android SDKs (`fetchListings`) read the viewer's state from those response headers. Without them, sports localized listings, state geo-blocking, and the SDK `device.geo` seed all quietly stop working. They were lost once (Aug 2026) and went unnoticed for weeks.
 
 - **Edit only with AWS CLI v2.2+ or the console.** Older CLIs (e.g. 2.0.x) don't know function associations / response-headers / origin-request policies and silently drop them on a `get-distribution-config` → `update-distribution` round trip.
 - The `CDN viewer-geo headers` workflow (`.github/workflows/cdn-headers.yml`) checks hourly and fails if the headers go missing or stop being CORS-exposed.

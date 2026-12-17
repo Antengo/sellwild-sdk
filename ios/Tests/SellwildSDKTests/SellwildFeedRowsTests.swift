@@ -1,12 +1,18 @@
 import XCTest
 @testable import SellwildSDK
 
-/// The feed's pure row builder. A listings failure renders the feed from the
+/// The feed's pure row builder (`SellwildFeedLayout`), from a config as the
+/// feed view passes it. A listings failure renders the feed from the
 /// schedule with zero listings — the ad rows must still be there.
 final class SellwildFeedRowsTests: XCTestCase {
 
-    private func describe(_ rows: [SellwildFeedView.Row]) -> [String] {
-        rows.map { row in
+    private func rows(_ schedule: String, _ config: SellwildConfig) -> [String] {
+        SellwildFeedLayout.build(
+            schedule: schedule, listings: [],
+            adZones: SellwildFeedLayout.adZones(config.mobileZids),
+            bannerZone: SellwildFeedLayout.bannerZone(mobile: config.mobileBannerZid, banner: config.bannerZid,
+                                                      bottom: config.bottomBannerZid)
+        ).rows.map { row in
             switch row {
             case .header: return "header"
             case .listing: return "listing"
@@ -18,28 +24,23 @@ final class SellwildFeedRowsTests: XCTestCase {
     }
 
     func testZeroListingsStillYieldsAdRows() {
-        var config = SellwildConfig(partnerCode: "acme")
+        var config = SellwildConfig(partnerCode: "examplepub")
         config.mobileZids = ["101", "102"]
         config.mobileBannerZid = "201"
 
-        let rows = SellwildFeedView.buildRows(schedule: "LLGLLDLLGB", listings: [], config: config)
-
         // L tokens are skipped; G/D rotate through the zones; B uses the banner zone.
-        XCTAssertEqual(describe(rows), ["header", "G:101", "D:102", "G:101", "B:201"])
+        XCTAssertEqual(rows("LLGLLDLLGB", config), ["header", "G:101", "D:102", "G:101", "B:201"])
     }
 
     func testZeroListingsAndNoZonesIsHeaderOnly() {
         // No cached/fetched config ⇒ no zones ⇒ nothing to show, and no crash.
-        let config = SellwildConfig(partnerCode: "acme")
-        let rows = SellwildFeedView.buildRows(schedule: "LLGLLGB", listings: [], config: config)
-        XCTAssertEqual(describe(rows), ["header"])
+        XCTAssertEqual(rows("LLGLLGB", SellwildConfig(partnerCode: "examplepub")), ["header"])
     }
 
     func testBlankBannerZoneFallsThroughToNextConfiguredZone() {
-        var config = SellwildConfig(partnerCode: "acme")
+        var config = SellwildConfig(partnerCode: "examplepub")
         config.mobileBannerZid = ""
         config.bannerZid = "301"
-        let rows = SellwildFeedView.buildRows(schedule: "B", listings: [], config: config)
-        XCTAssertEqual(describe(rows), ["header", "B:301"])
+        XCTAssertEqual(rows("B", config), ["header", "B:301"])
     }
 }

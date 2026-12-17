@@ -2,7 +2,7 @@ name: CDN viewer-geo headers
 
 # cache.sellwild.com (CloudFront E2Y8I3DBSXG2JF) is hand-managed. The web widget
 # and the native SDKs read the viewer's country/state off its listings
-# responses (SportServer localized listings, state geo-blocking, device.geo
+# responses (sports localized listings, state geo-blocking, device.geo
 # seeding). Those headers come from the `add-viewer-headers` function plus the
 # `sellwild-cache-viewer-geo` origin request policy, and a manual edit has
 # already dropped them once without anyone noticing. This fails loudly if they

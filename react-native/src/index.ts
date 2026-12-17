@@ -8,7 +8,7 @@ export { SellwildListingCard } from './SellwildListingCard'
 export type { SellwildListingCardProps } from './SellwildListingCard'
 
 export { useSellwildListings } from './useSellwildListings'
-export type { UseSellwildListingsResult } from './useSellwildListings'
+export type { UseSellwildListingsResult, UseSellwildListingsOptions } from './useSellwildListings'
 
 // Imperative native setters (runtime, session-scoped).
 export { setGeo, setExternalUserIds, prewarm, configure } from './commands'
@@ -28,6 +28,11 @@ export type {
   AdSize,
   AdPlacement,
   AdPlacementType,
+  FeedSession,
+  FeedStorage,
+  FeedCardLook,
+  SellwildFeedOptions,
+  SellwildFeedResult,
 } from '@sellwild/sdk-core'
 
 export {
@@ -36,6 +41,8 @@ export {
   currencyToSymbol,
   fetchRemoteConfig,
   clearRemoteConfigCache,
+  loadSellwildFeed,
+  memoryStorage,
 } from '@sellwild/sdk-core'
 
 export type { ConfigureOptions } from '@sellwild/sdk-core'
@@ -45,3 +52,6 @@ export type { ConfigureOptions } from '@sellwild/sdk-core'
 // react-native (merged into `attributes.platform` alongside `sdkVersion`).
 import { eventQueue } from '@sellwild/sdk-core'
 eventQueue.setPlatform('react-native')
+// Likewise every clientFailure event with client `react-native`: ./failures
+// sets it in core's failure context when it loads.
+import './failures'

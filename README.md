@@ -26,7 +26,7 @@ sdk/
 All three platform SDKs:
 1. Load listings from the Sellwild API
 2. Render ad units natively via a Prebid Mobile → Google Mobile Ads auction (iOS, Android, React Native — **no WebView in the ad path**).
-3. Render listings natively on iOS, Android, and React Native — the all-in-one `SellwildFeed` (listings + interleaved ads) or your own UI over `fetchListings` / `useSellwildListings`
+3. Render listings natively on iOS, Android, and React Native — the all-in-one `SellwildFeed` (listings + interleaved ads) or your own UI over `fetchListings` / `useSellwildListings`. On iOS the feed shows the same listings as the web widget (slices, sports, local cars) and sends the same events: see [`spec/FEED-PARITY.md`](./spec/FEED-PARITY.md)
 4. Bridge listing clicks and ad impressions back to native callbacks
 5. Support the full `SellwildConfig` customization system from the web widget
 
@@ -72,26 +72,34 @@ import { SellwildBanner } from '@sellwild/react-native-sdk'
 
 **Fetch listings and render your own UI:**
 ```tsx
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { Linking } from 'react-native'
 import { useSellwildListings, SellwildListingCard } from '@sellwild/react-native-sdk'
 
 function ListingsScreen() {
-  const { listings, loading, error, refresh } = useSellwildListings(config)
+  const feed = useSellwildListings(config, { storage: AsyncStorage })
   return (
     <FlatList
-      data={listings}
+      data={feed.listings}
+      keyExtractor={(l) => String(l.id)}
       renderItem={({ item }) => (
         <SellwildListingCard
           listing={item}
           config={config}
-          onPress={(l) => openListing(l)}
+          place={feed.cardLook(item).place}
+          onPress={(l) => Linking.openURL(feed.onListingTap(l))}
         />
       )}
-      refreshing={loading}
-      onRefresh={refresh}
+      onViewableItemsChanged={feed.onViewableItemsChanged}
+      viewabilityConfig={feed.viewabilityConfig}
+      refreshing={feed.loading}
+      onRefresh={feed.refresh}
     />
   )
 }
 ```
+
+The hook gives the same listings as the web widget (`spec/FEED-PARITY.md`): feed slices, local cars and sports listings when remote config turns them on, each falling back to the plain feed. `onListingTap` sends the `click` event and returns the web's link for the listing; the visibility callbacks count viewable cards (half the card for one second) and send `view` and `feedView`. Pass `storage` (AsyncStorage or any `getItem` / `setItem`) so the reader id and slice place last across launches; without it they last for the run. Core apps get the same from `loadSellwildFeed(config, options)`.
 
 ---
 
@@ -183,6 +191,8 @@ feed.listener = object : SellwildFeedView.Listener {
     }
 }
 feed.load()
+// feed.urlFor(listing) gives the URL the SDK would open for a listing
+// (feed tag, dealer tag, click tracker, sw_wuid), e.g. when you consume the tap.
 
 // Banner ad
 val banner = SellwildAdView(this)
@@ -204,6 +214,8 @@ viewModelScope.launch {
     }
 }
 ```
+
+On Android the feed matches the web widget (`spec/FEED-PARITY.md`): feed slices, local cars, sports listings, the web's tap links, and `click` / `view` / `feedView` events. Remote config drives all of it; every optional part falls back to the plain feed. `SellwildEventQueue.track(event, action, label, attributes)` takes an optional string map.
 
 ---
 
@@ -269,19 +281,24 @@ core/src/
 ├── types.ts        # All TypeScript interfaces (incl. PrebidServerConfig)
 ├── config.ts       # Default config + builder
 ├── api.ts          # Listings fetch, session, event queue
-└── ads.ts          # Prebid unit builders, GPT helpers, geo blocking
+├── ads.ts          # Prebid unit builders, GPT helpers, geo blocking
+└── feed/           # Listings feed with web parity: loadSellwildFeed, slices, local cars, links, events
 
 react-native/src/
 ├── SellwildBanner.tsx       # Banner ad (bridges the native ad view)
 ├── SellwildFeed.tsx         # All-in-one native feed (bridges SellwildFeedView)
 ├── SellwildListingCard.tsx  # Native listing card
-└── useSellwildListings.ts   # Data-fetching hook
+└── useSellwildListings.ts   # Listings hook: web-parity feed, taps, visibility
 
 ios/Sources/SellwildSDK/
 ├── SellwildConfig.swift        # Configuration model (incl. PrebidServerConfig)
 ├── SellwildAPI.swift           # API client + data models
 ├── SellwildAdView.swift        # UIView banner ad
 ├── SellwildFeedView.swift      # UIView all-in-one native feed
+├── SellwildFeedLoader.swift    # Feed load: slices, sports, local cars (web parity)
+├── SellwildHouseCars.swift     # House cards from the car lane's extra files
+├── SellwildListingLinks.swift  # The URL a listing tap opens (web parity)
+├── SellwildFeedEvents.swift    # view / click / feedView events and counts
 ├── SellwildNativeAdView.swift  # UIView native ad
 ├── SellwildSwiftUI.swift       # SwiftUI wrappers
 └── SellwildPrebidMobile.swift  # Optional: Prebid Mobile SDK helper (#if canImport)
@@ -291,6 +308,9 @@ android/src/main/kotlin/com/sellwild/sdk/
 ├── SellwildAPI.kt              # API client + data models
 ├── SellwildAdView.kt           # View banner ad
 ├── SellwildFeedView.kt         # View all-in-one native feed
+├── SellwildFeedLoader.kt       # Feed load: slices, local cars, sports, retry (web parity)
+├── SellwildListingLinks.kt     # The URL a listing tap opens (web parity)
+├── SellwildFeedSession.kt      # Per-load counts, click / view / feedView events
 ├── SellwildNativeAdView.kt     # View native ad
 └── SellwildPrebidMobile.kt     # Optional: Prebid Mobile SDK helper (reflection-based)
 ```

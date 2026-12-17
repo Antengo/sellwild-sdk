@@ -1,5 +1,9 @@
 package com.sellwild.sdk
 
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
+import com.sellwild.sdk.failures.SellwildFailureSeverity
+import com.sellwild.sdk.failures.SellwildFailures
 import java.io.File
 
 /**
@@ -10,8 +14,9 @@ import java.io.File
  * One file per `partnerCode` + `slug` holding the raw CDN body verbatim. There
  * is no TTL: a stale config beats none. Every function takes the cache
  * directory as a parameter (production passes [directory] of the app's private
- * files dir; JVM tests pass a temp dir), swallows all I/O errors and never
- * throws.
+ * files dir; JVM tests pass a temp dir) and never throws: an I/O error is
+ * reported as storage.read.exception / storage.write.exception (warn) and reads
+ * as no cache. A missing file is not an error.
  */
 internal object SellwildConfigCache {
 
@@ -47,28 +52,40 @@ internal object SellwildConfigCache {
         runCatching {
             val file = File(dir, fileName(partnerCode, slug))
             if (file.isFile) file.readText().takeIf { it.isNotBlank() } else null
-        }.getOrNull()
+        }.onFailure { report(SellwildFailureCode.STORAGE_READ_EXCEPTION, it) }.getOrNull()
 
     /**
      * Persist [body] for this key, creating [dir] on demand. Written to a temp
      * file and renamed into place so a reader never sees a half-written file.
      * Returns true when the body was stored.
      */
-    fun write(dir: File, partnerCode: String, slug: String, body: String): Boolean =
-        runCatching {
+    fun write(dir: File, partnerCode: String, slug: String, body: String): Boolean {
+        var tmp: File? = null
+        val stored = runCatching {
             if (!dir.isDirectory) dir.mkdirs()
             val target = File(dir, fileName(partnerCode, slug))
             // Throws (→ false) when the directory could not be created.
-            val tmp = File.createTempFile("config-", ".tmp", dir)
-            val stored = runCatching {
-                tmp.writeText(body)
-                tmp.renameTo(target)
-            }.getOrDefault(false)
-            if (!stored) tmp.delete()
-            stored
-        }.getOrDefault(false)
+            val file = File.createTempFile("config-", ".tmp", dir).also { tmp = it }
+            file.writeText(body)
+            // False (not an error) when the target cannot be replaced, e.g. it is a directory.
+            file.renameTo(target)
+        }.onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }.getOrDefault(false)
+        if (!stored) tmp?.delete()
+        return stored
+    }
 
-    /** Delete the cached body for this partner + slug, if any. Never throws. */
-    fun delete(dir: File, partnerCode: String, slug: String): Boolean =
-        runCatching { File(dir, fileName(partnerCode, slug)).delete() }.getOrDefault(false)
+    /**
+     * Delete the cached body for this partner + slug, if any. Never throws:
+     * File.delete reports a failure as false (it throws only under a Java
+     * SecurityManager, which Android does not have).
+     */
+    fun delete(dir: File, partnerCode: String, slug: String): Boolean = File(dir, fileName(partnerCode, slug)).delete()
+
+    private fun report(code: String, error: Throwable) = SellwildFailures.log(
+        code = code,
+        component = SellwildFailureComponent.STORAGE,
+        severity = SellwildFailureSeverity.WARN,
+        error = error,
+        context = mapOf("op" to "config_cache"),
+    )
 }

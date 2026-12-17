@@ -1,15 +1,24 @@
 package com.sellwild.sdk
 
-import com.sellwild.sdk.SellwildFeedView.Row
-import org.junit.Assert.*
+import com.sellwild.sdk.core.FeedRow
+import com.sellwild.sdk.core.FeedSchedule
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Unit tests for [SellwildFeedScheduler] — the pure row scheduler behind
- * [SellwildFeedView]. Pins down that ad rows do not depend on listings: when
- * the listings fetch fails (zero listings) the schedule's ad rows still render.
+ * The feed's rows as [SellwildFeedView] builds them with [FeedSchedule]. Pins down that ad
+ * rows do not depend on listings: when the listings fetch fails (zero listings) the
+ * schedule's ad rows still render.
  */
 class SellwildFeedSchedulerTest {
+
+    private fun buildRows(cfg: SellwildConfig, schedule: String, listings: List<SellwildListing>): List<FeedRow> =
+        FeedSchedule.build(
+            schedule,
+            listings,
+            cfg.mobileZids,
+            FeedSchedule.bannerZone(cfg.mobileBannerZid, cfg.bannerZid, cfg.bottomBannerZid),
+        ) { SellwildGpid.resolveBase(cfg.remoteJson, it) }.value
 
     private val config = SellwildConfig(
         partnerCode = "acme",
@@ -21,14 +30,14 @@ class SellwildFeedSchedulerTest {
 
     @Test
     fun `zero listings still yields the schedule's ad rows`() {
-        val rows = SellwildFeedScheduler.buildRows(config, "LLGLLBLD", emptyList())
+        val rows = buildRows(config, "LLGLLBLD", emptyList())
 
         assertEquals(
             listOf(
-                Row.Header,
-                Row.GamAd("101"),
-                Row.Banner("201"),
-                Row.DirectAd("102"),
+                FeedRow.Header,
+                FeedRow.GamAd("101"),
+                FeedRow.Banner("201"),
+                FeedRow.DirectAd("102"),
             ),
             rows,
         )
@@ -39,12 +48,8 @@ class SellwildFeedSchedulerTest {
         val noZones = SellwildConfig(partnerCode = "acme")
 
         assertEquals(
-            listOf<Row>(Row.Header),
-            SellwildFeedScheduler.buildRows(noZones, "LLGLLBLD", emptyList()),
-        )
-        assertEquals(
-            listOf<Row>(Row.Header),
-            SellwildFeedScheduler.buildRows(null, "LLGLLBLD", emptyList()),
+            listOf<FeedRow>(FeedRow.Header),
+            buildRows(noZones, "LLGLLBLD", emptyList()),
         )
     }
 
@@ -52,8 +57,8 @@ class SellwildFeedSchedulerTest {
     fun `rebuilding with the same inputs yields equal rows`() {
         // The feed skips a rebind when a repeated failure produces the same rows.
         assertEquals(
-            SellwildFeedScheduler.buildRows(config, "LLGLLB", emptyList()),
-            SellwildFeedScheduler.buildRows(config, "LLGLLB", emptyList()),
+            buildRows(config, "LLGLLB", emptyList()),
+            buildRows(config, "LLGLLB", emptyList()),
         )
     }
 
@@ -63,16 +68,16 @@ class SellwildFeedSchedulerTest {
         val b = listing("b")
         val c = listing("c")
 
-        val rows = SellwildFeedScheduler.buildRows(config, "LLGLLB", listOf(a, b, c))
+        val rows = buildRows(config, "LLGLLB", listOf(a, b, c))
 
         assertEquals(
             listOf(
-                Row.Header,
-                Row.Listing(a),
-                Row.Listing(b),
-                Row.GamAd("101"),
-                Row.Listing(c),
-                Row.Banner("201"),
+                FeedRow.Header,
+                FeedRow.Listing(a),
+                FeedRow.Listing(b),
+                FeedRow.GamAd("101"),
+                FeedRow.Listing(c),
+                FeedRow.Banner("201"),
             ),
             rows,
         )
@@ -82,14 +87,14 @@ class SellwildFeedSchedulerTest {
     fun `ad rows carry the configured gpid with zero listings`() {
         val withGpid = config.copy(remoteJson = """{"GPID_BASE":"/acme/feed"}""")
 
-        val rows = SellwildFeedScheduler.buildRows(withGpid, "GB", emptyList())
+        val rows = buildRows(withGpid, "GB", emptyList())
 
         // Two slots share one base → disambiguated in row order.
         assertEquals(
             listOf(
-                Row.Header,
-                Row.GamAd("101", "/acme/feed#1"),
-                Row.Banner("201", "/acme/feed#2"),
+                FeedRow.Header,
+                FeedRow.GamAd("101", "/acme/feed#1"),
+                FeedRow.Banner("201", "/acme/feed#2"),
             ),
             rows,
         )
