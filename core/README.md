@@ -10,7 +10,7 @@ This package provides the shared foundation used by [`@sellwild/react-native-sdk
 - **`configure()`** — Fetch the partner's remote config and build a full config (the 1.2.0+ entry point)
 - **`buildConfig()`** — Build a config from partial options with sensible defaults
 - **`fetchListings()`** — Fetch marketplace listings from the Sellwild API
-- **`loadSellwildFeed()`** — The listings feed as the web widget shows it (slices, local cars, sports listings from remote config), with a session for tap links, click / view / feedView events and the viewable rule (`spec/FEED-PARITY.md`)
+- **`loadSellwildFeed()`** — The listings feed as the web widget shows it (slices, local cars, sports listings from remote config), with a session for tap links (dealer and shop links follow the remote config's `linkRules`; with none they open as given), click / view / feedView events and the viewable rule (`spec/FEED-PARITY.md`)
 - **`fetchTagCacheListings()`** — Fetch listings by keyword tags
 - **`eventQueue`** / **`createEventQueue()`** — Analytics event batching and delivery
 - **`logFailure()`** / **`setFailureContext()`** — Failure reporting (see below)

@@ -346,7 +346,7 @@ The iOS native feed sends the web widget's own listing events (see [`spec/FEED-P
 | Event | Trigger | Data Included |
 |-------|---------|---------------|
 | `view` | First listing card of a feed load drawn | `surface: app`, partner code, SDK version |
-| `click` / `clickLotlinx` | A listing tap the SDK opens (`clickLotlinx` for a dealer listing) | Listing id, slug, partner code, feed tag (`swx`, `swr`, `swv`) |
+| `click` (or the dealer rule's `clickEvent`) | A listing tap the SDK opens (the remote config's `linkRules.dealer.clickEvent` for a dealer listing) | Listing id, slug, partner code, feed tag (`swx`, `swr`, `swv`) |
 | `feedView` | Once per feed load: app to background, feed off screen, or feed reloaded | The feed shown and its clicks (`pf_f*`), local cars and sports counts (`pf_c*`, `pf_l*`) |
 | `clientFailure` | A feed part failed and fell back | Failure code, component, message |
 

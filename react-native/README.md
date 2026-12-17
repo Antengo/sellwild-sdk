@@ -69,7 +69,7 @@ export default function App() {
 - **`SellwildBanner`** — Display ad (300x250, 320x50, 728x90)
 - **`SellwildFeed`** — All-in-one native feed: listings interleaved with native ads
 - **`SellwildListingCard`** — Individual listing card component
-- **`useSellwildListings`** — Listings hook with web widget parity: the same listings, tap links and click / view / feedView events; report taps with `onListingTap` and what is on screen with `reportVisibility` or FlatList `onViewableItemsChanged`. Pass `{ storage: AsyncStorage }` to keep the reader id across launches.
+- **`useSellwildListings`** — Listings hook with web widget parity: the same listings, tap links (dealer and shop links follow the remote config's `linkRules`) and click / view / feedView events; report taps with `onListingTap` and what is on screen with `reportVisibility` or FlatList `onViewableItemsChanged`. Pass `{ storage: AsyncStorage }` to keep the reader id across launches.
 
 ## Documentation
 

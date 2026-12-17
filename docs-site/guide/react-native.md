@@ -226,7 +226,7 @@ The feed's interleaved ad zones (`MOBILE_ZID`) and the mobile banner zone (`MOBI
 
 ## Localized (geo) listings
 
-`<SellwildFeed>` **inherits localized listings from the native feed** — when enabled, it loads a **second** listings cache keyed by the user's US state and disperses those listings into the primary feed at a configured frequency (every Nth slot; first use case: SportServer sports merch). It is controlled entirely from the CMS via the remote-config field `LOCALIZED_LISTINGS`, which rides the CMS/remote passthrough automatically — **no JS needed** to enable it. An optional local `localizedListings` override on the config object (same shape) wins over the remote value.
+`<SellwildFeed>` **inherits localized listings from the native feed** — when enabled, it loads a **second** listings cache keyed by the user's US state and disperses those listings into the primary feed at a configured frequency (every Nth slot; first use case: sports merch). It is controlled entirely from the CMS via the remote-config field `LOCALIZED_LISTINGS`, which rides the CMS/remote passthrough automatically — **no JS needed** to enable it. An optional local `localizedListings` override on the config object (same shape) wins over the remote value.
 
 ```json
 LOCALIZED_LISTINGS = {
@@ -238,7 +238,7 @@ LOCALIZED_LISTINGS = {
 
 - **State resolution order:** (1) `forceState` from the CMS (a fixed 2-letter override), (2) the user's geo state — partner-supplied geo (`config.geo.state` / `setGeo`) **or** the CloudFront `CloudFront-Viewer-Country-Region` header captured off the primary fetch automatically, (3) none → the localized cache is skipped and the feed renders unchanged.
 - **Dispersion (iOS):** inserted at every Nth place, each once, never in place of a feed listing (see the [iOS guide](./ios.md#feed-listings-slices-sports-and-local-cars)). Secondary listings are de-duped by `id`. The localized response is the same `{result:{rs:[...]}}` shape as the primary cache and reuses the existing parser; a `404` (a state with no data) is a normal skip.
-- **Image format:** match the `urlTemplate` variant to your primary cache's image format (standard caches are base64 `listings-img-data-sm-*`, so the SportServer default is the base64 variant above; a webp-URL variant `sports-img-data-sm-webp-{state}.json` also exists). All card renderers handle both base64 data-URIs and image URLs.
+- **Image format:** match the `urlTemplate` variant to your primary cache's image format (standard caches are base64 `listings-img-data-sm-*`, so the sports default is the base64 variant above; a webp-URL variant `sports-img-data-sm-webp-{state}.json` also exists). All card renderers handle both base64 data-URIs and image URLs.
 
 Requires SDK 1.6+. See the [iOS guide](./ios.md#feed-listings-slices-sports-and-local-cars) for the full `LOCALIZED_LISTINGS` field list (`enabled`, `source`, `forceState`).
 
@@ -749,10 +749,27 @@ interface UseSellwildListingsResult {
 The hook reads the feed the way the web widget does (`spec/FEED-PARITY.md` in the repo), so an app that draws its own list shows the same listings, in the same order, for the same reader:
 
 1. Feed slices, local cars and sports listings come in when remote config turns them on (`SLICES`, `LOCAL_CAR_LANES`, `LOCALIZED_LISTINGS`). Each falls back to the plain feed if its files are missing or slow. Local listings are added between feed listings; none replaces one, and none shows twice.
-2. `onListingTap` returns the web's link for the listing (dealer links carry your partner code, sellwild.com links the reader id) and sends a `click` event (`clickLotlinx` for car dealer listings). Call it on every tap.
+2. `onListingTap` returns the web's link for the listing (dealer links carry your partner code, shop links go through the click tracker, sellwild.com links carry the reader id) and sends a `click` event, or the dealer rule's `clickEvent` for a dealer listing. Call it on every tap.
 3. Report what is on screen with `reportVisibility` (share 0..1), or pass `onViewableItemsChanged` and `viewabilityConfig` to a FlatList whose items are listings. A card at least half on screen for one second counts once per load. The first card shown sends `view`; the load's `feedView` goes when the app goes to the background or the list unmounts.
 4. The reader's state for local listings is `geoState`, else `config.geo.state`, else the CloudFront region of the feed reply.
 5. A local car's place goes on the price line: pass `cardLook(listing).place` to `SellwildListingCard`'s `place`.
+
+### Link rules
+
+Dealer and shop links follow the remote config's `linkRules` object, which Sellwild's app config build writes. The SDK holds no link hosts or ids of its own:
+
+```json
+"linkRules": {
+  "dealer": { "hosts": ["dealer.example"], "dataSource": "31", "tagParam": "tag", "clickEvent": "clickDealer" },
+  "shop":   { "hosts": ["shop.example"], "dataSource": "35", "clickUrl": "https://clicks.example/click?p=1&a=2&url=", "productQuery": "" }
+}
+```
+
+1. A link on a `dealer.hosts` host gets your partner code as `tagParam`. A dealer listing (`dataSource`) with no link of its own opens its `remote_url`. Its taps send `clickEvent`.
+2. A link on a `shop.hosts` host opens `clickUrl` followed by the link, with its `utm_*` parameters dropped. A shop listing's sellwild.com page gets `productQuery`.
+3. With no `linkRules`, or a rule that is missing a field, links open as given and taps send `click`. A bad rule is not reported as a failure.
+
+The key is lower-case on purpose: older SDKs pass UPPER_CASE object keys to Prebid Server as bidder params. See `spec/FEED-PARITY.md` section 5.
 
 The feed is retried once after 1 s when it gets no answer, a 5xx or a body that is not JSON. Failures inside the feed are sent as `clientFailure` events, never thrown. Apps on `@sellwild/sdk-core` without React get the same from `loadSellwildFeed(config, options)`, which returns the listings and a session with `tap`, `reportVisibility`, `tick`, `setForeground` and `finish`.
 

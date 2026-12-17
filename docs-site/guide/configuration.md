@@ -422,7 +422,7 @@ The CDN may carry any subset of these keys. Unknown keys are ignored, so the CMS
 | `SLICES`, `SLICE_COUNT` | native feed: show the reader's next slices of the shared slice library (iOS, see [iOS guide](./ios.md#feed-listings-slices-sports-and-local-cars)) | bool, int |
 | `LOCAL_CAR_LANES` | native feed: local cars for the reader's state (iOS) | `[{lane, percent}]` |
 | `LOCALIZED_LISTINGS` | native feed: a second listings file for the reader's state | object |
-| `TRADEDOUBLER` | native feed: affiliate site for sports shop clicks (iOS) | `{siteId, disabled}` |
+| `linkRules` | native and core feeds: the dealer and shop link rules (hosts, data source, tag param, click event, click tracker URL, product query); lower-case key, see [`spec/FEED-PARITY.md`](https://github.com/Antengo/sellwild-sdk/blob/main/spec/FEED-PARITY.md) section 5 | `{dealer, shop}` |
 | `FAILURES_ENABLED`, `FAILURES_SAMPLE_RATE` | `clientFailure` events on/off and the share of readers who send them (iOS) | bool, number |
 
 ---
