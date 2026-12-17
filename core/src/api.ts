@@ -1,5 +1,6 @@
 import { SellwildConfig, SellwildListingsResponse, SellwildListing, SdkEvent } from './types'
 import { EVENTS_URL, DEFAULT_LISTINGS_URL, SDK_VERSION } from './config'
+import { newUid, normalizeUid } from './feed/uid'
 
 // Cached listing fetches keyed by URL
 const listingCache = new Map<string, Promise<SellwildListingsResponse>>()
@@ -112,16 +113,19 @@ class EventQueue {
 
   getUid(): string {
     if (this.uid) return this.uid
-    try {
-      // Not every runtime has a global `crypto` (older RN/Hermes don't), so
-      // read it off globalThis rather than assuming the DOM global.
-      const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
-      if (!c?.randomUUID) throw new Error('crypto.randomUUID unavailable')
-      this.uid = c.randomUUID()
-    } catch {
-      this.uid = Math.random().toString(36).slice(2)
-    }
+    // A lower-case UUID v4 (crypto when the runtime has it). Hosts that keep
+    // the reader id in storage set it with setUid (the feed loader does).
+    this.uid = newUid()
     return this.uid
+  }
+
+  /**
+   * Use the reader's stored id (`_sw_uid`) for every event from now on, so
+   * clicks and views match the id on sellwild.com links. Ignored when empty.
+   */
+  setUid(uid: string): void {
+    const id = normalizeUid(uid)
+    if (id) this.uid = id
   }
 
   push(event: SdkEvent): void {

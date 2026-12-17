@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   core:
-    name: core (typecheck + smoke)
+    name: core (typecheck + smoke + tests)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run test:smoke
+      # node --test over the feed parity vectors (spec/feed-vectors.json) and fail paths.
+      - run: npm test
 
   react-native:
     name: react-native (tsc)

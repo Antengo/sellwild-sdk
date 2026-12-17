@@ -28,6 +28,11 @@ export interface LocalizedListingsIntegration {
   frequency: number
   /** Forced state (2-letter upper), or undefined. */
   forceState?: string
+  /**
+   * Numbered files per state to rotate through (2 or more), or undefined for
+   * the un-numbered file only (remote `slices`). Read by the feed loader.
+   */
+  slices?: number
 }
 
 function nonEmpty(v: unknown): string | undefined {
@@ -85,12 +90,14 @@ export function resolveLocalizedListings(
   const urlTemplate = nonEmpty(raw.urlTemplate)
   if (!baseUrl || !urlTemplate) return null
 
+  const slices = Math.floor(numeric(raw.slices) ?? 0)
   return {
     source: nonEmpty(raw.source),
     baseUrl,
     urlTemplate,
     frequency: numeric(raw.frequency) ?? 0,
     forceState: normState(raw.forceState),
+    ...(slices > 1 ? { slices } : {}),
   }
 }
 
@@ -102,9 +109,18 @@ export function resolveState(
   return integration.forceState ?? normState(geoState) ?? null
 }
 
-/** Build the cache URL by filling `{state}` (lowercased) into the template. */
-export function buildCacheUrl(integration: LocalizedListingsIntegration, state: string): string {
-  const path = integration.urlTemplate.replace(/\{state\}/gi, state.toLowerCase())
+/**
+ * Build the cache URL by filling `{state}` (lowercased) into the template;
+ * with a slice, `{state}-{slice}`, the numbered file beside it
+ * ("sports-img-data-sm-{state}.json" -> "sports-img-data-sm-tx-7.json").
+ */
+export function buildCacheUrl(
+  integration: Pick<LocalizedListingsIntegration, 'baseUrl' | 'urlTemplate'>,
+  state: string,
+  slice?: number | null,
+): string {
+  const code = slice ? `${state}-${slice}` : state
+  const path = integration.urlTemplate.replace(/\{state\}/gi, code.toLowerCase())
   const base = integration.baseUrl
   if (base.endsWith('/') && path.startsWith('/')) return base + path.slice(1)
   if (!base.endsWith('/') && !path.startsWith('/')) return base + '/' + path
@@ -132,6 +148,10 @@ function shuffle<T>(arr: T[], rng: () => number): T[] {
 }
 
 /**
+ * @deprecated since 1.12.0: the feed loader (`loadSellwildFeed`) inserts local
+ * listings with `insertEveryNth` / `insertShuffled`, which never replace a
+ * feed listing and never show one twice, as the web widget does.
+ *
  * Replace every Nth slot of `primary` with a localized listing, keeping the
  * total count unchanged. Secondary listings are first de-duped against primary
  * `id`s, then shuffled (random pick "from whatever was returned"), then cycled
