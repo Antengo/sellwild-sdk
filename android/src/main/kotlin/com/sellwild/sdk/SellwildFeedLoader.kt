@@ -313,11 +313,40 @@ internal class SellwildFeedLoader(
     }
 
     /** A localized or car file's listings, or null when it did not load. */
-    private suspend fun listingsAt(url: String): List<SellwildListing>? =
-        when (val f = fetcher.fetch(url, LOCAL_FILE_MS, false)) {
-            is SellwildFetch.Body -> SellwildListingParser.parse(f.text)?.listings
-            else -> null
+    /**
+     * A numbered or state file's listings, or null. A 403 / 404 (a state with
+     * no file) or a slow answer is a normal skip; no answer, another HTTP
+     * error, a body that is not JSON or JSON with no listings list is
+     * reported, as the web's readLocalizedListings (spec 9).
+     */
+    private suspend fun listingsAt(url: String): List<SellwildListing>? {
+        val file = mapOf("file" to SellwildFeedSlices.urlFileName(url))
+        return when (val f = fetcher.fetch(url, LOCAL_FILE_MS, false)) {
+            is SellwildFetch.Body -> {
+                val root = runCatching { org.json.JSONObject(f.text) }.getOrNull()
+                if (root == null) {
+                    reporter.report("localized.fetch.parse", "localized", "warn", "local listings file is not JSON; feed shown without it", file)
+                    null
+                } else {
+                    if ((root.optJSONObject("result") ?: root).optJSONArray("rs") == null) {
+                        reporter.report("localized.parse.invalid", "localized", "warn", "localized JSON has no result.rs list", file)
+                    }
+                    SellwildListingParser.parse(root).listings
+                }
+            }
+            is SellwildFetch.Http -> {
+                if (f.status != 403 && f.status != 404) {
+                    reporter.report("localized.fetch.http", "localized", "warn", "local listings file answered with an HTTP error; feed shown without it", file, f.status)
+                }
+                null
+            }
+            SellwildFetch.Network -> {
+                reporter.report("localized.fetch.network", "localized", "warn", "local listings file did not answer; feed shown without it", file)
+                null
+            }
+            SellwildFetch.Timeout -> null
         }
+    }
 
     private suspend fun sliceThrew(src: SliceSource, t: Throwable, fallback: suspend () -> LocalFile): LocalFile {
         if (t is CancellationException) throw t

@@ -278,6 +278,24 @@ class SellwildFeedLoaderTest {
     }
 
     @Test
+    fun `a broken numbered or state file is reported, a missing or slow one is not (spec 9)`() = runTest {
+        val numbered = "${sportsBase}sports-img-data-sm-tx-84.json"
+        val state = "${sportsBase}sports-img-data-sm-tx.json"
+        suspend fun sent(n: Any, st: Any): ListSink {
+            val rig = Rig(FakeFetcher(feedUrl to feed("1", "2"), numbered to n, state to st), readerId = uid, state = "TX")
+            assertEquals(listOf("1", "2"), ids(rig.loader.load(config(sportsRemote())).getOrThrow()))
+            return rig.sink
+        }
+        val http = sent(500, 404)
+        assertEquals("500", http.failures("localized.fetch.http").single().attributes["httpStatus"])
+        assertEquals("sports-img-data-sm-tx-84.json", http.failures("localized.fetch.http").single().attributes["ctx.file"])
+        assertEquals(1, sent("nope", 403).failures("localized.fetch.parse").size)
+        assertEquals(1, sent(SellwildFetch.Network, 404).failures("localized.fetch.network").size)
+        assertEquals(1, sent("""{"result":{}}""", 404).failures("localized.parse.invalid").size)
+        assertTrue(sent(SellwildFetch.Timeout, 404).sent.none { it.action?.startsWith("localized.fetch") == true })
+    }
+
+    @Test
     fun `an empty numbered file falls back to the state file`() = runTest {
         val f = FakeFetcher(
             feedUrl to feed("1", "2"),
