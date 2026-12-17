@@ -53,11 +53,30 @@ final class SellwildFeedRetryTests: XCTestCase {
     }
 
     func testTwoFailuresFailWithOnlyOneRetry() {
-        let url = "https://cache.sellwild.com/listings-img-data-sm-retry-404"
-        StubURLProtocol.enqueue(url, status: 404, body: "{}")
-        StubURLProtocol.enqueue(url, status: 404, body: "{}")
+        let url = "https://cache.sellwild.com/listings-img-data-sm-retry-twice"
+        StubURLProtocol.enqueue(url, status: 500, body: "{}")
+        StubURLProtocol.enqueue(url, status: 502, body: "{}")
         StubURLProtocol.enqueue(url, status: 200, body: feed)
         XCTAssertThrowsError(try fetch(url).get())
         XCTAssertEqual(StubURLProtocol.requests.count, 2)
+    }
+
+    func testA4xxIsSettledAndNotRetried() {
+        let url = "https://cache.sellwild.com/listings-img-data-sm-retry-404"
+        StubURLProtocol.enqueue(url, status: 404, body: "{}")
+        StubURLProtocol.enqueue(url, status: 200, body: feed)
+        XCTAssertThrowsError(try fetch(url).get())
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+    }
+
+    func testRetryableFeedReply() {
+        let at = URL(string: "https://cache.sellwild.com/f")!
+        func reply(_ status: Int) -> URLResponse? { HTTPURLResponse(url: at, statusCode: status, httpVersion: nil, headerFields: nil) }
+        XCTAssertTrue(SellwildAPIClient.isRetryableFeedReply(response: nil), "no answer")
+        XCTAssertTrue(SellwildAPIClient.isRetryableFeedReply(response: reply(200)), "a body that is not a feed")
+        XCTAssertTrue(SellwildAPIClient.isRetryableFeedReply(response: reply(503)))
+        for status in [400, 403, 404, 429] {
+            XCTAssertFalse(SellwildAPIClient.isRetryableFeedReply(response: reply(status)), "\(status)")
+        }
     }
 }

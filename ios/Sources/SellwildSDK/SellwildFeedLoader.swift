@@ -40,6 +40,8 @@ final class SellwildFeedLoader {
     private let sliceTimeout: TimeInterval
     private let stateTimeout: TimeInterval
     private let fileTimeout: TimeInterval
+    /// Wait before a numbered or state file's one retry (spec 8.1).
+    private let fileRetryDelay: TimeInterval
     private let callbackQueue: DispatchQueue
     /// Every step of a load runs here, so its state needs no lock.
     private let queue = DispatchQueue(label: "com.sellwild.sdk.feedloader")
@@ -53,6 +55,7 @@ final class SellwildFeedLoader {
          sliceTimeout: TimeInterval = SellwildFeedSlices.fetchTimeout,
          stateTimeout: TimeInterval = SellwildStateSlices.fetchTimeout,
          fileTimeout: TimeInterval = SellwildStateSlices.fileTimeout,
+         fileRetryDelay: TimeInterval = 1.0,
          callbackQueue: DispatchQueue = .main) {
         self.fetcher = fetcher
         self.store = store
@@ -63,6 +66,7 @@ final class SellwildFeedLoader {
         self.sliceTimeout = sliceTimeout
         self.stateTimeout = stateTimeout
         self.fileTimeout = fileTimeout
+        self.fileRetryDelay = fileRetryDelay
         self.callbackQueue = callbackQueue
     }
 
@@ -406,10 +410,23 @@ final class SellwildFeedLoader {
     /// A numbered or state file's listings, or nil. A 403 / 404 (a state with
     /// no file) or a slow answer is a normal skip; no answer, another HTTP
     /// error, a body that is not JSON or JSON with no listings list is
-    /// reported, as the web's readLocalizedListings.
+    /// reported, as the web's readLocalizedListings. No answer, a 5xx or a
+    /// body that is not JSON is tried once more first, skipping caches, as
+    /// the web's fetchFeed (spec 8.1).
     private func fetchFile(_ url: String, done: @escaping ([SellwildListing]?) -> Void) {
         guard let u = URL(string: url) else { return done(nil) }
-        fetcher.fetchJSON(u, timeout: fileTimeout) { outcome, _ in
+        fetcher.fetchJSON(u, timeout: fileTimeout, fresh: false) { first, _ in
+            guard first.isRetryable else { return self.readFile(url, first, done: done) }
+            self.queue.asyncAfter(deadline: .now() + self.fileRetryDelay) {
+                self.fetcher.fetchJSON(u, timeout: self.fileTimeout, fresh: true) { second, _ in
+                    self.readFile(url, second, done: done)
+                }
+            }
+        }
+    }
+
+    /// A numbered or state file's outcome as listings, reporting a broken one.
+    private func readFile(_ url: String, _ outcome: SellwildFetchOutcome, done: @escaping ([SellwildListing]?) -> Void) {
             self.queue.async {
                 switch outcome {
                 case .json(let json):
@@ -445,6 +462,5 @@ final class SellwildFeedLoader {
                     done(nil)
                 }
             }
-        }
     }
 }

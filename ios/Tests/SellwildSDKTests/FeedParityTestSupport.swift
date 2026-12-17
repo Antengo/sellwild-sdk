@@ -61,6 +61,13 @@ final class StubFetcher: SellwildJSONFetching {
     private var table: [String: SellwildFetchOutcome] = [:]
     private var _requested: [String] = []
     private var _timeouts: [TimeInterval] = []
+    private var _fresh: [Bool] = []
+    private var queued: [String: [SellwildFetchOutcome]] = [:]
+
+    /// Answers `url` with these in turn, then with its table entry (or 404).
+    func queue(_ url: String, _ outcomes: [SellwildFetchOutcome]) {
+        lock.lock(); queued[url] = outcomes; lock.unlock()
+    }
 
     subscript(url: String) -> SellwildFetchOutcome? {
         get { lock.lock(); defer { lock.unlock() }; return table[url] }
@@ -69,12 +76,21 @@ final class StubFetcher: SellwildJSONFetching {
 
     var requested: [String] { lock.lock(); defer { lock.unlock() }; return _requested }
     var timeouts: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return _timeouts }
+    var fresh: [Bool] { lock.lock(); defer { lock.unlock() }; return _fresh }
 
-    func fetchJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
         lock.lock()
-        _requested.append(url.absoluteString)
+        let key = url.absoluteString
+        _requested.append(key)
         _timeouts.append(timeout)
-        let outcome = table[url.absoluteString] ?? .http(404)
+        _fresh.append(fresh)
+        let outcome: SellwildFetchOutcome
+        if var next = queued[key], !next.isEmpty {
+            outcome = next.removeFirst()
+            queued[key] = next
+        } else {
+            outcome = table[key] ?? .http(404)
+        }
         lock.unlock()
         DispatchQueue.global().async { completion(outcome, 7) }
     }

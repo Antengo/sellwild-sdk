@@ -22,13 +22,31 @@ enum SellwildFetchOutcome {
         if case .json(let value) = self { return value }
         return nil
     }
+
+    /// Whether the outcome is worth the one retry (spec 8.1, the web's
+    /// isRetryableFeedMiss): no answer, a 5xx or a body that is not JSON. A
+    /// 4xx is a settled answer.
+    var isRetryable: Bool {
+        switch self {
+        case .json: return false
+        case .http(let status): return (500...599).contains(status)
+        case .network, .timeout, .bad: return true
+        }
+    }
 }
 
 /// Fetches JSON files. The feed takes one, so tests can stub the network.
 protocol SellwildJSONFetching: AnyObject {
     /// GET `url`; `completion` runs once, on any queue, with the outcome and
-    /// the milliseconds waited.
-    func fetchJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (SellwildFetchOutcome, Int) -> Void)
+    /// the milliseconds waited. `fresh` skips every cache (the retry).
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping (SellwildFetchOutcome, Int) -> Void)
+}
+
+extension SellwildJSONFetching {
+    /// GET `url`, caches allowed.
+    func fetchJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+        fetchJSON(url, timeout: timeout, fresh: false, completion: completion)
+    }
 }
 
 final class SellwildURLSessionFetcher: SellwildJSONFetching {
@@ -39,7 +57,7 @@ final class SellwildURLSessionFetcher: SellwildJSONFetching {
         self.session = session
     }
 
-    func fetchJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
         let start = Date()
         let once = SellwildOnce()
         let finish: (SellwildFetchOutcome) -> Void = { outcome in
@@ -50,6 +68,7 @@ final class SellwildURLSessionFetcher: SellwildJSONFetching {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = max(timeout, 0.001)
+        if fresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
         let task = session.dataTask(with: request) { data, response, error in
             finish(Self.outcome(data: data, response: response, error: error))
         }

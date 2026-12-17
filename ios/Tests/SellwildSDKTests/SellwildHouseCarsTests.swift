@@ -116,7 +116,7 @@ final class SellwildHouseCarsTests: XCTestCase {
 
     private func load(_ fetcher: StubFetcher, reporter: CollectingReporter = CollectingReporter()) -> SellwildFeedLoad {
         let loader = SellwildFeedLoader(fetcher: fetcher, store: MemoryStore(), reporter: reporter, uid: uid, rng: { 0 },
-                                        nowMs: { 0 }, callbackQueue: .main)
+                                        nowMs: { 0 }, fileRetryDelay: 0.01, callbackQueue: .main)
         let response = SellwildListingsResponse(listings: ["1", "2"].map { makeListing($0) }, config: [:], widgetCacheVersionId: nil)
         let done = expectation(description: "loaded")
         var out: SellwildFeedLoad?

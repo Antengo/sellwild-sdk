@@ -245,8 +245,9 @@ public final class SellwildAPIClient {
     /// Wait before the one retry of a failed feed fetch.
     var feedRetryDelay: TimeInterval = 1.0
 
-    /// One feed fetch. A failure (no answer, a non-2xx, a body that is not a
-    /// feed) is tried once more after `feedRetryDelay`, ignoring caches.
+    /// One feed fetch. A failure (no answer, a 5xx, a body that is not a
+    /// feed) is tried once more after `feedRetryDelay`, ignoring caches. A
+    /// 4xx is a settled answer and is not retried (spec 8.1).
     private func sendListingsRequest(
         _ request: URLRequest,
         cacheKey: NSString,
@@ -256,7 +257,7 @@ public final class SellwildAPIClient {
         let task = session.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
             let result = self.readListingsReply(data: data, response: response, error: error)
-            if case .failure = result, retriesLeft > 0 {
+            if case .failure = result, retriesLeft > 0, Self.isRetryableFeedReply(response: response) {
                 var retry = request
                 retry.cachePolicy = .reloadIgnoringLocalCacheData
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + self.feedRetryDelay) { [weak self] in
@@ -270,6 +271,13 @@ public final class SellwildAPIClient {
             DispatchQueue.main.async { completion(result) }
         }
         task.resume()
+    }
+
+    /// Whether a failed feed reply is worth the one retry: anything but a 4xx
+    /// (the web's isRetryableFeedMiss; pure).
+    static func isRetryableFeedReply(response: URLResponse?) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return true }
+        return !(400...499).contains(http.statusCode)
     }
 
     /// A feed reply as listings, or why it is not one.

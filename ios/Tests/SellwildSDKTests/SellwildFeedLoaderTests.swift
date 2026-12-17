@@ -25,7 +25,7 @@ final class SellwildFeedLoaderTests: XCTestCase {
     private func run(_ remote: [String: Any], partnerCode: String = "examplepub", primary: [String] = (1...6).map(String.init),
                      primaryConfig: [String: Any] = [:], geo: String? = "TX", rng: Double = 0) -> SellwildFeedLoad {
         let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid, rng: { rng },
-                                        nowMs: { 0 }, callbackQueue: .global())
+                                        nowMs: { 0 }, fileRetryDelay: 0.01, callbackQueue: .global())
         let response = SellwildListingsResponse(listings: primary.map { makeListing($0) }, config: primaryConfig, widgetCacheVersionId: nil)
         let done = expectation(description: "loaded")
         var out: SellwildFeedLoad?
@@ -217,6 +217,27 @@ final class SellwildFeedLoaderTests: XCTestCase {
         XCTAssertEqual(ids(run(cars).listings), ["1", "2", "3", "4", "5", "6"])
         XCTAssertEqual(reporter.codes, ["localized.fetch.http", "localized.fetch.parse", "localized.fetch.network", "localized.parse.invalid"],
                        "a slow file is a normal skip")
+    }
+
+    func testANumberedFileThatFailsIsTriedOnceMoreFresh() {
+        let numbered = cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"
+        for first: SellwildFetchOutcome in [.http(503), .network, .timeout, .bad] {
+            setUp()
+            fetcher.queue(numbered, [first])
+            fetcher[numbered] = .json(feedFile(["c9"]))
+            XCTAssertEqual(ids(run(cars).listings), ["1", "c9", "2", "3", "4", "5", "6"])
+            XCTAssertEqual(zip(fetcher.requested, fetcher.fresh).filter { $0.0 == numbered }.map { $0.1 }, [false, true])
+            XCTAssertTrue(reporter.failures.isEmpty, "a retry that works reports nothing")
+        }
+    }
+
+    func testANumberedFile4xxIsNotRetried() {
+        let numbered = cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"
+        fetcher.queue(numbered, [.http(410)])
+        fetcher[numbered] = .json(feedFile(["c9"]))
+        XCTAssertEqual(ids(run(cars).listings), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(fetcher.requested.filter { $0 == numbered }.count, 1)
+        XCTAssertEqual(reporter.codes, ["localized.fetch.http"])
     }
 
     func testNoStateNoCars() {
