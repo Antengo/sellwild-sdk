@@ -653,30 +653,82 @@
         }
       ]
     },
-    "TRADEDOUBLER": {
-      "description": "The widget's own click-tracker site for sports shop links (spec/FEED-PARITY.md section 5): an object, its JSON text, or '' (unset). Off or unset uses Sellwild's site.",
-      "anyOf": [
-        {
-          "type": "string",
-          "description": "'' (unset), or JSON text of the object."
-        },
-        {
+    "linkRules": {
+      "description": "The dealer and shop link rules (spec/FEED-PARITY.md section 5), written by the web from its own rules (sellwild-widget scripts/lib/build-app-config.mjs appLinkRules) with the app's own click tracker site filled in. The SDKs hold no link hosts or ids of their own. The key is lower-case because older SDKs pass UPPER_CASE object keys to Prebid Server as bidder params. A missing, malformed or partial rule (or a missing dealer or shop) turns that rule off: links open as they are and taps send click. A bad value is never reported as a failure. SDKs trim every text field and lower-case hosts.",
+      "type": "object",
+      "properties": {
+        "dealer": {
+          "description": "Car dealer links: tagged with the partner code as tagParam; a listing of dataSource with no url opens its remote_url; its taps send clickEvent.",
           "type": "object",
+          "required": [
+            "hosts",
+            "dataSource",
+            "tagParam",
+            "clickEvent"
+          ],
           "properties": {
-            "siteId": {
-              "description": "Click-tracker site id (digits).",
-              "type": [
-                "string",
-                "number"
-              ]
+            "hosts": {
+              "description": "Host names (lower-case letters, digits, dashes and dots; at least one). A link matches when it is http(s), its host is one of these or a subdomain of one, and it has no port or user info. One entry that is not a host name turns the rule off.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^\\s*[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\s*$"
+              }
             },
-            "disabled": {
-              "description": "Turns the own site off.",
-              "$ref": "#/$defs/flag"
+            "dataSource": {
+              "description": "The data source id (dataSourceId) of the dealer feed's listings, as text.",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "tagParam": {
+              "description": "The query parameter that carries the partner code on a dealer link.",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "clickEvent": {
+              "description": "The event name a tap on a dealer data source listing sends instead of click.",
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        },
+        "shop": {
+          "description": "Shop links: opened through the click tracker clickUrl.",
+          "type": "object",
+          "required": [
+            "hosts",
+            "dataSource",
+            "clickUrl",
+            "productQuery"
+          ],
+          "properties": {
+            "hosts": {
+              "description": "Host names (lower-case letters, digits, dashes and dots; at least one). A link matches when it is http(s), its host is one of these or a subdomain of one, and it has no port or user info. One entry that is not a host name turns the rule off.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^\\s*[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\s*$"
+              }
+            },
+            "dataSource": {
+              "description": "The data source id (dataSourceId) of the shop's listings, as text.",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "clickUrl": {
+              "description": "The click tracker URL the shop link is appended to, URI-encoded, with its utm_* parameters dropped. An absolute http(s) URL ending where the link goes, for example ...&url=.",
+              "type": "string",
+              "pattern": "^\\s*[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+"
+            },
+            "productQuery": {
+              "description": "Text appended to the sellwild.com product page of a shop data source listing (for example &tda=<site>); empty when the app has no tracker site of its own.",
+              "type": "string"
             }
           }
         }
-      ]
+      }
     },
     "BANNER_SIZES": {
       "description": "Extra banner sizes for every zone (the primary size is always first).",

@@ -156,7 +156,7 @@
       ]
     },
     "dataSourceId": {
-      "description": "Data source id ('31' Lotlinx autos, '35' SportServer).",
+      "description": "Data source id (a car dealer feed, a sports shop, ...). The app config's linkRules name the dealer and shop data sources.",
       "type": [
         "string",
         "integer"

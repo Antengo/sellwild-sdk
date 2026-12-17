@@ -14,13 +14,13 @@
         "user": {
           "id": "95090098",
           "trustLevel": "3",
-          "firstName": "Lotlinx",
+          "firstName": "Dealer",
           "lastName": "A"
         },
         "shippable": true,
         "categoryGroupId": "12",
         "dataSourceId": "31",
-        "remote_url": "https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&pdate=202609230400&request=AdLink&pubId=234000&url=1"
+        "remote_url": "https://autos.dealer.example?ad=JTHP3JBH8M2044125&pdate=202609230400&request=AdLink&pubId=300003&url=1"
       },
       {
         "id": "105139763",
@@ -35,13 +35,13 @@
         "user": {
           "id": "95090098",
           "trustLevel": "3",
-          "firstName": "Lotlinx",
+          "firstName": "Dealer",
           "lastName": "A"
         },
         "shippable": true,
         "categoryGroupId": "12",
         "dataSourceId": "31",
-        "remote_url": "https://autos.lotlinx.com?ad=3VW5DAAT3KM508100&pdate=202609222201&request=AdLink&pubId=234000&url=1"
+        "remote_url": "https://autos.dealer.example?ad=3VW5DAAT3KM508100&pdate=202609222201&request=AdLink&pubId=300003&url=1"
       },
       {
         "id": "105140623",
@@ -140,13 +140,13 @@
         "user": {
           "id": "95090098",
           "trustLevel": "3",
-          "firstName": "Lotlinx",
+          "firstName": "Dealer",
           "lastName": "A"
         },
         "shippable": true,
         "categoryGroupId": "12",
         "dataSourceId": "31",
-        "remote_url": "https://autos.lotlinx.com?ad=WP1AF2A58RLB55494&pdate=202609230400&request=AdLink&pubId=234000&url=1"
+        "remote_url": "https://autos.dealer.example?ad=WP1AF2A58RLB55494&pdate=202609230400&request=AdLink&pubId=300003&url=1"
       },
       {
         "id": "104959948",

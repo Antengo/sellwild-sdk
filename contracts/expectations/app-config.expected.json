@@ -1741,6 +1741,60 @@
       }
     },
     {
+      "file": "fixtures/app-config/valid/link-rules.json",
+      "expected": {
+        "partnerCode": "fixture",
+        "slug": "fixture-app",
+        "mobileZids": {
+          "shared": [],
+          "ios": [],
+          "android": []
+        },
+        "mobileBannerZid": {
+          "shared": null,
+          "ios": null,
+          "android": null
+        },
+        "adRefreshIntervalMs": null,
+        "iabCats": [],
+        "adStack": {
+          "global": null,
+          "byZone": {},
+          "resolved": {
+            "43": "prebidOnly",
+            "280": "prebidOnly",
+            "999": "prebidOnly"
+          }
+        },
+        "eventsEnabled": true,
+        "failuresEnabled": true,
+        "failuresSampleRate": 1,
+        "appBundleId": {
+          "ios": null,
+          "android": null
+        },
+        "appStoreUrl": {
+          "ios": null,
+          "android": null
+        },
+        "publisherId": null,
+        "s2sConfigText": null,
+        "bannerSizesByZone": {
+          "43": [],
+          "280": [],
+          "999": []
+        },
+        "houseAd": {
+          "enabled": true,
+          "zone": "43",
+          "size": "300x250",
+          "candidates": []
+        },
+        "localizedListings": null,
+        "auctionBidderParams": {}
+      }
+    },
+    {
       "file": "fixtures/app-config/valid/localized-disabled.json",
       "expected": {
         "partnerCode": "fixture",
@@ -1988,7 +2042,7 @@
           "candidates": []
         },
         "localizedListings": {
-          "source": "sportserver",
+          "source": "exampleshop",
           "baseUrl": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/",
           "urlTemplate": "sports-img-data-sm-webp-{state}.json",
           "frequency": 25,

@@ -12,11 +12,11 @@
   "user": {
     "id": 95090098,
     "trustLevel": "3",
-    "firstName": "Lotlinx",
+    "firstName": "Dealer",
     "lastName": "A"
   },
   "shippable": true,
   "categoryGroupId": "12",
   "dataSourceId": "31",
-  "remote_url": "https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&pubId=234000&url=1"
+  "remote_url": "https://autos.dealer.example?ad=JTHP3JBH8M2044125&pubId=300003&url=1"
 }

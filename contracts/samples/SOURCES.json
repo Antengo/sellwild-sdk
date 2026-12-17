@@ -1,5 +1,5 @@
 {
-  "description": "Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body; when truncated is true the committed file has its base64 images cut to a 16-character stub. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.",
+  "description": "Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body; when truncated is true the committed file has its base64 images cut to a 16-character stub; when redacted is true, link hosts, link ids and seller names were replaced with example ones by hand. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.",
   "samples": [
     {
       "file": "app-config/weatherbug_weatherbug-weatherbug.json",
@@ -82,7 +82,9 @@
       "sha256": "8808a7510642727b3659811cb7e208b2f3d63704409680374a84e7cdb5474d4e",
       "bytes": 127336,
       "truncated": true,
-      "refreshable": true
+      "refreshable": false,
+      "redacted": true,
+      "note": "Link hosts, link ids and seller names replaced with example ones by hand after capture (the repo is public); sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/listings-img-data-sm.headers.txt",
@@ -105,7 +107,9 @@
       "sha256": "8357411a7aaf9162b71749e9fc6d31b8c39209c90aaaa351e73e282d53d33160",
       "bytes": 83527,
       "truncated": true,
-      "refreshable": true
+      "refreshable": false,
+      "redacted": true,
+      "note": "Link hosts, link ids and seller names replaced with example ones by hand after capture (the repo is public); sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/listings-img-data-sm-avif-weatherbug.headers.txt",
@@ -139,7 +143,9 @@
       "sha256": "e375b3596418a654f5e950ce52a5f23c935c2ea6b336b5acba5967bb26fced9c",
       "bytes": 4072,
       "truncated": false,
-      "refreshable": true
+      "refreshable": false,
+      "redacted": true,
+      "note": "Link hosts, link ids and seller names replaced with example ones by hand after capture (the repo is public); sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/s3-sellwild-cache-listings-sm.json",
@@ -151,7 +157,8 @@
       "bytes": 4072,
       "truncated": false,
       "refreshable": false,
-      "note": "Legacy web-only S3 cache (host is outside the refresh allowlist)."
+      "note": "Legacy web-only S3 cache (host is outside the refresh allowlist). Link hosts, link ids and seller names replaced with example ones by hand after capture (the repo is public); sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit.",
+      "redacted": true
     },
     {
       "file": "localized-listings-response/sports-img-data-sm-webp-al.json",
@@ -162,7 +169,9 @@
       "sha256": "a3c3813d8d4ddf73af4ffdbeca27b09b478744179db29c0cd3f4fbfde6970900",
       "bytes": 7846,
       "truncated": false,
-      "refreshable": true
+      "refreshable": false,
+      "redacted": true,
+      "note": "Link hosts, link ids and seller names replaced with example ones by hand after capture (the repo is public); sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "localized-listings-response/sports-img-data-sm-webp-ga.json",
@@ -173,7 +182,9 @@
       "sha256": "268115ae09395d22b832f8263c34457d33f2d90da42d874fa048ed300745399a",
       "bytes": 7080,
       "truncated": false,
-      "refreshable": true
+      "refreshable": false,
+      "redacted": true,
+      "note": "Link hosts, link ids and seller names replaced with example ones by hand after capture (the repo is public); sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "localized-listings-response/sports-img-data-sm-webp-zz.403.xml",

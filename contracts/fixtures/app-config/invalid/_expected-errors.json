@@ -60,6 +60,14 @@
     "not-an-object.json": {
       "instancePath": "",
       "keyword": "type"
+    },
+    "link-rules-hosts-empty.json": {
+      "instancePath": "/linkRules/dealer/hosts",
+      "keyword": "minItems"
+    },
+    "link-rules-click-url.json": {
+      "instancePath": "/linkRules/shop/clickUrl",
+      "keyword": "pattern"
     }
   }
 }

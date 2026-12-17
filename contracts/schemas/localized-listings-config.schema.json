@@ -15,7 +15,7 @@
       "type": "boolean"
     },
     "source": {
-      "description": "Label for the source, for example 'sportserver'.",
+      "description": "Label for the source, for example 'exampleshop'.",
       "type": "string"
     },
     "baseUrl": {

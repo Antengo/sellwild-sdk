@@ -10,20 +10,20 @@
             "url": "https://listings-static1.sellwild.com/supply_listings/26/437/856_320x320.webp"
           }
         ],
-        "url": "https://sportserver.com/products/ncaa-tee?utm_source=sellwild",
+        "url": "https://shop.example/products/ncaa-tee?utm_source=sellwild",
         "price": "15",
         "currency": "USD",
         "status": "1",
         "user": {
           "id": "95092688",
           "trustLevel": "2",
-          "firstName": "SportServer",
+          "firstName": "Shop",
           "lastName": "Partner"
         },
         "shippable": "1",
         "categoryGroupId": "17",
         "dataSourceId": "35",
-        "remote_url": "https://sportserver.com/products/ncaa-tee?utm_source=sellwild"
+        "remote_url": "https://shop.example/products/ncaa-tee?utm_source=sellwild"
       }
     ],
     "config": {
