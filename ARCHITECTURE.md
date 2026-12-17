@@ -167,6 +167,8 @@ sequenceDiagram
 
 To build your own listings UI, call `SellwildAPIClient.fetchListings` (iOS/Android) or `useSellwildListings` (RN) and render with `SellwildListingCard`.
 
+On Android, `SellwildFeedLoader` builds each load the way the web widget does (`spec/FEED-PARITY.md`): the feed (one retry after 1 s), then feed slices, sports listings and local cars from remote config, each with its own timeout and a fall back to the plain feed. `SellwildFeedSession` resolves tap URLs with `SellwildListingLinks` and sends `view`, `click` / `clickLotlinx` and `feedView`; failures go out as `clientFailure` events through `SellwildFailureReporter`. The pure parts are JVM unit tests that read `spec/feed-vectors.json`.
+
 ---
 
 ## Config map: typed vs. passthrough

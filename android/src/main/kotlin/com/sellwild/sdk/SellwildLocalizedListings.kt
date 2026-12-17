@@ -38,6 +38,12 @@ object SellwildLocalizedListings {
         val frequency: Int,
         /** Forced state (2-letter upper), or null. */
         val forceState: String?,
+        /**
+         * Numbered files per state to rotate through (2 or more, remote
+         * `slices`), or null for the un-numbered file. Read only from remote
+         * config.
+         */
+        val slices: Int? = null,
     )
 
     /**
@@ -55,13 +61,14 @@ object SellwildLocalizedListings {
         val raw = safeParseObject(remoteValue(config)) ?: return null
         val enabled = raw.optAny("enabled")
         if (enabled is Boolean && !enabled) return null
+        val slices = Math.floor(numeric(raw.optAny("slices")) ?: 0.0).toInt()
         return make(
             source = nonEmpty(raw.optString("source")),
             baseUrl = nonEmpty(raw.optString("baseUrl")),
             urlTemplate = nonEmpty(raw.optString("urlTemplate")),
             frequency = numeric(raw.optAny("frequency"))?.toInt(),
             forceState = nonEmpty(raw.optString("forceState")),
-        )
+        )?.copy(slices = slices.takeIf { it > 1 })
     }
 
     private fun make(
@@ -96,10 +103,18 @@ object SellwildLocalizedListings {
      * Build the cache URL by filling `{state}` (case-insensitive, lowercased)
      * into the template and joining to `baseUrl` with exactly one slash.
      */
-    fun buildCacheUrl(integration: Integration, state: String): String {
-        val lower = state.lowercase()
-        val path = Regex("(?i)\\{state\\}").replace(integration.urlTemplate) { lower }
-        val base = integration.baseUrl
+    fun buildCacheUrl(integration: Integration, state: String): String =
+        buildCacheUrl(integration.baseUrl, integration.urlTemplate, state, null)
+
+    /**
+     * [buildCacheUrl] for a numbered file: `{state}` becomes `{state}-{slice}`
+     * ("sports-img-data-sm-{state}.json" with slice 7 is
+     * "sports-img-data-sm-tx-7.json"). A null or 0 slice is the un-numbered file.
+     */
+    internal fun buildCacheUrl(baseUrl: String, urlTemplate: String, state: String, slice: Int?): String {
+        val code = (if (slice != null && slice != 0) "$state-$slice" else state).lowercase()
+        val path = Regex("(?i)\\{state\\}").replace(urlTemplate) { code }
+        val base = baseUrl
         return when {
             base.endsWith("/") && path.startsWith("/") -> base + path.substring(1)
             !base.endsWith("/") && !path.startsWith("/") -> "$base/$path"
@@ -119,7 +134,9 @@ object SellwildLocalizedListings {
 
     /**
      * Replace every Nth slot of [primary] with a localized listing, keeping the
-     * total count unchanged. Secondary listings are first de-duped against
+     * total count unchanged. No longer used by [SellwildFeedView], which puts
+     * each localized listing in once, beside the feed's (the web widget's
+     * `insertShuffled`): kept for source compatibility. Secondary listings are first de-duped against
      * primary ids, then shuffled (random pick "from whatever was returned"),
      * then cycled so every Nth slot is filled. Returns [primary] unchanged when
      * there's nothing to disperse.

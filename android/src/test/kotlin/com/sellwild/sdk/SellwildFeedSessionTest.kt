@@ -1,0 +1,152 @@
+package com.sellwild.sdk
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What a card counts, the URL a tap opens and the events it sends (spec sections 5, 6 and 7). */
+class SellwildFeedSessionTest {
+
+    private val uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
+    private val feedUrl = "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub"
+
+    private fun listing(id: String, url: String? = null, place: String? = null, source: String? = null) =
+        SellwildListing(id = id, status = "1", title = "Item $id", url = url, locationText = place, dataSourceId = source)
+
+    private val feed1 = listing("1")
+    private val car1 = listing("c1", url = "https://www.lotlinx.com/v?id=1", place = "Austin, TX", source = "31")
+    private val sports1 = listing("s1", url = "https://sportserver.com/p?utm_x=1")
+    private val slice1 = listing("10")
+
+    private inner class Rig(
+        tag: SellwildFeedTag = SellwildFeedTag("slices", "s-a1", "r1", "examplepub"),
+        hasCarLanes: Boolean = true,
+        remote: String = """{"TRADEDOUBLER":{"siteId":"77"}}""",
+        sinkThrows: Boolean = false,
+    ) {
+        val store = MapStore()
+        val sink = ListSink()
+        val reporter = SellwildFailureReporter(sink, "examplepub")
+        val steps = SellwildSliceSteps(store, reporter)
+        val tags = SellwildLocalTags().apply {
+            tag(listOf(car1), SellwildLocalKind.CARS, "examplecars-tx-a")
+            tag(listOf(sports1), SellwildLocalKind.LOCAL, "sports-tx-1")
+        }
+        val load = SellwildFeedLoad(
+            listings = listOf(feed1, slice1, car1, sports1),
+            feedUrl = feedUrl,
+            tag = tag,
+            localTags = tags,
+            sliceOfListing = mapOf("10" to "s-a1"),
+            sliceReads = mapOf(SellwildLocalKind.CARS to "ok", SellwildLocalKind.LOCAL to "mto"),
+            hasCarLanes = hasCarLanes,
+            moreCars = null,
+        )
+        val config = SellwildConfig(partnerCode = "examplepub", listingsUrl = feedUrl, slug = "examplepub-app", remoteJson = remote)
+        val session = SellwildFeedSession(
+            load, config, steps, reporter,
+            if (sinkThrows) SellwildEventSink { _, _, _, _ -> throw IllegalStateException() } else sink,
+            uid,
+        )
+    }
+
+    @Test
+    fun `the first drawn card sends view once`() {
+        val r = Rig()
+        r.session.cardDrawn(feed1)
+        r.session.cardDrawn(car1)
+        assertEquals(listOf("view"), r.sink.sent.map { it.event })
+        assertEquals("app", r.sink.sent[0].attributes["surface"])
+    }
+
+    @Test
+    fun `a viewable card counts once per listing and moves its slice on`() {
+        val r = Rig()
+        r.steps.pickSlices("slices:examplepub", listOf("s-a1"), uid, 1) { 0.0 }
+        r.session.cardDrawn(car1)
+        r.session.cardViewable(slice1)
+        r.session.cardViewable(car1)
+        r.session.cardViewable(car1)
+        assertEquals("1", r.store.map["_sw_slice_step:slices:examplepub"])
+        val a = r.session.exposure.attributes()
+        assertEquals("1", a["pf_cs"])
+        assertEquals("examplecars-tx-a", a["pf_cf"])
+        assertEquals("ok", a["pf_cr"])
+        assertEquals("mto", a["pf_lr"])
+        assertEquals("examplepub", a["pf_fc"])
+    }
+
+    @Test
+    fun `taps open the web's link, count the click and send it`() {
+        val r = Rig()
+        r.session.cardDrawn(car1)
+        r.session.cardDrawn(sports1)
+        assertEquals(
+            "https://sellwild.com/product/1?p=examplepub&utm_source=examplepub&sw=${SellwildFeedHash.feedTag("slices", "s-a1", "r1")}&sw_wuid=$uid",
+            r.session.tap(feed1),
+        )
+        assertEquals("https://www.lotlinx.com/v?id=1&tag=examplepub", r.session.tap(car1))
+        assertEquals("https://clk.tradedoubler.com/click?p=405617&a=77&url=https%3A%2F%2Fsportserver.com%2Fp", r.session.tap(sports1))
+        assertEquals(listOf("view", "click", "clickLotlinx", "click"), r.sink.sent.map { it.event })
+        assertEquals("s-a1", r.sink.sent[1].attributes["swr"])
+        r.session.cardViewable(feed1)
+        val a = r.session.exposure.attributes()
+        assertEquals("1", a["pf_fk"])
+        assertEquals("0", a["pf_fo"])
+        assertEquals("1", a["pf_ck"])
+        assertEquals("1", a["pf_co"])
+        assertEquals("1", a["pf_lk"])
+        assertEquals("1", a["pf_lo"])
+    }
+
+    @Test
+    fun `a refused link is reported and opens the product page`() {
+        val r = Rig()
+        val url = r.session.tap(listing("9", url = "javascript:alert(1)"))
+        assertTrue(url.startsWith("https://sellwild.com/product/9?"))
+        assertTrue(url.endsWith("&sw_wuid=$uid"))
+        assertEquals(1, r.sink.failures(SellwildListingLinks.INVALID).size)
+        assertEquals(url, r.session.urlFor(listing("9", url = "javascript:alert(1)")))
+    }
+
+    @Test
+    fun `feedView goes once, with the feed fields only after a card was seen`() {
+        val r = Rig()
+        r.session.finish()
+        // The read codes go even when no card was seen; the feed fields do not.
+        val unseen = r.sink.sent.single { it.event == "feedView" }.attributes
+        assertEquals("mto", unseen["pf_lr"])
+        assertFalse(unseen.containsKey("pf_fx"))
+        val seen = Rig()
+        seen.session.cardViewable(feed1)
+        seen.session.finish()
+        seen.session.finish()
+        val views = seen.sink.sent.filter { it.event == "feedView" }
+        assertEquals(1, views.size)
+        assertEquals("slices", views[0].attributes["pf_fx"])
+        assertEquals("r1", views[0].attributes["pf_fv"])
+    }
+
+    @Test
+    fun `a sink that throws never reaches the host`() {
+        val r = Rig(sinkThrows = true)
+        r.session.cardDrawn(feed1)
+        r.session.cardViewable(feed1)
+        assertTrue(r.session.tap(feed1).startsWith("https://sellwild.com/product/1"))
+        r.session.finish()
+    }
+
+    @Test
+    fun `car cards and slice cards beside them take the car look`() {
+        val r = Rig()
+        assertEquals(SellwildCardLook(true, "Austin, TX"), r.session.look(car1))
+        assertEquals(SellwildCardLook(true, null), r.session.look(slice1))
+        assertEquals(SellwildCardLook(false, null), r.session.look(feed1))
+        assertEquals(SellwildCardLook(false, null), r.session.look(sports1))
+        val noLanes = Rig(hasCarLanes = false)
+        assertFalse(noLanes.session.look(slice1).carLook)
+        assertNull(noLanes.session.look(listing("x", place = "Austin, TX")).place)
+    }
+}
