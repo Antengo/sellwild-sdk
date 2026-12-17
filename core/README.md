@@ -9,9 +9,14 @@ This package provides the shared foundation used by [`@sellwild/react-native-sdk
 - **`SellwildConfig`** — Full SDK configuration type
 - **`buildConfig()`** — Build a config from partial options with sensible defaults
 - **`fetchListings()`** — Fetch marketplace listings from the Sellwild API
+- **`loadSellwildFeed()`** — The listings feed as the web widget shows it (slices, local cars, sports listings from remote config), with a session for tap links, click / view / feedView events and the viewable rule (`spec/FEED-PARITY.md`)
 - **`fetchTagCacheListings()`** — Fetch listings by keyword tags
 - **`eventQueue`** — Analytics event batching and delivery
 - **`getAdPlacements()`** — Generate ad placement configurations from config
+
+## Tests
+
+`npm test` builds and runs `node --test` over `test/`, including every case of `spec/feed-vectors.json`.
 
 ## Documentation
 

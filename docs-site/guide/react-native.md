@@ -552,6 +552,7 @@ import {
   RefreshControl,
   Linking,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   useSellwildListings,
   SellwildListingCard,
@@ -592,14 +593,26 @@ function buildFeed(listings: SellwildListing[]): FeedItem[] {
 }
 
 export default function ListingFeed() {
-  const { listings, loading, error, refresh } = useSellwildListings(sdkConfig);
+  // Pass AsyncStorage (or any getItem / setItem) so the reader id and slice
+  // place last across launches.
+  const { listings, loading, error, refresh, onListingTap, reportVisibility, cardLook } =
+    useSellwildListings(sdkConfig, { storage: AsyncStorage });
   const feed = buildFeed(listings);
 
+  // Sends the click event and opens the same link the web widget opens.
   const handlePress = useCallback((listing: SellwildListing) => {
-    if (listing.url) {
-      Linking.openURL(listing.url);
-    }
-  }, []);
+    Linking.openURL(onListingTap(listing));
+  }, [onListingTap]);
+
+  // Cards at least half on screen for a second count as viewable (once each).
+  const onViewableItemsChanged = useCallback(
+    ({ changed }: { changed: Array<{ item: FeedItem; isViewable: boolean }> }) => {
+      for (const t of changed) {
+        if (t.item.type === 'listing') reportVisibility(t.item.data, t.isViewable ? 1 : 0);
+      }
+    },
+    [reportVisibility],
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: FeedItem }) => {
@@ -619,12 +632,13 @@ export default function ListingFeed() {
         <SellwildListingCard
           listing={item.data}
           config={sdkConfig}
+          place={cardLook(item.data).place}
           onPress={handlePress}
           style={styles.listingCard}
         />
       );
     },
-    [handlePress],
+    [handlePress, cardLook],
   );
 
   const keyExtractor = useCallback(
@@ -658,6 +672,8 @@ export default function ListingFeed() {
       numColumns={2}
       columnWrapperStyle={styles.row}
       contentContainerStyle={styles.list}
+      onViewableItemsChanged={onViewableItemsChanged}
+      viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
       refreshControl={
         <RefreshControl refreshing={loading} onRefresh={refresh} />
       }
@@ -704,18 +720,41 @@ const styles = StyleSheet.create({
 ### `useSellwildListings` Hook API
 
 ```ts
-function useSellwildListings(config: SellwildConfig): UseSellwildListingsResult;
+function useSellwildListings(
+  config: SellwildConfig,
+  options?: UseSellwildListingsOptions,
+): UseSellwildListingsResult;
+
+interface UseSellwildListingsOptions {
+  storage?: FeedStorage;      // AsyncStorage or any getItem / setItem; default: memory for this run
+  geoState?: string | (() => string | null | Promise<string | null>); // the reader's state, when the app knows it
+}
 
 interface UseSellwildListingsResult {
-  listings: SellwildListing[];    // Fetched listing data
-  config: Record<string, unknown>; // Remote widget configuration
-  loading: boolean;                // True during fetch or refresh
-  error: Error | null;             // Network or parse error, if any
-  refresh: () => void;             // Trigger a cache-busting re-fetch
+  listings: SellwildListing[];     // The feed, as the web widget shows it
+  config: Record<string, unknown>; // The feed file's own config
+  loading: boolean;                // True during a load or refresh
+  error: Error | null;             // Set when the feed could not be read
+  refresh: () => void;             // Load the feed again
+  onListingTap: (listing: SellwildListing) => string; // Sends the click; returns the URL to open
+  urlFor: (listing: SellwildListing) => string;       // The URL, without a click
+  reportVisibility: (listing: SellwildListing | string, visibleFraction: number) => void;
+  onViewableItemsChanged: (info) => void; // For a FlatList whose items are listings
+  viewabilityConfig: { itemVisiblePercentThreshold: number };
+  cardLook: (listing: SellwildListing) => { carLook: boolean; place: string | null };
+  uid: string | null;              // The reader id the feed used
 }
 ```
 
-Calling `refresh()` clears the internal listing cache and re-fetches from the network. Use it with `RefreshControl` for pull-to-refresh.
+The hook reads the feed the way the web widget does (`spec/FEED-PARITY.md` in the repo), so an app that draws its own list shows the same listings, in the same order, for the same reader:
+
+1. Feed slices, local cars and sports listings come in when remote config turns them on (`SLICES`, `LOCAL_CAR_LANES`, `LOCALIZED_LISTINGS`). Each falls back to the plain feed if its files are missing or slow. Local listings are added between feed listings; none replaces one, and none shows twice.
+2. `onListingTap` returns the web's link for the listing (dealer links carry your partner code, sellwild.com links the reader id) and sends a `click` event (`clickLotlinx` for car dealer listings). Call it on every tap.
+3. Report what is on screen with `reportVisibility` (share 0..1), or pass `onViewableItemsChanged` and `viewabilityConfig` to a FlatList whose items are listings. A card at least half on screen for one second counts once per load. The first card shown sends `view`; the load's `feedView` goes when the app goes to the background or the list unmounts.
+4. The reader's state for local listings is `geoState`, else `config.geo.state`, else the CloudFront region of the feed reply.
+5. A local car's place goes on the price line: pass `cardLook(listing).place` to `SellwildListingCard`'s `place`.
+
+The feed is retried once after 1 s when it gets no answer, a 5xx or a body that is not JSON. Failures inside the feed are sent as `clientFailure` events, never thrown. Apps on `@sellwild/sdk-core` without React get the same from `loadSellwildFeed(config, options)`, which returns the listings and a session with `tap`, `reportVisibility`, `tick`, `setForeground` and `finish`.
 
 ---
 
@@ -1449,7 +1488,7 @@ const sdkConfig = useMemo(
 
 **Symptom:** Calling `refresh()` does not fetch new listings.
 
-**Cause:** This was a known issue in earlier SDK versions where the listing cache was not cleared on refresh. Current versions call `clearListingCache()` when `refreshKey > 0`.
+**Cause:** This was a known issue in earlier SDK versions where the listing cache was not cleared on refresh. Current versions start a new feed load on every `refresh()`.
 
 **Fix:** Update to the latest version of `@sellwild/react-native-sdk`:
 

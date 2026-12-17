@@ -412,33 +412,67 @@ import { SellwildListingCard } from '@sellwild/react-native-sdk';
 | `config` | `SellwildConfig` | Yes | Used for styling (colors, fonts). |
 | `onPress` | `(listing: SellwildListing) => void` | No | Tap callback. |
 | `style` | `ViewStyle` | No | React Native style object. |
+| `place` | `string \| null` | No | A local car's place, shown on the price line (`useSellwildListings` `cardLook(listing).place`). |
 
 ---
 
 ### useSellwildListings
 
-React hook for fetching marketplace listings.
+React hook for the listings feed, with the web widget's listings, links and events.
 
 ```ts
 import { useSellwildListings } from '@sellwild/react-native-sdk';
 
 function ListingsScreen() {
-  const { listings, loading, error, refresh } = useSellwildListings(config);
+  const { listings, loading, error, refresh, onListingTap, reportVisibility } =
+    useSellwildListings(config, { storage: AsyncStorage });
   // ...
 }
 ```
+
+**Options:** `storage` (AsyncStorage or any `getItem` / `setItem`; keeps the reader id and slice place), `geoState` (the reader's state, when the app knows it).
 
 **Return type:**
 
 ```ts
 interface UseSellwildListingsResult {
-  listings: SellwildListing[];     // Fetched listing data
-  config: Record<string, unknown>; // Remote widget configuration
-  loading: boolean;                // True during fetch or refresh
-  error: Error | null;             // Network or parse error, if any
-  refresh: () => void;             // Trigger a cache-busting re-fetch
+  listings: SellwildListing[];     // The feed, as the web widget shows it
+  config: Record<string, unknown>; // The feed file's own config
+  loading: boolean;                // True during a load or refresh
+  error: Error | null;             // Set when the feed could not be read
+  refresh: () => void;             // Load the feed again
+  onListingTap: (listing: SellwildListing) => string; // Sends the click; returns the URL to open
+  urlFor: (listing: SellwildListing) => string;       // The URL, without a click
+  reportVisibility: (listing: SellwildListing | string, visibleFraction: number) => void;
+  onViewableItemsChanged: (info) => void;              // For a FlatList of listings
+  viewabilityConfig: { itemVisiblePercentThreshold: number };
+  cardLook: (listing: SellwildListing) => { carLook: boolean; place: string | null };
+  uid: string | null;              // The reader id the feed used
 }
 ```
+
+See [React Native: useSellwildListings](/guide/react-native#usesellwildlistings-hook-api) for what each does.
+
+---
+
+### loadSellwildFeed (core)
+
+The same feed for any JS app on `@sellwild/sdk-core`. Never rejects.
+
+```ts
+import { loadSellwildFeed } from '@sellwild/sdk-core';
+
+const feed = await loadSellwildFeed(config, { storage });
+if (feed.ok) {
+  render(feed.listings);
+  const url = feed.session.tap(listing);              // click event + the URL to open
+  feed.session.reportVisibility(listing, 0.8);        // 50% for 1 s = viewable, once per load
+  feed.session.tick();                                // on a timer while feed.session.viewability.pending()
+  feed.session.setForeground(false);                  // app to background: sends feedView once
+}
+```
+
+**Options:** `storage`, `geoState`, `sink` (where events go; default the SDK events queue), `fetcher`, `client` (`clientFailure` client name, default `rn`).
 
 ---
 
