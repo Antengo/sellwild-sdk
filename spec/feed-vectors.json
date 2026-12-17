@@ -594,33 +594,144 @@
       "out": "bar"
     }
   ],
-  "lotlinxTaggedUrl": [
+  "dealerTaggedUrl": [
     {
-      "url": "https://www.lotlinx.com/?ad=1GC&pubId=234000&url=1",
+      "url": "https://www.dealer.example/?ad=1GC&pubId=300003&url=1",
       "partnerCode": "examplepub",
-      "out": "https://www.lotlinx.com/?ad=1GC&pubId=234000&url=1&tag=examplepub"
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://www.dealer.example/?ad=1GC&pubId=300003&url=1&tag=examplepub"
     },
     {
-      "url": "https://lotlinx.com/x?tag=old&a=1",
+      "url": "https://dealer.example/x?tag=old&a=1",
       "partnerCode": "ExamplePub",
-      "out": "https://lotlinx.com/x?tag=examplepub&a=1"
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://dealer.example/x?tag=examplepub&a=1"
     },
     {
-      "url": "https://www.lotlinx.com/?ad=1",
+      "url": "https://www.dealer.example/?ad=1",
       "partnerCode": "bad code!",
-      "out": "https://www.lotlinx.com/?ad=1"
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://www.dealer.example/?ad=1"
     },
     {
       "url": "https://example.com/?ad=1",
       "partnerCode": "examplepub",
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
       "out": "https://example.com/?ad=1&tag=examplepub"
     }
   ],
-  "tradedoublerClickUrl": [
+  "shopClickUrl": [
     {
-      "url": "https://www.sportserver.com/item/1?utm_source=x&a=1",
-      "site": "3505126",
-      "out": "https://clk.tradedoubler.com/click?p=405617&a=3505126&url=https%3A%2F%2Fwww.sportserver.com%2Fitem%2F1%3Fa%3D1"
+      "url": "https://www.shop.example/item/1?utm_source=x&a=1",
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": "&tda=2000002"
+        }
+      },
+      "out": "https://clicks.example/click?p=100001&a=2000002&url=https%3A%2F%2Fwww.shop.example%2Fitem%2F1%3Fa%3D1"
+    },
+    {
+      "url": "https://shop.shop.example/i?UTM_medium=m&b=2",
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=777&url=",
+          "productQuery": "&tda=777"
+        }
+      },
+      "out": "https://clicks.example/click?p=100001&a=777&url=https%3A%2F%2Fshop.shop.example%2Fi%3Fb%3D2"
     }
   ],
   "withWidgetUid": [
@@ -650,7 +761,7 @@
       "listing": {
         "id": "105392054",
         "dataSourceId": "31",
-        "remote_url": "https://www.lotlinx.com/?ad=3GCP&pubId=234000"
+        "remote_url": "https://www.dealer.example/?ad=3GCP&pubId=300003"
       },
       "config": {
         "swx": "slices",
@@ -661,7 +772,25 @@
         "partnerCode": "examplepub",
         "bhTag": ""
       },
-      "out": "https://www.lotlinx.com/?ad=3GCP&pubId=234000&tag=examplepub"
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://www.dealer.example/?ad=3GCP&pubId=300003&tag=examplepub"
     },
     {
       "listing": {
@@ -673,31 +802,85 @@
         "partnerCode": "examplepub",
         "bhTag": "bh-20"
       },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
       "out": "https://example.com/item?x=1&tag=bh-20"
     },
     {
       "listing": {
         "id": "13",
-        "url": "https://www.lotlinx.com/?ad=1"
+        "url": "https://www.dealer.example/?ad=1"
       },
       "config": {},
       "theme": {
         "partnerCode": "examplepub",
         "bhTag": "bh-20"
       },
-      "out": "https://www.lotlinx.com/?ad=1&tag=examplepub"
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://www.dealer.example/?ad=1&tag=examplepub"
     },
     {
       "listing": {
         "id": "14",
-        "url": "https://www.sportserver.com/item/9?utm_campaign=y"
+        "url": "https://www.shop.example/item/9?utm_campaign=y"
       },
       "config": {},
       "theme": {
         "partnerCode": "examplepub",
         "bhTag": "bh-20"
       },
-      "out": "https://clk.tradedoubler.com/click?p=405617&a=3505126&url=https%3A%2F%2Fwww.sportserver.com%2Fitem%2F9"
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://clicks.example/click?p=100001&a=2000002&url=https%3A%2F%2Fwww.shop.example%2Fitem%2F9"
     },
     {
       "listing": {
@@ -712,6 +895,24 @@
         "partnerCode": "examplepub",
         "bhTag": ""
       },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
       "out": "https://sellwild.com/product/15?p=examplepub&utm_source=examplepub&sw=xa99kt"
     },
     {
@@ -722,6 +923,24 @@
       "theme": {
         "partnerCode": "examplepub",
         "bhTag": ""
+      },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
       },
       "out": "https://sellwild.com/product/16?p=examplepub&utm_source=examplepub&sw=0lfjdj"
     },
@@ -735,7 +954,122 @@
         "partnerCode": "examplepub",
         "bhTag": ""
       },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
       "out": "https://sellwild.com/product/17?p=examplepub&utm_source=examplepub&sw=0lfjdj"
+    },
+    {
+      "listing": {
+        "id": "18",
+        "dataSourceId": "35"
+      },
+      "config": {},
+      "theme": {
+        "partnerCode": "examplepub",
+        "bhTag": "",
+        "shopSite": {
+          "siteId": "777"
+        }
+      },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=777&url=",
+          "productQuery": "&tda=777"
+        }
+      },
+      "out": "https://sellwild.com/product/18?p=examplepub&utm_source=examplepub&sw=0lfjdj&tda=777"
+    },
+    {
+      "listing": {
+        "id": "19",
+        "url": "https://www.shop.example/item/9"
+      },
+      "config": {},
+      "theme": {
+        "partnerCode": "examplepub",
+        "bhTag": "",
+        "shopSite": {
+          "siteId": "777"
+        }
+      },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=777&url=",
+          "productQuery": "&tda=777"
+        }
+      },
+      "out": "https://clicks.example/click?p=100001&a=777&url=https%3A%2F%2Fwww.shop.example%2Fitem%2F9"
+    },
+    {
+      "listing": {
+        "id": "20",
+        "dataSourceId": "31",
+        "remote_url": "https://dealer-other.example/car/1"
+      },
+      "config": {},
+      "theme": {
+        "partnerCode": "examplepub",
+        "bhTag": ""
+      },
+      "linkRules": {
+        "dealer": {
+          "hosts": [
+            "dealer.example"
+          ],
+          "dataSource": "31",
+          "tagParam": "tag",
+          "clickEvent": "clickDealer"
+        },
+        "shop": {
+          "hosts": [
+            "shop.example"
+          ],
+          "dataSource": "35",
+          "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=",
+          "productQuery": ""
+        }
+      },
+      "out": "https://dealer-other.example/car/1"
     }
   ],
   "insertEveryNth": [

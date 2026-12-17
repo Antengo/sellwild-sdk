@@ -55,13 +55,24 @@ Web source: `src/core/utils/localizedListings.ts`, `src/core/utils/localizedMix.
 
 ## 5. Links
 
-The URL a tap opens. Vectors: `listingUrl`, `lotlinxTaggedUrl`, `tradedoublerClickUrl`, `withWidgetUid`.
+The URL a tap opens. Vectors: `listingUrl`, `dealerTaggedUrl`, `shopClickUrl`, `withWidgetUid`. Each link vector carries the `linkRules` it was made under.
 
-1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]{1,40}$` after trimming and lower-casing leaves the link alone. A listing with no `url` of its own opens its `remote_url` only for data source `31`: tagged when it is a LotLinx link, as it is otherwise.
-2. A SportServer link goes through Tradedoubler: `https://clk.tradedoubler.com/click?p=405617&a=<site>&url=<link>`, site from remote config `TRADEDOUBLER` (default `3505126`). The link's `utm_*` parameters are dropped first. A product page of a data source `35` listing also gets `&tda=<site>` when `TRADEDOUBLER` sets the widget's own site.
+The link rules come from the remote app config's `linkRules` object; the SDKs hold no hosts or ids of their own. The web builds it from its own rules (widget `scripts/lib/build-app-config.mjs` `appLinkRules`), with the app's own click tracker site filled in. The key is lower-case because older SDKs pass UPPER_CASE object keys to Prebid Server as bidder params.
+
+```json
+"linkRules": {
+  "dealer": { "hosts": ["dealer.example"], "dataSource": "31", "tagParam": "tag", "clickEvent": "clickDealer" },
+  "shop":   { "hosts": ["shop.example"], "dataSource": "35", "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=", "productQuery": "" }
+}
+```
+
+A host matches when the link is http(s), its host is one of `hosts` or a subdomain of one, and it has no port or user info. A missing, malformed or partial `linkRules` (or a missing `dealer` or `shop`) turns that rule off: links open as they are and taps send `click`. A bad value is never reported as a failure; it is the same as no rule.
+
+1. A dealer link (`dealer.hosts`) gets `<tagParam>=<partner code>` (replacing any). A partner code that is not `^[a-z0-9_-]{1,40}$` after trimming and lower-casing leaves the link alone. A listing with no `url` of its own opens its `remote_url` only for data source `dealer.dataSource`: tagged when it is a dealer link, as it is otherwise.
+2. A shop link (`shop.hosts`) opens `shop.clickUrl` followed by the link, URI-encoded, with its `utm_*` parameters (any case) dropped first. A product page of a `shop.dataSource` listing also gets `shop.productQuery` (empty when the app has no tracker site of its own).
 3. A listing with no link opens `https://sellwild.com/product/<id>?p=<code>&utm_source=<code>&sw=<feedTag(swx or "base", swr or "control", swv)>`. Any https sellwild.com link also gets `sw_wuid=<uid>` (replacing one already there).
 4. A link that is not http or https is refused: open the sellwild.com product page instead, and report `listings.item_url.invalid`.
-5. A listing's own link that is not a LotLinx or SportServer link gets `tag=<bhTag>` when the theme sets one (replacing any tag). A relative link cannot take the tag: it opens as it is, and reports `listings.item_url.invalid`.
+5. A listing's own link that is not a dealer or shop link gets `tag=<bhTag>` when the theme sets one (replacing any tag). A relative link cannot take the tag: it opens as it is, and reports `listings.item_url.invalid`.
 
 Web source: `src/core/customizations/urls.ts`.
 
@@ -74,7 +85,7 @@ A card is viewable once at least 50% of it is on screen for 1 continuous second 
 Sent on the SDK's existing events queue to the events endpoint. Every attribute is a string; empty ones are left out.
 
 1. **Click**, on every tap that opens a link:
-   `{event: "clickLotlinx" | "click", label: "<listing id>", attributes: {widgetType: "app", widgetName: "<slug>", code: "<partner code>", version: "<sdk version>", release: "<sdk version>", swx, swr, swv}, uid, createdTime}`. `clickLotlinx` when the listing's `dataSourceId` is `31` (the car dealer feed).
+   `{event: "<linkRules.dealer.clickEvent>" | "click", label: "<listing id>", attributes: {widgetType: "app", widgetName: "<slug>", code: "<partner code>", version: "<sdk version>", release: "<sdk version>", swx, swr, swv}, uid, createdTime}`. `linkRules.dealer.clickEvent` when the listing's `dataSourceId` is `linkRules.dealer.dataSource` (the car dealer feed) and the rule is set; `click` otherwise.
 2. **feedView**, once per feed load, when the app goes to the background, the feed leaves the screen or a new feed load replaces it (and at most once): the web's `blockerCheck` feed fields, with the same names, under `attributes`:
    1. `pf_fx` feed experiment (`slices`, or `base`), `pf_fr` arm (first slice id, `fallback`, or `control`), `pf_fv` rv, `pf_fc` feed code (`swc` for slice readers, else `feedCode(LISTINGS)`, vectors `feedCode`). Sent only once a feed card was viewable.
    2. `pf_fk` clicks on feed cards, `pf_fo` clicks that left the app.
