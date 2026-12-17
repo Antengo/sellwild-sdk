@@ -39,6 +39,11 @@ final class SellwildPrebidReapplyTests: FailureCapturingTestCase {
         return ((root["app"] as? [String: Any])?["publisher"] as? [String: Any])?["id"] as? String
     }
 
+    func testTheLiveConfigureEnvironmentBootstrapsPrebid() throws {
+        XCTAssertTrue(SellwildSDK.ConfigureEnvironment.live.bootstrap(SellwildConfig(partnerCode: "demo")))
+        XCTAssertEqual(started, [SellwildPrebidConfig.defaultEndpoint], "no server set: Sellwild's own")
+    }
+
     func testALaterBootstrapReappliesItsFieldsAndSwapsTheHostOnlyForANewURL() throws {
         let literal = "[{ accountId: 'acct-1', endpoint: { p1Consent: 'https://pbs.example.com/a' }, timeout: 1300, }]"
         SellwildPrebidMobile.bootstrap(with: try config(literal, ["PUBLISHER_ID": "pub-1"]))

@@ -69,6 +69,35 @@ final class SellwildFeedRetryTests: XCTestCase {
         XCTAssertEqual(QueuedURLProtocol.requests.count, 1)
     }
 
+    func testAClientGoneBeforeItsRetryDeliversTheFirstAnswer() throws {
+        let url = "https://cache.sellwild.com/listings-img-data-sm-retry-gone"
+        QueuedURLProtocol.enqueue(url, status: 503, body: "{}")
+        QueuedURLProtocol.enqueue(url, status: 200, body: feed)
+        let done = expectation(description: "fetched")
+        var out: Result<SellwildListingsResponse, Error>?
+        weak var gone: SellwildAPIClient?
+        autoreleasepool {
+            let client = SellwildAPIClient(session: QueuedURLProtocol.session())
+            client.feedRetryDelay = 0.5
+            gone = client
+            client.fetchListings(config: SellwildConfig(partnerCode: "examplepub", listingsUrl: url)) {
+                out = $0
+                done.fulfill()
+            }
+            let first = expectation(description: "first answer in")
+            DispatchQueue.global().async {
+                while QueuedURLProtocol.requests.isEmpty { Thread.sleep(forTimeInterval: 0.01) }
+                Thread.sleep(forTimeInterval: 0.1)
+                first.fulfill()
+            }
+            wait(for: [first], timeout: 5)
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertNil(gone, "the client went away before the retry")
+        XCTAssertThrowsError(try XCTUnwrap(out).get(), "the first answer (a 503) stands")
+        XCTAssertEqual(QueuedURLProtocol.requests.count, 1, "no retry was sent")
+    }
+
     func testRetryableFeedReply() {
         let at = URL(string: "https://cache.sellwild.com/f")!
         func reply(_ status: Int) -> URLResponse? {

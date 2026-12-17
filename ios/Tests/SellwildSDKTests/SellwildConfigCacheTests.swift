@@ -100,6 +100,23 @@ final class SellwildConfigCacheTests: FailureCapturingTestCase {
         XCTAssertNotNil(capture.only(.storageReadException, label: .storage))
     }
 
+    func testTheDefaultDirectoryIsUnderApplicationSupport() throws {
+        let url = try XCTUnwrap(SellwildConfigCache.fileURL(partnerCode: "acme", slug: "acme-main"))
+        XCTAssertEqual(url.deletingLastPathComponent(), SellwildConfigCache.defaultDirectory)
+        XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "SellwildSDK")
+        XCTAssertEqual(url.lastPathComponent, SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main"))
+    }
+
+    func testACacheFileThatCannotBeDeletedIsReported() throws {
+        SellwildConfigCache.store(payload(["CODE": "acme"]), partnerCode: "acme", slug: "acme-main", directory: dir)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        resetCapture()
+        SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: dir)
+        let event = capture.only(.storageWriteException, label: .storage)
+        XCTAssertEqual(event?.attributes["ctx.op"], "config_cache")
+    }
+
     func testMissingCacheFileIsNotAFailure() {
         XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: dir))
         SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: dir)

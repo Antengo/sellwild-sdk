@@ -1,27 +1,23 @@
 // SellwildListingLinks.swift — the URL a listing tap opens
 // (spec/FEED-PARITY.md section 5). Pure: the web's
-// src/core/customizations/urls.ts.
+// src/core/customizations/urls.ts, with the dealer and shop rules from the
+// app config's `linkRules` (`SellwildLinkRules`).
 //
-// 1. Its own url: a car dealer link gets the partner code as `tag`; a
-//    sports shop link goes through the affiliate click tracker; any other
+// 1. Its own url: a dealer link gets the partner code as the dealer's tag
+//    parameter; a shop link goes through the shop's click tracker; any other
 //    gets the Bargain Hunter tag (BH_TAG) as `tag` when there is one.
-// 2. A data source 31 listing's remote_url (a dealer link is tagged).
+// 2. A dealer data source listing's remote_url (a dealer link is tagged).
 // 3. Else the sellwild.com product page, with the partner and the click tag
-//    `sw=` (and `tda=` for a data source 35 listing when the app has its own
-//    affiliate site).
+//    `sw=` (and the shop's product query for a shop data source listing).
 // A link that is not http(s) is refused: the product page instead. Every
-// https sellwild.com link carries the reader id as `sw_wuid`.
+// https sellwild.com link carries the reader id as `sw_wuid`. With no rules,
+// links open as given.
 
 import Foundation
 
 enum SellwildListingLinks {
 
     static let legacyUrl = "https://sellwild.com/product"
-    static let tradedoublerClickUrl = "https://clk.tradedoubler.com/click"
-    static let tradedoublerProgram = "405617"
-    static let tradedoublerDefaultSite = "3505126"
-    static let lotlinxDataSource = "31"
-    static let sportServerDataSource = "35"
 
     /// The link a tap opens, and the failure code when the listing's own
     /// link was refused or could not be tagged.
@@ -30,54 +26,34 @@ enum SellwildListingLinks {
         var failure: SellwildFailure?
     }
 
-    /// The affiliate setting (remote config TRADEDOUBLER: {siteId, disabled}
-    /// or its JSON text).
-    struct Tradedoubler: Equatable {
-        var siteId: String?
-        var disabled: Bool = false
-
-        static func from(remote value: Any?) -> Tradedoubler {
-            guard let obj = SellwildJSValue.parsedJSON(value) as? [String: Any] else { return Tradedoubler() }
-            let site: String?
-            switch obj["siteId"] {
-            case let s as String: site = s
-            case let n as NSNumber where !SellwildJSValue.isBool(n): site = n.stringValue
-            default: site = nil
-            }
-            return Tradedoubler(siteId: site, disabled: SellwildJSValue.flag(obj["disabled"]))
-        }
-
-        /// The app's own site id (digits only, not disabled), or nil.
-        var ownSite: String? {
-            guard !disabled, let s = siteId?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  SellwildJSValue.matches(s, "^\\d{1,12}$") else { return nil }
-            return s
-        }
-
-        /// The site credited for a click-out: the app's, else Sellwild's.
-        var site: String { ownSite ?? SellwildListingLinks.tradedoublerDefaultSite }
-    }
-
     // MARK: Listing URL
 
     static func listingUrl(_ listing: SellwildListing, tag: SellwildFeedTag?, partnerCode: String,
-                           bhTag: String?, tradedoubler: Tradedoubler = Tradedoubler()) -> Resolved {
-        let resolved = ownLink(listing, partnerCode: partnerCode, bhTag: bhTag, tradedoubler: tradedoubler)
-            ?? productPage(listing, tag: tag, partnerCode: partnerCode, tradedoubler: tradedoubler)
+                           bhTag: String?, rules: SellwildLinkRules = .none) -> Resolved {
+        let resolved = ownLink(listing, partnerCode: partnerCode, bhTag: bhTag, rules: rules)
+            ?? productPage(listing, tag: tag, partnerCode: partnerCode, shop: rules.shop)
         if isWebLink(resolved.url) { return resolved }
-        let marketplace = productPage(listing, tag: tag, partnerCode: partnerCode, tradedoubler: tradedoubler)
+        let marketplace = productPage(listing, tag: tag, partnerCode: partnerCode, shop: rules.shop)
         return Resolved(url: marketplace.url, failure: SellwildFailure(
             code: .listingsItemUrlInvalid, component: .listings,
             message: "listing url refused: not an http(s) link"))
     }
 
-    /// The listing's own link (its url, or a data source 31 dealer link), or
-    /// nil when it has none.
+    /// Whether a listing opens a link of its own: its url, or the remote_url
+    /// of a dealer data source listing.
+    static func hasOwnLink(_ listing: SellwildListing, rules: SellwildLinkRules) -> Bool {
+        !(listing.url ?? "").isEmpty || remoteLink(listing, dealer: rules.dealer) != nil
+    }
+
+    /// The listing's own link (its url, or a dealer data source listing's
+    /// remote_url), or nil when it has none.
     private static func ownLink(_ listing: SellwildListing, partnerCode: String, bhTag: String?,
-                                tradedoubler: Tradedoubler) -> Resolved? {
+                                rules: SellwildLinkRules) -> Resolved? {
         if let url = listing.url, !url.isEmpty {
-            if isLotlinxUrl(url) { return Resolved(url: lotlinxTaggedUrl(url, partnerCode: partnerCode)) }
-            if isSportServerUrl(url) { return Resolved(url: tradedoublerClickUrl(url, site: tradedoubler.site)) }
+            if let dealer = rules.dealer, dealer.owns(url) {
+                return Resolved(url: dealerTaggedUrl(url, partnerCode: partnerCode, dealer: dealer))
+            }
+            if let shop = rules.shop, shop.owns(url) { return Resolved(url: shopClickUrl(url, shop: shop)) }
             guard let bh = bhTag, !bh.isEmpty else { return Resolved(url: url) }
             guard let tagged = setQueryParam(url, name: "tag", value: bh) else {
                 return Resolved(url: url, failure: SellwildFailure(
@@ -86,19 +62,25 @@ enum SellwildListingLinks {
             }
             return Resolved(url: tagged)
         }
-        if listing.dataSourceId == lotlinxDataSource, let remote = listing.remoteUrl, !remote.isEmpty {
-            return Resolved(url: isLotlinxUrl(remote) ? lotlinxTaggedUrl(remote, partnerCode: partnerCode) : remote)
-        }
-        return nil
+        guard let dealer = rules.dealer, let remote = remoteLink(listing, dealer: dealer) else { return nil }
+        return Resolved(url: dealer.owns(remote) ? dealerTaggedUrl(remote, partnerCode: partnerCode, dealer: dealer)
+                                                 : remote)
+    }
+
+    /// A dealer data source listing's remote_url, when it has one.
+    private static func remoteLink(_ listing: SellwildListing, dealer: SellwildLinkRules.Dealer?) -> String? {
+        guard let dealer, listing.dataSourceId == dealer.dataSource,
+              let remote = listing.remoteUrl, !remote.isEmpty else { return nil }
+        return remote
     }
 
     /// The listing's sellwild.com product page.
     private static func productPage(_ listing: SellwildListing, tag: SellwildFeedTag?, partnerCode: String,
-                                    tradedoubler: Tradedoubler) -> Resolved {
-        let p = partnerCode.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? partnerCode
-        let tda = listing.dataSourceId == sportServerDataSource ? tradedoubler.ownSite.map { "&tda=\($0)" } ?? "" : ""
+                                    shop: SellwildLinkRules.Shop?) -> Resolved {
+        let p = percentEncode(partnerCode, keeping: queryValueAllowed)
+        let query = shop.flatMap { listing.dataSourceId == $0.dataSource ? $0.productQuery : nil } ?? ""
         let swTag = (tag ?? SellwildFeedTag()).clickTag
-        return Resolved(url: "\(legacyUrl)/\(listing.id)?p=\(p)&utm_source=\(p)&sw=\(swTag)\(tda)")
+        return Resolved(url: "\(legacyUrl)/\(listing.id)?p=\(p)&utm_source=\(p)&sw=\(swTag)\(query)")
     }
 
     // MARK: Checks
@@ -112,31 +94,22 @@ enum SellwildListingLinks {
         return SellwildJSValue.matches(cleaned, "^https?://[^/?#\\s]+.*", caseInsensitive: true)
     }
 
-    /// An http(s) link on lotlinx.com or a subdomain.
-    static func isLotlinxUrl(_ url: String) -> Bool {
-        SellwildJSValue.found(url, "^https?://([a-z0-9-]+\\.)*lotlinx\\.com(?=[/?#]|$)", caseInsensitive: true)
-    }
-
-    /// An http(s) link on sportserver.com or a subdomain.
-    static func isSportServerUrl(_ url: String) -> Bool {
-        SellwildJSValue.found(url, "^https?://([a-z0-9-]+\\.)*sportserver\\.com(?=[/?#]|$)", caseInsensitive: true)
-    }
-
     // MARK: Rewrites
 
-    /// A dealer link with the partner code as `tag` (replacing any). A code
-    /// that is not `[a-z0-9_-]{1,40}` after lower-casing leaves it alone.
-    static func lotlinxTaggedUrl(_ url: String, partnerCode: String) -> String {
+    /// A dealer link with the partner code as the dealer's tag parameter
+    /// (replacing any). A code that is not `[a-z0-9_-]{1,40}` after
+    /// trimming and lower-casing leaves it alone.
+    static func dealerTaggedUrl(_ url: String, partnerCode: String, dealer: SellwildLinkRules.Dealer) -> String {
         let code = partnerCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard SellwildJSValue.matches(code, "^[a-z0-9_-]{1,40}$") else { return url }
-        return setQueryParam(url, name: "tag", value: code) ?? url
+        return setQueryParam(url, name: dealer.tagParam, value: code) ?? url
     }
 
-    /// The affiliate click tracker deep-linking to a sports shop product, its
-    /// `utm_*` parameters dropped first.
-    static func tradedoublerClickUrl(_ url: String, site: String) -> String {
+    /// The shop's click tracker followed by a shop link, URI-encoded, its
+    /// `utm_*` parameters (any case) dropped first.
+    static func shopClickUrl(_ url: String, shop: SellwildLinkRules.Shop) -> String {
         let product = removeQueryParams(url) { $0.lowercased().hasPrefix("utm_") } ?? url
-        return "\(tradedoublerClickUrl)?p=\(tradedoublerProgram)&a=\(site)&url=\(encodeURIComponent(product))"
+        return shop.clickUrl + encodeURIComponent(product)
     }
 
     /// An https sellwild.com link with the reader id as `sw_wuid` (replacing
@@ -164,23 +137,32 @@ enum SellwildListingLinks {
 
     // MARK: Query strings, as the web's URLSearchParams writes them
 
-    private static let queryValueAllowed: CharacterSet = {
-        CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
-    }()
+    private static let alphanumerics = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    private static let queryValueAllowed = Set((alphanumerics + "-_.~").utf8)
+    private static let uriComponentAllowed = Set((alphanumerics + "-_.!~*'()").utf8)
+    private static let formAllowed = Set((alphanumerics + "*-._ ").utf8)
+
+    /// `s` as UTF-8 with every byte not in `allowed` written as `%XX`.
+    private static func percentEncode(_ s: String, keeping allowed: Set<UInt8>) -> String {
+        var out = ""
+        for byte in s.utf8 {
+            if allowed.contains(byte) {
+                out.unicodeScalars.append(Unicode.Scalar(byte))
+            } else {
+                out += String(format: "%%%02X", byte)
+            }
+        }
+        return out
+    }
 
     /// The web's `encodeURIComponent`.
     static func encodeURIComponent(_ s: String) -> String {
-        var allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
-        allowed.insert(charactersIn: "-_.!~*'()")
-        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+        percentEncode(s, keeping: uriComponentAllowed)
     }
 
     /// application/x-www-form-urlencoded, as URLSearchParams writes it.
     private static func formEncode(_ s: String) -> String {
-        var allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
-        allowed.insert(charactersIn: "*-._ ")
-        let encoded = s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
-        return encoded.replacingOccurrences(of: " ", with: "+")
+        percentEncode(s, keeping: formAllowed).replacingOccurrences(of: " ", with: "+")
     }
 
     private static func formDecode(_ s: Substring) -> String {

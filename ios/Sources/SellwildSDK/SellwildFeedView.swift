@@ -119,7 +119,7 @@ public final class SellwildFeedView: UIView {
     private var viewSent = false
     private var viewableTracker = SellwildViewableTracker()
     private var viewableTimer: Timer?
-    private var appActive = true
+    private(set) var appActive = true
     private var lifecycleObservers: [NSObjectProtocol] = []
     /// The current feed load's extra car files for house cards.
     private var houseCars: SellwildHouseCars?
@@ -393,15 +393,17 @@ extension SellwildFeedView {
         let handled = delegate?.sellwildFeed(self, didTapListing: listing) == true
         guard !handled else { return }
         let tag = exposure?.tag ?? .base(rv: nil)
+        let rules = config.linkRules
         let resolved = SellwildListingLinks.listingUrl(
             listing, tag: tag, partnerCode: SellwildFeedEvents.partnerCode(config), bhTag: config.bhTag,
-            tradedoubler: .from(remote: config.remoteValues?["TRADEDOUBLER"]))
+            rules: rules)
         if let failure = resolved.failure { SellwildFailureLogReporter.shared.report(failure) }
         let url = SellwildListingLinks.withWidgetUid(resolved.url, uid: SellwildSession.shared.uid)
         // A link that cannot open is reported by openURL, and is not a click.
         guard case .success = SellwildFeedLayout.openTarget(url) else { return openURL(url) }
         exposure?.noteClick(listing.id, url: url)
-        SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.click(listing: listing, config: config, tag: tag))
+        SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.click(listing: listing, config: config, tag: tag,
+                                                                       rules: rules))
         openURL(url)
     }
 
@@ -477,8 +479,7 @@ extension SellwildFeedView {
         ]
         for (name, action) in watch {
             lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                guard let self = self else { return }
-                action(self)
+                self.map(action)
             })
         }
     }
@@ -498,22 +499,17 @@ extension SellwildFeedView {
         }
     }
 
-    private func sampleViewable() {
+    /// One viewability sample (the timer's tick): each card's share on
+    /// screen. Nothing while the feed has no load or no window.
+    func sampleViewable() {
         guard let exposure = exposure, let window = window else { return }
         var ratios: [String: Double] = [:]
         if !isHidden && alpha > 0.01 {
             let visible = window.bounds.intersection(convert(bounds, to: window))
-            for indexPath in tableView.indexPathsForVisibleRows ?? [] {
-                guard indexPath.row < rows.count, let cell = tableView.cellForRow(at: indexPath) else { continue }
-                let card: (SellwildListing, CGRect)
-                if case .listing(let listing) = rows[indexPath.row] {
-                    card = (listing, cell.convert(cell.bounds, to: window))
-                } else if let ad = cell as? SellwildFeedAdRowCell, let house = ad.shownHouseCard(in: window) {
-                    card = house
-                } else {
+            for cell in tableView.visibleCells {
+                guard let card = shownCard(cell, in: window), let id = SellwildJSValue.listingId(card.0) else {
                     continue
                 }
-                guard let id = SellwildJSValue.listingId(card.0) else { continue }
                 let r = SellwildViewableTracker.visibleRatio(card: card.1, visible: visible)
                 ratios[id] = max(ratios[id] ?? 0, r)
             }
@@ -521,6 +517,15 @@ extension SellwildFeedView {
         for id in viewableTracker.update(ratios: ratios, now: ProcessInfo.processInfo.systemUptime, active: appActive) {
             exposure.noteViewable(id)
         }
+    }
+
+    /// The listing a visible cell shows and its frame in `window`: a
+    /// listing card, or an ad row's house card. Nil for any other cell.
+    private func shownCard(_ cell: UITableViewCell, in window: UIWindow) -> (SellwildListing, CGRect)? {
+        if let ad = cell as? SellwildFeedAdRowCell { return ad.shownHouseCard(in: window) }
+        guard let row = tableView.indexPath(for: cell)?.row, row < rows.count,
+              case .listing(let listing) = rows[row] else { return nil }
+        return (listing, cell.convert(cell.bounds, to: window))
     }
 
     /// The feed load's feedView, once.

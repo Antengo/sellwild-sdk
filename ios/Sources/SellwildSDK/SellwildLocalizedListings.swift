@@ -27,7 +27,7 @@ public enum SellwildLocalizedListings {
 
     /// A fully-resolved localized-listings integration (config validated).
     struct Integration {
-        /// Optional label for the source, e.g. "sportserver".
+        /// Optional label for the source, e.g. "sports".
         let source: String?
         /// Cache base URL (required).
         let baseUrl: String

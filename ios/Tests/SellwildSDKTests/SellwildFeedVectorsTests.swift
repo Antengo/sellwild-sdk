@@ -10,7 +10,7 @@ final class SellwildFeedVectorsTests: XCTestCase {
     private static let covered: Set<String> = [
         "fnv1a32", "hashKey", "sliceStart", "stepSlices", "rotationSlice", "everyNth",
         "manifestSliceIds", "manifestSlices", "sliceCountOf", "urls", "localCarLanes",
-        "normState", "feedTag", "feedCode", "lotlinxTaggedUrl", "tradedoublerClickUrl",
+        "normState", "feedTag", "feedCode", "dealerTaggedUrl", "shopClickUrl",
         "withWidgetUid", "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId"
     ]
 
@@ -174,17 +174,23 @@ final class SellwildFeedVectorsTests: XCTestCase {
     }
 
     func testDealerTaggedUrl() throws {
-        for c in try FeedVectors.cases("lotlinxTaggedUrl") {
-            let url = SellwildListingLinks.lotlinxTaggedUrl(try cast(c["url"], String.self),
-                                                            partnerCode: try cast(c["partnerCode"], String.self))
+        let cases = try FeedVectors.cases("dealerTaggedUrl")
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let dealer = try XCTUnwrap(try rules(c).dealer, "the case's dealer rule parses")
+            let url = SellwildListingLinks.dealerTaggedUrl(try cast(c["url"], String.self),
+                                                           partnerCode: try cast(c["partnerCode"], String.self),
+                                                           dealer: dealer)
             XCTAssertEqual(url, c["out"] as? String)
         }
     }
 
-    func testAffiliateClickUrl() throws {
-        for c in try FeedVectors.cases("tradedoublerClickUrl") {
-            XCTAssertEqual(SellwildListingLinks.tradedoublerClickUrl(try cast(c["url"], String.self),
-                                                                     site: try cast(c["site"], String.self)),
+    func testShopClickUrl() throws {
+        let cases = try FeedVectors.cases("shopClickUrl")
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let shop = try XCTUnwrap(try rules(c).shop, "the case's shop rule parses")
+            XCTAssertEqual(SellwildListingLinks.shopClickUrl(try cast(c["url"], String.self), shop: shop),
                            c["out"] as? String)
         }
     }
@@ -208,7 +214,7 @@ final class SellwildFeedVectorsTests: XCTestCase {
                                                             rv: config["rv"] as? String)
             let out = SellwildListingLinks.listingUrl(listing, tag: tag,
                                                       partnerCode: try cast(theme["partnerCode"], String.self),
-                                                      bhTag: theme["bhTag"] as? String)
+                                                      bhTag: theme["bhTag"] as? String, rules: try rules(c))
             XCTAssertEqual(out.url, c["out"] as? String, listing.id)
         }
     }
@@ -220,6 +226,16 @@ final class SellwildFeedVectorsTests: XCTestCase {
                                                           everyN: try number(c["everyN"]).intValue, id: { $0 })
             XCTAssertEqual(out, try cast(c["out"], [String].self))
         }
+    }
+
+    /// The `linkRules` a case was made under; every link case carries them.
+    private func rules(_ c: [String: Any], file: StaticString = #filePath,
+                       line: UInt = #line) throws -> SellwildLinkRules {
+        let raw = try cast(c["linkRules"], [String: Any].self, file: file, line: line)
+        let rules = SellwildLinkRules.parse(raw)
+        XCTAssertNotNil(rules.dealer, "dealer rule", file: file, line: line)
+        XCTAssertNotNil(rules.shop, "shop rule", file: file, line: line)
+        return rules
     }
 
     /// A vector value as `T`; fails the test (no trap) when it is not one.

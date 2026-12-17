@@ -220,7 +220,7 @@ class FeedViewController: UIViewController, SellwildFeedViewDelegate {
 
 The `didTapListing` delegate method returns a `Bool`:
 
-- **Return `false`** (recommended): The SDK opens the listing's link in `SFSafariViewController` and sends a `click` event (`clickLotlinx` for a dealer listing). The link is built as the web widget builds it: a dealer link carries your partner code as `tag`, a sellwild.com link carries the reader id as `sw_wuid` and the feed tag as `sw`. A link that is not `http(s)` is refused and the listing's sellwild.com page opens instead.
+- **Return `false`** (recommended): The SDK opens the listing's link in `SFSafariViewController` and sends a `click` event (the dealer rule's click event for a dealer listing). The link is built as the web widget builds it, with the link rules in the remote config's `linkRules`: a dealer link carries your partner code, a shop link goes through the shop's click tracker, a sellwild.com link carries the reader id as `sw_wuid` and the feed tag as `sw`. A link that is not `http(s)` is refused and the listing's sellwild.com page opens instead.
 - **Return `true`**: You handle navigation yourself. The SDK sends no click event.
 
 ### Embedding in a Scroll View (1.4.0+)
@@ -274,7 +274,7 @@ The feed respects these CDN config keys:
 | `SLICE_COUNT` | With `SLICES`: slices joined per feed load, 1 to 4 (default 1). |
 | `LOCAL_CAR_LANES` | `[{"lane": "...", "percent": 10}]`: local cars for the reader's state, one lane per feed load picked by percent, at the lanes' total percent. |
 | `LOCALIZED_LISTINGS` | A second listings file for the reader's state (sports listings), see below. |
-| `TRADEDOUBLER` | `{"siteId": "123"}`: the affiliate site credited for sports shop clicks. |
+| `linkRules` | Set by Sellwild: the dealer and shop link rules (hosts, data sources, tag, click event, click tracker). Missing or malformed: links open as given and taps send `click`. |
 
 How it works:
 
@@ -284,7 +284,7 @@ How it works:
 4. **House cards.** With a car lane on, an ad slot that gets no ad (and has no house image) shows a car from the lane's next 2 files, one no card shows yet. It waits for them 1.5 s at most, else shows a feed listing as before.
 5. **State:** `forceState` in `LOCALIZED_LISTINGS`, else the reader's state from partner geo (`config.geo.state` / `setGeo`) or the CloudFront `CloudFront-Viewer-Country-Region` header captured off the feed fetch. No state: no sports or cars.
 6. **Retry.** A failed feed fetch is tried once more after 1 s.
-7. **Events.** `view` when the first card is drawn, `click` / `clickLotlinx` on each tap the SDK opens, and `feedView` once per feed load (when the app goes to the background or the feed leaves the screen) with the feed, slice and local-file counts. A card counts as seen once at least half of it is on screen for one second.
+7. **Events.** `view` when the first card is drawn, `click` (or the dealer rule's click event) on each tap the SDK opens, and `feedView` once per feed load (when the app goes to the background or the feed leaves the screen) with the feed, slice and local-file counts. A card counts as seen once at least half of it is on screen for one second.
 8. **Failures** go to the events queue as `clientFailure` events. The SDK never throws or prints them, and a failure never stops the feed or its ads.
 
 ```json

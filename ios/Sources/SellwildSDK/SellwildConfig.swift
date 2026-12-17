@@ -347,7 +347,7 @@ public struct SellwildGrowthCodeConfig: Codable {
 public struct SellwildLocalizedListingsConfig: Codable {
     /// Master on/off. Absent (nil) on a present object counts as on; `false` disables.
     public var enabled: Bool?
-    /// Optional label for the source, e.g. "sportserver".
+    /// Optional label for the source, e.g. "sports".
     public var source: String?
     /// Cache base URL, e.g. "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/".
     public var baseUrl: String?

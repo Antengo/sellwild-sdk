@@ -27,9 +27,16 @@ final class SellwildTapURLTests: XCTestCase {
         let bare = try listing(["url": "https://shop.invalid/p"])
         XCTAssertEqual(bare.tapURL(partnerCode: "p", bhTag: "bh", readerId: reader), "https://shop.invalid/p?tag=bh")
 
-        // A data source 31 listing with no url of its own: its dealer link, tagged with the partner code.
-        XCTAssertEqual(try listing().tapURL(partnerCode: "p", readerId: reader),
-                       "https://autos.lotlinx.com/?ad=JTHP3JBH8M2044125&pubId=234000&url=1&tag=p")
+        // A dealer data source listing with no url of its own: its dealer link, tagged with the partner code.
+        let dealer = try listing(["dataSourceId": "31", "url": "", "remote_url": "https://www.dealer.example?ad=1"])
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p", linkRules: exampleLinkRules, readerId: reader),
+                       "https://www.dealer.example/?ad=1&tag=p")
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p", readerId: reader),
+                       "\(product)?p=p&utm_source=p&sw=\(swTag)&sw_wuid=\(reader)", "no dealer rule: the product page")
+        let noId = try listing(["id": "", "dataSourceId": "31", "url": "", "remote_url": "https://www.dealer.example"])
+        XCTAssertNil(noId.tapURL(partnerCode: "p", readerId: reader), "no id and no link it may open")
+        XCTAssertEqual(noId.tapURL(partnerCode: "p", linkRules: exampleLinkRules, readerId: reader),
+                       "https://www.dealer.example/?tag=p")
 
         let canonical = try listing(["dataSourceId": "7", "url": ""])
         XCTAssertEqual(canonical.tapURL(partnerCode: "ExamplePub", readerId: reader),
@@ -85,7 +92,7 @@ final class SellwildTapURLTests: XCTestCase {
 
         let unchanged = [
             "https://o.bttn.io/19BIp9F5cLj?tag=sw-bh",
-            "https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&pubId=234000&url=1",
+            "https://www.dealer.example?ad=1&pubId=300003",
             "https://browse.sellwild.com/x",
             "https://sellwild.com.evil.example/x",
             "https://sellwild.community/x",

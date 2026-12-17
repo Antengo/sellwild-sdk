@@ -492,12 +492,17 @@ public final class SellwildAPIClient {
         }
     }
 
+    /// A feed file's `result` object (`rs`, `config`), or the file itself
+    /// when it has none; nil when the JSON is not an object.
+    static func feedFileResult(_ json: Any?) -> [String: Any]? {
+        guard let obj = json as? [String: Any] else { return nil }
+        return obj["result"] as? [String: Any] ?? obj
+    }
+
     /// A feed file's listings from its JSON, or nil when it has none (not a
     /// feed file, or an empty one).
     static func feedFileListings(_ json: Any?) -> [SellwildListing]? {
-        guard let obj = json as? [String: Any] else { return nil }
-        let result = (obj["result"] as? [String: Any]) ?? obj
-        guard let rs = result["rs"] as? [[String: Any]], !rs.isEmpty else { return nil }
+        guard let rs = feedFileResult(json)?["rs"] as? [[String: Any]], !rs.isEmpty else { return nil }
         let listings = decodeListings(rs)
         return listings.isEmpty ? nil : listings
     }

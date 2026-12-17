@@ -189,7 +189,8 @@ final class SellwildFeedStateTests: XCTestCase {
     func testClickEvent() throws {
         let config = makeConfig(partnerCode: "ExamplePub")
         let tag = SellwildFeedTag(swx: "slices", swr: "s-a1", swv: "", swc: "examplepub")
-        let click = SellwildFeedEvents.click(listing: try makeListing("9"), config: config, tag: tag)
+        let click = SellwildFeedEvents.click(listing: try makeListing("9"), config: config, tag: tag,
+                                             rules: exampleLinkRules)
         XCTAssertEqual(click.event, "click")
         XCTAssertEqual(click.label, "9")
         XCTAssertEqual(click.attributes, [
@@ -197,7 +198,11 @@ final class SellwildFeedStateTests: XCTestCase {
             "version": SellwildSDK.sdkVersion, "release": SellwildSDK.sdkVersion, "swx": "slices", "swr": "s-a1"
         ])
         let dealer = try makeListing("9", ["dataSourceId": "31"])
-        XCTAssertEqual(SellwildFeedEvents.click(listing: dealer, config: config, tag: tag).event, "clickLotlinx")
+        XCTAssertEqual(SellwildFeedEvents.click(listing: dealer, config: config, tag: tag,
+                                                rules: exampleLinkRules).event, "clickDealer",
+                       "the dealer rule's click event for its data source")
+        XCTAssertEqual(SellwildFeedEvents.click(listing: dealer, config: config, tag: tag, rules: .none).event,
+                       "click", "no dealer rule: click")
     }
 
     func testViewAndFeedViewEvents() {

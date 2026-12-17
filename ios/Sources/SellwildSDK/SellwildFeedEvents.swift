@@ -1,8 +1,8 @@
 // SellwildFeedEvents.swift — the feed's events (spec/FEED-PARITY.md
 // section 7) and what one feed load counts for its feedView.
 //
-// click / clickLotlinx on every tap that opens a link; view once per feed
-// load when the first card is drawn; feedView once per feed load, with the
+// click (or the dealer rule's click event) on every tap that opens a link;
+// view once per feed load when the first card is drawn; feedView once per feed load, with the
 // web blockerCheck's feed fields (src/failures/perf.ts):
 //   pf_fx/fr/fv/fc  the feed shown, once one of its cards was viewable
 //   pf_fk/fo        clicks on feed cards, and of them the ones that left sellwild.com
@@ -29,9 +29,12 @@ enum SellwildFeedEvents {
         config.partnerCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    /// `clickLotlinx` for a dealer listing (data source 31), else `click`.
-    static func click(listing: SellwildListing, config: SellwildConfig, tag: SellwildFeedTag) -> SellwildEvent {
-        let name = listing.dataSourceId == SellwildListingLinks.lotlinxDataSource ? "clickLotlinx" : "click"
+    /// The dealer rule's `clickEvent` for a listing of its data source, else
+    /// `click`.
+    static func click(listing: SellwildListing, config: SellwildConfig, tag: SellwildFeedTag,
+                      rules: SellwildLinkRules) -> SellwildEvent {
+        let dealer = rules.dealer.flatMap { listing.dataSourceId == $0.dataSource ? $0 : nil }
+        let name = dealer?.clickEvent ?? "click"
         return SellwildEvent(event: name, label: listing.id, attributes: compact([
             "widgetType": "app",
             "widgetName": config.slug,
@@ -162,7 +165,7 @@ final class SellwildFeedExposure {
         let count = SellwildFeedEvents.count
         var out: [String: String] = [:]
         if feedSeen {
-            out.merge(feedFields) { $1 }
+            out = feedFields
             out["pf_fk"] = count(feedClicks)
             out["pf_fo"] = count(feedOffsite)
         }

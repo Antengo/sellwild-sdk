@@ -78,8 +78,11 @@ final class SellwildAPIClientTests: XCTestCase {
         XCTAssertEqual(listing.shippable, true)
         XCTAssertEqual(listing.dataSourceId, "31")
         XCTAssertEqual(listing.distance, 2.5)
-        XCTAssertEqual(listing.remoteUrl, "https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&pubId=234000&url=1")
-        XCTAssertEqual(listing.user?.firstName, "Lotlinx")
+        let fixture = try ListingFactory.make()
+        XCTAssertEqual(listing.remoteUrl, fixture["remote_url"] as? String)
+        XCTAssertNotNil(listing.remoteUrl)
+        XCTAssertEqual(listing.user?.firstName, (fixture["user"] as? [String: Any])?["firstName"] as? String)
+        XCTAssertNotNil(listing.user?.firstName)
         XCTAssertEqual(listing.primaryPhoto?.url, "https://antengo-listings.s3.us-west-2.amazonaws.com/supply_listings/26/570/231.jpg")
 
         let text = try ListingFactory.decoded(ListingFactory.variant("localized-item-text-shippable"))

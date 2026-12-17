@@ -47,6 +47,17 @@ func feedFile(_ ids: [String], config: [String: Any]? = nil, extra: [String: Any
 func ids(_ listings: [SellwildListing]) -> [String] { listings.map(\.id) }
 
 /// A config whose remote values are `remote`.
+/// Example `linkRules`, as the remote app config carries them (spec 5).
+/// Hosts and ids are made up.
+let exampleLinkRulesJSON: [String: Any] = [
+    "dealer": ["hosts": ["dealer.example"], "dataSource": "31", "tagParam": "tag", "clickEvent": "clickDealer"],
+    "shop": ["hosts": ["shop.example"], "dataSource": "35",
+             "clickUrl": "https://clicks.example/click?p=100001&a=2000002&url=", "productQuery": "&tda=2000002"]
+]
+
+/// `exampleLinkRulesJSON`, parsed.
+var exampleLinkRules: SellwildLinkRules { SellwildLinkRules.parse(exampleLinkRulesJSON) }
+
 func makeConfig(partnerCode: String = "examplepub",
                 listingsUrl: String = "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub",
                 remote: [String: Any] = [:], file: StaticString = #filePath, line: UInt = #line) -> SellwildConfig {

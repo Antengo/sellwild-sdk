@@ -22,7 +22,7 @@ final class SellwildPrebidGzipTests: XCTestCase {
             XCTAssertFalse(SellwildPrebidGzip.isEnabled(endpoint: sellwild, remoteValues: ["MOBILE_PBS_GZIP": off]),
                            "\(off)")
         }
-        for on: Any in [true, NSNumber(value: true), "true", "1"] {
+        for on: Any in [true, NSNumber(value: true), "true", "1", NSNumber(value: 2), ["x": 1]] {
             XCTAssertTrue(SellwildPrebidGzip.isEnabled(endpoint: sellwild, remoteValues: ["MOBILE_PBS_GZIP": on]),
                           "\(on)")
         }

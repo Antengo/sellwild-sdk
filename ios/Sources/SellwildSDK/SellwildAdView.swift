@@ -753,7 +753,7 @@ public final class SellwildAdView: UIView {
     }
 
     private func openHouseListing(_ listing: SellwildListing) {
-        openHouseURL(listing.tapURL(partnerCode: config.partnerCode, bhTag: config.bhTag))
+        openHouseURL(listing.tapURL(partnerCode: config.partnerCode, bhTag: config.bhTag, linkRules: config.linkRules))
     }
 
     /// http/https only — the click URL is remote CMS config; never hand an

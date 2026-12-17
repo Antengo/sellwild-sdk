@@ -112,10 +112,12 @@ final class SellwildFeedViewMoreTests: FeedViewTestCase {
     // MARK: Listing card photos
 
     func testTheCardShowsTheListing() throws {
-        let card = try cardView(["title": "Road bike", "price": "12.5", "currency": "GBP"])
+        let card = try cardView(["title": "Road bike", "price": "12.5", "currency": "GBP",
+                                 "user": ["id": "95090098", "trustLevel": "3",
+                                          "firstName": "Example", "lastName": "D"]])
         XCTAssertEqual(card.titleLabel.text, "Road bike")
         XCTAssertEqual(card.priceLabel.text, "£12.50")
-        XCTAssertEqual(card.sellerLabel.text, "LOTLINX A.  |  sellwild.com")
+        XCTAssertEqual(card.sellerLabel.text, "EXAMPLE D.  |  sellwild.com")
         spin { card.photoView.image != nil }
         XCTAssertNotNil(card.photoView.image)
         capture.none()

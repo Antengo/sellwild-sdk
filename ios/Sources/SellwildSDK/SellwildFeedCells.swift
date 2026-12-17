@@ -117,7 +117,6 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
     /// The zone this row reports its ad events under.
     private var zone = ""
     private weak var owner: SellwildFeedView?
-    private var config: SellwildConfig?
     /// The feed's own pick for this slot's house card.
     private var houseListing: SellwildListing?
     /// The listing the house card shows now; nil while the ad slot shows.
@@ -171,7 +170,6 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
         let config = owner.config
         let gpid = owner.gpid(forRow: row)
         self.owner = owner
-        self.config = config
         self.zone = zoneId
         self.houseListing = houseListing
         self.row = row
@@ -245,30 +243,29 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
     }
 
     /// Ask the feed which listing the house card shows (an extra car may
-    /// take a moment), then show it; the ad slot stays until then.
+    /// take a moment), then show it; the ad slot stays until then. An answer
+    /// that comes after the slot moved on (a fill, another no-fill) is dropped.
     private func showHouseCard() {
         houseToken += 1
         let token = houseToken
-        guard let owner = owner else { return showAdSlot() }
-        owner.resolveHouseListing(row: row, fallback: houseListing) { [weak self] listing in
-            guard let self = self, token == self.houseToken else { return }
-            guard let listing = listing else { return self.showAdSlot() }
-            self.showFallbackCard(listing)
+        owner?.resolveHouseListing(row: row, fallback: houseListing) { [weak self] listing in
+            guard let self, token == self.houseToken else { return }
+            guard let listing, let owner = self.owner else { return self.showAdSlot() }
+            self.showFallbackCard(listing, owner: owner)
         }
     }
 
     /// Swap to the full-width listing fallback and grow the row to fit it.
-    private func showFallbackCard(_ listing: SellwildListing) {
-        guard let config = config else { showAdSlot(); return }
+    private func showFallbackCard(_ listing: SellwildListing, owner: SellwildFeedView) {
         NSLayoutConstraint.deactivate(adConstraints)
         adView?.isHidden = true
-        fallbackCard.configure(config: config, listing: listing, place: owner?.place(of: listing))
+        fallbackCard.configure(config: owner.config, listing: listing, place: owner.place(of: listing))
         fallbackCard.isHidden = false
         shownHouseListing = listing
         NSLayoutConstraint.activate(cardConstraints)
-        owner?.houseCardShown(listing)
-        owner?.handleHouseAdImpression(zone)
-        owner?.reflowRowHeights()
+        owner.houseCardShown(listing)
+        owner.handleHouseAdImpression(zone)
+        owner.reflowRowHeights()
     }
 
     // MARK: SellwildAdViewDelegate

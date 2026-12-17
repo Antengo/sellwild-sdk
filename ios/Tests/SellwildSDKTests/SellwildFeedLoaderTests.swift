@@ -29,14 +29,15 @@ class SellwildFeedLoaderTestCase: XCTestCase {
 
     func run(_ remote: [String: Any], partnerCode: String = "examplepub",
              primary: [String] = (1...6).map(String.init),
-             primaryConfig: [String: Any] = [:], geo: String? = "TX", rng: Double = 0) throws -> SellwildFeedLoad {
+             primaryConfig: [String: Any] = [:], geo: String? = "TX", rng: Double = 0,
+             listingsUrl: String? = nil) throws -> SellwildFeedLoad {
         let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid, rng: { rng },
                                         nowMs: { 0 }, fileRetryDelay: 0.01, callbackQueue: .global())
         let response = SellwildListingsResponse(listings: try primary.map { try makeListing($0) },
                                                 config: primaryConfig, widgetCacheVersionId: nil)
         let done = expectation(description: "loaded")
         var out: SellwildFeedLoad?
-        let config = makeConfig(partnerCode: partnerCode, listingsUrl: feedUrl, remote: remote)
+        let config = makeConfig(partnerCode: partnerCode, listingsUrl: listingsUrl ?? feedUrl, remote: remote)
         loader.load(primary: response, config: config, geoState: geo) {
             out = $0
             done.fulfill()

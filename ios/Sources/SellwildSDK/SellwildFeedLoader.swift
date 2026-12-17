@@ -131,20 +131,24 @@ final class SellwildFeedLoader {
                 let ids = steps.pickSlices(key: SellwildFeedSlices.stepKey(pubCode: code),
                                            ids: SellwildFeedSlices.manifestSliceIds(manifest),
                                            readerId: self.uid, n: count, rng: self.rng)
-                guard !ids.isEmpty else { return fallback("no-slices", mUrl, nil) }
-                self.fetchSlices(ids, feedUrl: feedUrl) { replies in
-                    let sUrl = SellwildFeedSlices.sliceUrl(feedUrl: feedUrl, id: ids[0])
-                    guard let reply = replies[0] else { return fallback("fetch", sUrl, nil) }
+                // A picked id whose file is not a URL is left out.
+                let slices = ids.compactMap { id in
+                    URL(string: SellwildFeedSlices.sliceUrl(feedUrl: feedUrl, id: id)).map { (id: id, url: $0) }
+                }
+                guard let first = slices.first else { return fallback("no-slices", mUrl, nil) }
+                self.fetchSlices(slices.map(\.url)) { replies in
+                    let sUrl = first.url.absoluteString
+                    let reply = replies[0]
                     guard case .json(let file) = reply.0 else {
                         return fallback(reply.0.isTimeout ? "timeout" : "fetch", sUrl, reply.1)
                     }
                     guard let firstListings = SellwildAPIClient.feedFileListings(file) else {
                         return fallback("empty", sUrl, nil)
                     }
-                    let (listings, origins) = Self.joinSlices(firstListings, ids: ids, replies: replies)
+                    let (listings, origins) = Self.joinSlices(firstListings, ids: slices.map(\.id), replies: replies)
                     let manifestRv = (manifest as? [String: Any])?["rv"] as? String
                     let fileRv = Self.feedConfig(file)?["rv"] as? String
-                    done(listings, SellwildFeedTag(swx: SellwildFeedSlices.experiment, swr: ids[0],
+                    done(listings, SellwildFeedTag(swx: SellwildFeedSlices.experiment, swr: first.id,
                                                    swv: manifestRv ?? fileRv ?? "", swc: code, rv: nil), origins)
                 }
             }
@@ -152,13 +156,11 @@ final class SellwildFeedLoader {
     }
 
     /// Every picked slice file, fetched side by side; the replies come back
-    /// in pick order on `queue` (nil for an id that is not a URL).
-    private func fetchSlices(_ ids: [String], feedUrl: String,
-                             done: @escaping ([(SellwildFetchOutcome, Int)?]) -> Void) {
-        var replies = [(SellwildFetchOutcome, Int)?](repeating: nil, count: ids.count)
+    /// in pick order on `queue`.
+    private func fetchSlices(_ urls: [URL], done: @escaping ([(SellwildFetchOutcome, Int)]) -> Void) {
+        var replies = [(SellwildFetchOutcome, Int)](repeating: (.network, 0), count: urls.count)
         let group = DispatchGroup()
-        for (k, id) in ids.enumerated() {
-            guard let url = URL(string: SellwildFeedSlices.sliceUrl(feedUrl: feedUrl, id: id)) else { continue }
+        for (k, url) in urls.enumerated() {
             group.enter()
             fetcher.fetchJSON(url, timeout: sliceTimeout) { outcome, ms in
                 self.queue.async {
@@ -173,7 +175,7 @@ final class SellwildFeedLoader {
     /// The first slice's listings, then each extra slice that came, with
     /// repeated ids dropped, and the slice each listing came from.
     private static func joinSlices(_ firstListings: [SellwildListing], ids: [String],
-                                   replies: [(SellwildFetchOutcome, Int)?])
+                                   replies: [(SellwildFetchOutcome, Int)])
         -> ([SellwildListing], [String: SellwildListingOrigin]) {
         var listings: [SellwildListing] = []
         var origins: [String: SellwildListingOrigin] = [:]
@@ -190,13 +192,12 @@ final class SellwildFeedLoader {
         }
         add(firstListings, ids[0])
         for k in 1..<ids.count {
-            if let list = replies[k]?.0.json.flatMap(SellwildAPIClient.feedFileListings) { add(list, ids[k]) }
+            if let list = replies[k].0.json.flatMap(SellwildAPIClient.feedFileListings) { add(list, ids[k]) }
         }
         return (listings, origins)
     }
 
     private static func feedConfig(_ json: Any?) -> [String: Any]? {
-        guard let obj = json as? [String: Any] else { return nil }
-        return ((obj["result"] as? [String: Any]) ?? obj)["config"] as? [String: Any]
+        SellwildAPIClient.feedFileResult(json)?["config"] as? [String: Any]
     }
 }

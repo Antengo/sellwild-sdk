@@ -10,6 +10,12 @@ import Foundation
 /// A local file's listings and the id their cards count for.
 private typealias LocalFile = (list: [SellwildListing]?, arm: String?)
 
+/// A picked slice and its file.
+private struct SlicePick {
+    let id: String
+    let url: URL
+}
+
 /// A state's slice lane: where its manifest and slices are, and how many to pick.
 private struct SliceLane {
     let kind: SellwildLocalKind
@@ -129,15 +135,15 @@ extension SellwildFeedLoader {
                          reads: @escaping (String) -> Void,
                          done: @escaping (LocalFile) -> Void) -> (@escaping (SellwildHouseCars.Files) -> Void) -> Void {
         let slice = SellwildFeedSlices.rotationSlice(slices: cars.slices, readerId: uid, nowMs: nowMs(), rng: rng)
+        // No number (no rotation): the state file.
         let numbered = { (n: Int?, done: @escaping (LocalFile) -> Void) in
-            guard let n else { return done((nil, nil)) }
             let url = SellwildStateSlices.cacheUrl(baseUrl: cars.baseUrl, urlTemplate: cars.urlTemplate,
                                                    state: state, slice: n)
             let arm = SellwildStateSlices.localCarsFileId(lane: cars.lane, state: state, slice: n)
             self.fetchFile(url) { list in done((list, arm)) }
         }
         let sliceUrl = { (id: String) in SellwildStateSlices.carSliceUrl(lane: cars.lane, id: id) }
-        var picked: [String] = []
+        var picked: [SlicePick] = []
         let lane = SliceLane(
             kind: .cars, lane: cars.lane, state: state, key: "\(cars.lane):\(state.lowercased())",
             picks: SellwildStateSlices.carSlicePicks,
@@ -148,12 +154,12 @@ extension SellwildFeedLoader {
             self.queue.async {
                 let next = SellwildHouseCarsPick.nextSlices(slice, slices: cars.slices,
                                                             count: SellwildHouseCarsPick.extraFiles)
+                // Each extra slice falls back to its numbered file.
                 let loads: [(@escaping (LocalFile) -> Void) -> Void] = picked.isEmpty
                     ? next.map { n in { numbered(n, $0) } }
-                    : picked.dropFirst().enumerated().map { i, id in
+                    : zip(picked.dropFirst(), next).map { pick, n in
                         { cb in
-                            self.extraSlice(sliceUrl(id), id: id, lane: cars.lane,
-                                            fallback: { numbered(i < next.count ? next[i] : nil, cb) }, done: cb)
+                            self.extraSlice(pick, lane: cars.lane, fallback: { numbered(n, cb) }, done: cb)
                         }
                     }
                 var files = [LocalFile?](repeating: nil, count: loads.count)
@@ -179,23 +185,22 @@ extension SellwildFeedLoader {
 
     /// A house card's extra slice file, counted as its id; else `fallback`.
     /// Its read is not the load's (pf_cr). Runs on `queue`.
-    private func extraSlice(_ url: String?, id: String, lane: String, fallback: @escaping () -> Void,
+    private func extraSlice(_ pick: SlicePick, lane: String, fallback: @escaping () -> Void,
                             done: @escaping (LocalFile) -> Void) {
-        guard let url, let u = URL(string: url) else { return fallback() }
-        fetcher.fetchJSON(u, timeout: stateTimeout) { outcome, _ in
+        fetcher.fetchJSON(pick.url, timeout: stateTimeout) { outcome, _ in
             self.queue.async {
                 self.reportBroken(outcome, kind: .cars, lane: lane, stage: "file")
                 guard let list = SellwildAPIClient.feedFileListings(outcome.json), !list.isEmpty else {
                     return fallback()
                 }
-                done((list, id))
+                done((list, pick.id))
             }
         }
     }
 
     /// A state's slice: manifest, pick at the reader's place, slice file. Any
     /// miss notes why (`reads`) and runs `fallback`. Runs on `queue`.
-    private func sliceSide(_ lane: SliceLane, steps: SellwildSliceSteps, onPicks: (([String]) -> Void)? = nil,
+    private func sliceSide(_ lane: SliceLane, steps: SellwildSliceSteps, onPicks: (([SlicePick]) -> Void)? = nil,
                            reads: @escaping (String) -> Void, fallback: @escaping () -> Void,
                            done: @escaping (LocalFile) -> Void) {
         let kind = lane.kind
@@ -210,17 +215,19 @@ extension SellwildFeedLoader {
                     reads(why)
                     return fallback()
                 }
-                let ids = SellwildStateSlices.manifestSlices(outcome.json, lane: lane.lane, state: lane.state)
-                guard let ids else {
+                // No slice for this lane and state (a picked id that makes
+                // no URL is left out): the numbered file.
+                let ids = SellwildStateSlices.manifestSlices(outcome.json, lane: lane.lane, state: lane.state) ?? []
+                let picked = steps.pickSlices(key: lane.key, ids: ids, readerId: self.uid, n: lane.picks, rng: self.rng)
+                    .compactMap { id in
+                        lane.sliceUrl(id).flatMap { URL(string: $0) }.map { SlicePick(id: id, url: $0) }
+                    }
+                onPicks?(picked)
+                guard let first = picked.first else {
                     reads("mnone")
                     return fallback()
                 }
-                let picked = steps.pickSlices(key: lane.key, ids: ids, readerId: self.uid, n: lane.picks, rng: self.rng)
-                onPicks?(picked)
-                guard let id = picked.first, let s = lane.sliceUrl(id), let sURL = URL(string: s) else {
-                    return fallback()
-                }
-                self.fetcher.fetchJSON(sURL, timeout: self.stateTimeout) { outcome, _ in
+                self.fetcher.fetchJSON(first.url, timeout: self.stateTimeout) { outcome, _ in
                     self.queue.async {
                         if let why = SellwildStateSlices.readCode(outcome, stage: "s") {
                             self.reportBroken(outcome, kind: kind, lane: lane.lane, stage: "file")
@@ -232,7 +239,7 @@ extension SellwildFeedLoader {
                             return fallback()
                         }
                         reads("ok")
-                        done((list, id))
+                        done((list, first.id))
                     }
                 }
             }
@@ -283,8 +290,7 @@ extension SellwildFeedLoader {
             self.queue.async {
                 switch outcome {
                 case .json(let json):
-                    let obj = json as? [String: Any]
-                    if ((obj?["result"] as? [String: Any]) ?? obj)?["rs"] is [Any] == false {
+                    if SellwildAPIClient.feedFileResult(json)?["rs"] is [Any] == false {
                         self.reporter?.report(SellwildFailure(
                             code: .localizedParseInvalid, component: .localized,
                             message: "localized JSON has no result.rs list",

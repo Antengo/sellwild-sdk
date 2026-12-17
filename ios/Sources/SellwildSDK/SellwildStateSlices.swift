@@ -139,7 +139,7 @@ enum SellwildStateSlices {
     /// true for 10. Anything else is 0 (off).
     static func localCarsPercent(_ value: Any?) -> Double {
         if SellwildJSValue.isBool(value) {
-            return ((value as? NSNumber)?.boolValue ?? (value as? Bool ?? false)) ? defaultCarPercent : 0
+            return (value as? NSNumber)?.boolValue == true ? defaultCarPercent : 0
         }
         if let s = value as? String, s == "true" { return defaultCarPercent }
         guard let p = SellwildJSValue.numeric(value), p > 0 else { return 0 }

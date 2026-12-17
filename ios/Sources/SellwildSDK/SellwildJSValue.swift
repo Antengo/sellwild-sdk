@@ -21,9 +21,8 @@ enum SellwildJSValue {
         case nil, is NSNull:
             return 0
         case let n as NSNumber:
+            // A Swift Bool arrives here too: it bridges to NSNumber.
             return isBool(n) ? (n.boolValue ? 1 : 0) : n.doubleValue
-        case let b as Bool:
-            return b ? 1 : 0
         case let s as String:
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             if t.isEmpty { return 0 }
@@ -55,7 +54,7 @@ enum SellwildJSValue {
             let text = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             return !s.isEmpty && !["false", "0", "no", "off"].contains(text)
         }
-        if isBool(value) { return (value as? NSNumber)?.boolValue ?? (value as? Bool ?? false) }
+        if isBool(value) { return (value as? NSNumber)?.boolValue == true }
         if let n = value as? NSNumber { return n.doubleValue != 0 && !n.doubleValue.isNaN }
         return false
     }
@@ -64,8 +63,7 @@ enum SellwildJSValue {
     /// Text that does not parse is nil.
     static func parsedJSON(_ value: Any?) -> Any? {
         guard let s = value as? String else { return value }
-        guard let data = s.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        return try? JSONSerialization.jsonObject(with: Data(s.utf8), options: [.fragmentsAllowed])
     }
 
     /// Whether `pattern` matches the whole string (a trailing newline does
