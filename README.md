@@ -183,6 +183,8 @@ feed.listener = object : SellwildFeedView.Listener {
     }
 }
 feed.load()
+// feed.urlFor(listing) gives the URL the SDK would open for a listing
+// (feed tag, dealer tag, click tracker, sw_wuid), e.g. when you consume the tap.
 
 // Banner ad
 val banner = SellwildAdView(this)
@@ -204,6 +206,8 @@ viewModelScope.launch {
     }
 }
 ```
+
+On Android the feed matches the web widget (`spec/FEED-PARITY.md`): feed slices, local cars, sports listings, the web's tap links, and `click` / `view` / `feedView` events. Remote config drives all of it; every optional part falls back to the plain feed. `SellwildEventQueue.track(event, action, label, attributes)` takes an optional string map.
 
 ---
 
@@ -291,6 +295,9 @@ android/src/main/kotlin/com/sellwild/sdk/
 ├── SellwildAPI.kt              # API client + data models
 ├── SellwildAdView.kt           # View banner ad
 ├── SellwildFeedView.kt         # View all-in-one native feed
+├── SellwildFeedLoader.kt       # Feed load: slices, local cars, sports, retry (web parity)
+├── SellwildListingLinks.kt     # The URL a listing tap opens (web parity)
+├── SellwildFeedSession.kt      # Per-load counts, click / view / feedView events
 ├── SellwildNativeAdView.kt     # View native ad
 └── SellwildPrebidMobile.kt     # Optional: Prebid Mobile SDK helper (reflection-based)
 ```
