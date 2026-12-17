@@ -6,7 +6,7 @@
 // thrown.
 
 import { sliceStart, stepSlices } from './slices'
-import { errorName, type FailureReporter } from './failures'
+import { logFailure } from '../failures'
 import type { FeedStorage } from './storage'
 
 export const SLICE_STEP_PREFIX = '_sw_slice_step:'
@@ -20,10 +20,7 @@ export class SliceSteps {
   /** Writes in order, so two slices seen at once each add one. */
   private writes: Promise<void> = Promise.resolve()
 
-  constructor (
-    private readonly storage: FeedStorage | null | undefined,
-    private readonly reporter: FailureReporter,
-  ) {}
+  constructor (private readonly storage: FeedStorage | null | undefined) {}
 
   /** The slices the reader has seen under `key`: a whole number above 0, else 0. */
   async readStep (key: string): Promise<number> {
@@ -31,12 +28,13 @@ export class SliceSteps {
       const n = this.storage ? Number(await this.storage.getItem(SLICE_STEP_PREFIX + key)) : 0
       return Number.isInteger(n) && n > 0 ? n : 0
     } catch (error) {
-      this.reporter.report({
+      logFailure({
         code: 'storage.read.exception',
         component: 'storage',
         severity: 'warn',
         message: "the reader's place in a list of slices could not be read; they start where their id puts them",
-        context: { op: 'slice_step', error: errorName(error) },
+        error,
+        context: { op: 'slice_step' },
       })
       return 0
     }
@@ -47,12 +45,13 @@ export class SliceSteps {
       const next = String((await this.readStep(key) + 1) % WRAP)
       if (this.storage) await this.storage.setItem(SLICE_STEP_PREFIX + key, next)
     } catch (error) {
-      this.reporter.report({
+      logFailure({
         code: 'storage.write.exception',
         component: 'storage',
         severity: 'warn',
         message: "the reader's place in a list of slices could not be stored; their next load starts on the same slice",
-        context: { op: 'slice_step', error: errorName(error) },
+        error,
+        context: { op: 'slice_step' },
       })
     }
   }
@@ -79,7 +78,7 @@ export class SliceSteps {
     return n
   }
 
-  /** A card of slice (or file) `file` was viewable: a picked one's first moves the reader one on. Resolves once stored. */
+  /** A card of slice (or file) `file` was viewable: a picked one's first moves the reader one on. Resolves once stored; never rejects (a storage failure is reported). */
   noteSeen (file: string): Promise<void> {
     const key = this.picked.get(file)
     if (key === undefined || this.counted.has(file)) return Promise.resolve()

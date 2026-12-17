@@ -22,7 +22,14 @@
 
 package com.sellwild.sdk
 
+import com.sellwild.sdk.core.Issue
+import com.sellwild.sdk.core.RemoteValues
+import com.sellwild.sdk.core.Resolved
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
+import com.sellwild.sdk.failures.SellwildFailureSeverity
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import com.google.android.gms.ads.AdSize as GmaAdSize
 import com.google.android.gms.ads.admanager.AdManagerAdView
@@ -30,6 +37,7 @@ import com.sellwild.prebid.AdSize as PrebidAdSize
 import com.sellwild.prebid.BannerAdUnit
 import com.sellwild.prebid.api.rendering.BannerView as PrebidBannerView
 
+@Suppress("TooManyFunctions") // one small pure helper per size rule, tested one by one
 object SellwildAdSizes {
 
     /** A banner size in dp. */
@@ -38,27 +46,43 @@ object SellwildAdSizes {
     /**
      * Ordered, de-duplicated size set for a placement: [primary] first, then any
      * remote `BANNER_SIZES` / `BANNER_SIZES_BY_ZONE` entries (per-zone overrides
-     * global). On a tablet, `BANNER_SIZES_TABLET` wins when set. Returns
-     * `[primary]` when nothing is configured.
+     * global). On a tablet, `BANNER_SIZES_TABLET` wins when set. Returns `[primary]`
+     * when nothing is configured. Entries that do not parse, or are not positive, are
+     * dropped and reported as config.banner_sizes.invalid, once per config text.
      */
-    fun resolve(remoteJson: String?, zoneId: String?, primary: Size, isTablet: Boolean = false): List<Size> {
-        val out = LinkedHashSet<Size>()
-        out.add(primary)
+    fun resolve(remoteJson: String?, zoneId: String?, primary: Size, isTablet: Boolean = false): List<Size> =
+        (listOf(primary) + remoteSizes(remoteObject(remoteJson), zoneId, isTablet).reportedOncePer(remoteJson))
+            .distinct()
 
-        val obj = remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return out.toList()
-
-        fun value(key: String): Any? = if (obj.has(key) && !obj.isNull(key)) obj.get(key) else null
-        val raw: Any? = run {
-            if (isTablet) value("BANNER_SIZES_TABLET")?.let { return@run it }
-            if (zoneId != null) {
-                obj.optJSONObject("BANNER_SIZES_BY_ZONE")?.let { byZone ->
-                    if (byZone.has(zoneId) && !byZone.isNull(zoneId)) return@run byZone.get(zoneId)
-                }
-            }
-            value("BANNER_SIZES")
+    /**
+     * The remote sizes for [zoneId], pure: on a tablet `BANNER_SIZES_TABLET` when set (not
+     * absent, JSON null or ''), else `BANNER_SIZES_BY_ZONE[zoneId]` when that map has the
+     * zone, else `BANNER_SIZES`. Only positive sizes, in order, duplicates removed.
+     */
+    internal fun remoteSizes(obj: JSONObject?, zoneId: String?, isTablet: Boolean = false): Resolved<List<Size>> {
+        val tabletValue = if (isTablet) RemoteValues.optAny(obj, "BANNER_SIZES_TABLET")?.takeIf { it != "" } else null
+        val zoneValue = if (tabletValue == null) RemoteValues.byZone(obj, "BANNER_SIZES_BY_ZONE", zoneId) else null
+        // The zone is in the message: the message holds only counts, and an issue is
+        // reported once per code and message (reportedOncePer), so without it a second
+        // zone's different bad entry would never be reported.
+        val key = when {
+            tabletValue != null -> "BANNER_SIZES_TABLET"
+            zoneValue != null -> "BANNER_SIZES_BY_ZONE[$zoneId]"
+            else -> "BANNER_SIZES"
         }
-        parseList(raw).forEach { if (it.width > 0 && it.height > 0) out.add(it) }
-        return out.toList()
+        val (entries, listError) = parseList(tabletValue ?: zoneValue ?: RemoteValues.optAny(obj, "BANNER_SIZES"))
+        val sizes = entries.filterNotNull().filter { it.width > 0 && it.height > 0 }
+        val dropped = entries.size - sizes.size
+        if (dropped == 0) return Resolved(sizes.distinct())
+        val issue = Issue(
+            SellwildFailureCode.CONFIG_BANNER_SIZES_INVALID,
+            SellwildFailureComponent.REMOTE_CONFIG,
+            SellwildFailureSeverity.WARN,
+            message = "$key: dropped $dropped of ${entries.size} entries",
+            error = listError,
+            zoneId = zoneValue?.let { zoneId },
+        )
+        return Resolved(sizes.distinct(), listOf(issue))
     }
 
     /**
@@ -117,15 +141,29 @@ object SellwildAdSizes {
 
     // ── Parsing (pure) ────────────────────────────────────────────────────────
 
-    private fun parseList(raw: Any?): List<Size> = when (raw) {
-        is JSONArray -> (0 until raw.length()).mapNotNull { parseOne(raw.opt(it)) }
-        is String -> {
-            val arr = runCatching { JSONArray(raw) }.getOrNull()
-            if (arr != null) (0 until arr.length()).mapNotNull { parseOne(arr.opt(it)) }
-            else listOfNotNull(parseOne(raw))
-        }
-        else -> emptyList()
+    // One element per entry, null when it does not parse. '' (the CMS's unset value)
+    // and a missing value have no entries; a value of another type is one bad entry.
+    // With the entries comes the JSONException of text that looks like a list but is not
+    // one; the caller reports it with config.banner_sizes.invalid.
+    private fun parseList(raw: Any?): Pair<List<Size?>, JSONException?> = when (raw) {
+        null, "" -> emptyList<Size?>() to null
+        is JSONArray -> entries(raw) to null
+        is String -> parseText(raw)
+        else -> listOf<Size?>(null) to null
     }
+
+    // Text is a JSON list or one "WxH" size. Text that looks like a list but is not one is
+    // parsed as one size (dropped if it is not one), and its JSONException goes with it.
+    private fun parseText(text: String): Pair<List<Size?>, JSONException?> {
+        if (!text.trimStart().startsWith("[")) return listOf(parseOne(text)) to null
+        return try {
+            entries(JSONArray(text)) to null
+        } catch (e: JSONException) {
+            listOf(parseOne(text)) to e
+        }
+    }
+
+    private fun entries(array: JSONArray): List<Size?> = (0 until array.length()).map { parseOne(array.opt(it)) }
 
     private fun parseOne(e: Any?): Size? = when (e) {
         is String -> {

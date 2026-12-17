@@ -40,7 +40,7 @@ enum SellwildFeedEvents {
             "release": SellwildSDK.sdkVersion,
             "swx": tag.swx,
             "swr": tag.swr,
-            "swv": tag.swv,
+            "swv": tag.swv
         ]))
     }
 
@@ -49,7 +49,7 @@ enum SellwildFeedEvents {
         SellwildEvent(event: "view", attributes: compact([
             "surface": "app",
             "code": partnerCode(config),
-            "release": SellwildSDK.sdkVersion,
+            "release": SellwildSDK.sdkVersion
         ]))
     }
 
@@ -110,7 +110,7 @@ final class SellwildFeedExposure {
             "pf_fx": t.swx ?? SellwildFeedSlices.baseExperiment,
             "pf_fr": t.swr ?? SellwildFeedSlices.controlArm,
             "pf_fv": t.swv ?? "",
-            "pf_fc": code,
+            "pf_fc": code
         ]
     }
 
@@ -177,7 +177,8 @@ final class SellwildFeedExposure {
             // The other files of the kind seen or clicked: file:seen:clicks:offsite.
             let extra = files.dropFirst().filter { !$0.seen.isEmpty || $0.clicks > 0 }
             if !extra.isEmpty {
-                out["\(p)x"] = extra.map { [$0.file, count($0.seen.count), count($0.clicks), count($0.offsite)].joined(separator: ":") }
+                out["\(p)x"] = extra
+                    .map { [$0.file, count($0.seen.count), count($0.clicks), count($0.offsite)].joined(separator: ":") }
                     .joined(separator: ",")
             }
         }

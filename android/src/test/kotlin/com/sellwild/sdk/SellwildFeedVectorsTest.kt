@@ -58,7 +58,10 @@ class SellwildFeedVectorsTest {
 
     @Test
     fun sliceStart() = FeedVectors.cases("sliceStart").forEach {
-        val out = SellwildFeedSlices.sliceStart(it.getInt("count"), it.getString("readerId")) { error("rng must not be called with an id") }
+        val out = SellwildFeedSlices.sliceStart(
+            it.getInt("count"),
+            it.getString("readerId")
+        ) { error("rng must not be called with an id") }
         assertEquals(it.toString(), it.getInt("out"), out)
     }
 
@@ -70,13 +73,22 @@ class SellwildFeedVectorsTest {
 
     @Test
     fun stepSlices() = FeedVectors.cases("stepSlices").forEach {
-        val out = SellwildFeedSlices.stepSlices(FeedVectors.strings(it.getJSONArray("ids")), it.getInt("start"), it.getLong("step"), it.getInt("n"))
+        val out = SellwildFeedSlices.stepSlices(
+            FeedVectors.strings(it.getJSONArray("ids")),
+            it.getInt("start"),
+            it.getLong("step"),
+            it.getInt("n")
+        )
         assertEquals(it.toString(), FeedVectors.strings(it.getJSONArray("out")), out)
     }
 
     @Test
     fun rotationSlice() = FeedVectors.cases("rotationSlice").forEach {
-        val out = SellwildLocalFeeds.rotationSlice(it.getInt("slices"), it.getString("readerId"), it.getLong("nowMs")) { error("rng") }
+        val out = SellwildLocalFeeds.rotationSlice(
+            it.getInt("slices"),
+            it.getString("readerId"),
+            it.getLong("nowMs")
+        ) { error("rng") }
         if (it.isNull("out")) assertNull(it.toString(), out) else assertEquals(it.toString(), it.getInt("out"), out)
     }
 
@@ -88,13 +100,27 @@ class SellwildFeedVectorsTest {
 
     @Test
     fun manifestSliceIds() = FeedVectors.cases("manifestSliceIds").forEach {
-        assertEquals(it.toString(), FeedVectors.strings(it.getJSONArray("out")), SellwildFeedSlices.manifestSliceIds(FeedVectors.valueOf(it, "in")))
+        assertEquals(
+            it.toString(),
+            FeedVectors.strings(it.getJSONArray("out")),
+            SellwildFeedSlices.manifestSliceIds(FeedVectors.valueOf(it, "in"))
+        )
     }
 
     @Test
     fun manifestSlices() = FeedVectors.cases("manifestSlices").forEach {
         val out = SellwildLocalFeeds.manifestSlices(it.get("json"), it.getString("lane"), it.getString("state"))
-        if (it.isNull("out")) assertNull(it.toString(), out) else assertEquals(it.toString(), FeedVectors.strings(it.getJSONArray("out")), out)
+        if (it.isNull(
+                "out"
+            )
+        ) {
+            assertNull(
+                it.toString(),
+                out
+            )
+        } else {
+            assertEquals(it.toString(), FeedVectors.strings(it.getJSONArray("out")), out)
+        }
     }
 
     @Test
@@ -123,7 +149,11 @@ class SellwildFeedVectorsTest {
     @Test
     fun localCarLanes() = FeedVectors.cases("localCarLanes").forEach {
         val out = it.getJSONArray("out")
-        val expected = (0 until out.length()).map { i -> out.getJSONObject(i).let { o -> SellwildCarLane(o.getString("lane"), o.getDouble("percent")) } }
+        val expected = (0 until out.length()).map { i ->
+            out.getJSONObject(
+                i
+            ).let { o -> SellwildCarLane(o.getString("lane"), o.getDouble("percent")) }
+        }
         assertEquals(it.toString(), expected, SellwildLocalFeeds.carLanes(FeedVectors.valueOf(it, "in")))
     }
 
@@ -135,7 +165,11 @@ class SellwildFeedVectorsTest {
 
     @Test
     fun feedTag() = FeedVectors.cases("feedTag").forEach {
-        assertEquals(it.toString(), it.getString("out"), SellwildFeedHash.feedTag(it.getString("experiment"), it.getString("arm"), it.getString("rv")))
+        assertEquals(
+            it.toString(),
+            it.getString("out"),
+            SellwildFeedHash.feedTag(it.getString("experiment"), it.getString("arm"), it.getString("rv"))
+        )
     }
 
     @Test
@@ -145,17 +179,29 @@ class SellwildFeedVectorsTest {
 
     @Test
     fun lotlinxTaggedUrl() = FeedVectors.cases("lotlinxTaggedUrl").forEach {
-        assertEquals(it.toString(), it.getString("out"), SellwildListingLinks.dealerTaggedUrl(it.getString("url"), it.getString("partnerCode")))
+        assertEquals(
+            it.toString(),
+            it.getString("out"),
+            SellwildListingLinks.dealerTaggedUrl(it.getString("url"), it.getString("partnerCode"))
+        )
     }
 
     @Test
     fun tradedoublerClickUrl() = FeedVectors.cases("tradedoublerClickUrl").forEach {
-        assertEquals(it.toString(), it.getString("out"), SellwildListingLinks.trackerClickUrl(it.getString("url"), it.getString("site")))
+        assertEquals(
+            it.toString(),
+            it.getString("out"),
+            SellwildListingLinks.trackerClickUrl(it.getString("url"), it.getString("site"))
+        )
     }
 
     @Test
     fun withWidgetUid() = FeedVectors.cases("withWidgetUid").forEach {
-        assertEquals(it.toString(), it.getString("out"), SellwildListingLinks.withWidgetUid(it.getString("url"), it.getString("uid")))
+        assertEquals(
+            it.toString(),
+            it.getString("out"),
+            SellwildListingLinks.withWidgetUid(it.getString("url"), it.getString("uid"))
+        )
     }
 
     @Test
@@ -169,8 +215,21 @@ class SellwildFeedVectorsTest {
             dataSourceId = l.optString("dataSourceId").ifEmpty { null },
             remoteUrl = l.optString("remote_url").ifEmpty { null },
         )
-        val tag = if (c.has("swx")) SellwildFeedTag(c.getString("swx"), c.getString("swr"), c.optString("swv")) else null
-        val out = SellwildListingLinks.listingUrl(input, tag, theme.getString("partnerCode"), theme.optString("bhTag"), null)
+        val tag = if (c.has(
+                "swx"
+            )
+        ) {
+            SellwildFeedTag(c.getString("swx"), c.getString("swr"), c.optString("swv"))
+        } else {
+            null
+        }
+        val out = SellwildListingLinks.listingUrl(
+            input,
+            tag,
+            theme.getString("partnerCode"),
+            theme.optString("bhTag"),
+            null
+        )
         assertEquals(it.toString(), it.getString("out"), out.url)
     }
 
@@ -191,7 +250,13 @@ class SellwildFeedVectorsTest {
         val e = it.getJSONObject("out")
         assertEquals(
             it.toString(),
-            SellwildLocalCars(e.getString("lane"), e.getString("baseUrl"), e.getString("urlTemplate"), e.getDouble("frequency"), e.getInt("slices")),
+            SellwildLocalCars(
+                e.getString("lane"),
+                e.getString("baseUrl"),
+                e.getString("urlTemplate"),
+                e.getDouble("frequency"),
+                e.getInt("slices")
+            ),
             out,
         )
     }

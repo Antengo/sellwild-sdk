@@ -1,5 +1,10 @@
 package com.sellwild.sdk
 
+import com.sellwild.sdk.failures.FailureEvent
+import com.sellwild.sdk.failures.FailureSink
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
+import com.sellwild.sdk.failures.SellwildFailures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,37 +18,51 @@ internal class MapStore(
     var failWrites: Boolean = false,
 ) : SellwildKeyValueStore {
     override fun getString(key: String): String? {
-        if (failReads) throw IllegalStateException("read")
+        check(!failReads) { "read" }
         return map[key]
     }
 
     override fun putString(key: String, value: String) {
-        if (failWrites) throw IllegalStateException("write")
+        check(!failWrites) { "write" }
         map[key] = value
     }
 }
 
-/** An [SellwildEventSink] that keeps what it gets. */
-internal class ListSink : SellwildEventSink {
+/**
+ * An [SellwildEventSink] that keeps what it gets, and the logFailure sink from its creation
+ * on: it resets logFailure ([SellwildFailures.resetForTests]) and binds itself, so the
+ * failures the feed code logs land in [sent] too, as `clientFailure` events.
+ */
+internal class ListSink : SellwildEventSink, FailureSink {
     data class Sent(val event: String, val action: String?, val label: String?, val attributes: Map<String, String>)
 
     val sent = mutableListOf<Sent>()
+
+    override val uid: String = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
+
+    init {
+        SellwildFailures.resetForTests()
+        SellwildFailures.bind(this)
+    }
 
     override fun send(event: String, action: String?, label: String?, attributes: Map<String, String>) {
         sent += Sent(event, action, label, attributes)
     }
 
+    override fun push(event: FailureEvent, flushNow: Boolean) {
+        sent += Sent(event.event, event.action, event.label, event.attributes)
+    }
+
     fun failures(code: String) = sent.filter { it.event == "clientFailure" && it.action == code }
 }
 
-/** The step store, failure reporter, exposure, events and viewable rule (spec sections 2.3, 6, 7, 9). */
+/** The step store, feed failures, exposure, events and viewable rule (spec sections 2.3, 6, 7, 9). */
 class SellwildFeedStateTest {
 
     private val uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
     private val ids = listOf("s-a1", "s-b2", "s-c3", "s-d4", "s-e5")
 
-    private fun steps(store: MapStore = MapStore(), sink: ListSink = ListSink()) =
-        SellwildSliceSteps(store, SellwildFailureReporter(sink, "examplepub"))
+    private fun steps(store: MapStore = MapStore()) = SellwildSliceSteps(store)
 
     // ── Step store ───────────────────────────────────────────────────────────
 
@@ -51,7 +70,16 @@ class SellwildFeedStateTest {
     fun `a step reads as a whole number above 0, else 0`() {
         val store = MapStore()
         val s = steps(store)
-        for ((stored, read) in listOf(null to 0L, "3" to 3L, " 7 " to 7L, "0" to 0L, "-2" to 0L, "2.5" to 0L, "abc" to 0L, "" to 0L)) {
+        for ((stored, read) in listOf(
+            null to 0L,
+            "3" to 3L,
+            " 7 " to 7L,
+            "0" to 0L,
+            "-2" to 0L,
+            "2.5" to 0L,
+            "abc" to 0L,
+            "" to 0L
+        )) {
             if (stored == null) store.map.remove("_sw_slice_step:k") else store.map["_sw_slice_step:k"] = stored
             assertEquals("$stored", read, s.readStep("k"))
         }
@@ -95,7 +123,7 @@ class SellwildFeedStateTest {
     fun `storage that throws reads as 0 and is reported, never thrown`() {
         val store = MapStore(failReads = true)
         val sink = ListSink()
-        val s = steps(store, sink)
+        val s = steps(store)
         assertEquals(listOf("s-d4"), s.pickSlices("k", ids, uid, 1) { 0.0 })
         assertEquals(1, sink.failures("storage.read.exception").size)
         store.failReads = false
@@ -106,7 +134,7 @@ class SellwildFeedStateTest {
         assertEquals("storage", attrs.label)
         assertEquals("slice_step", attrs.attributes["ctx.op"])
         // No store at all: 0, nothing written, nothing reported.
-        val none = SellwildSliceSteps(null, SellwildFailureReporter(sink, "examplepub"))
+        val none = SellwildSliceSteps(null)
         assertEquals(0L, none.readStep("k"))
     }
 
@@ -122,65 +150,75 @@ class SellwildFeedStateTest {
         assertEquals(1, s.pickNumberedFile("sports:tx", 0, uid, { null }) { 0.5 })
     }
 
-    // ── Failure reporter ─────────────────────────────────────────────────────
+    // ── Feed failures (spec section 9, through logFailure) ────────────────────
 
     @Test
-    fun `a failure is a clientFailure with string attributes`() {
+    fun `a feed failure is a clientFailure warning with ctx attributes, nulls left out`() {
         val sink = ListSink()
-        SellwildFailureReporter(sink, "examplepub").report(
-            "feed.slice.missing", "feed", "warn", "slice not used (timeout)",
-            mapOf("reason" to "timeout", "file" to "examplepub.json", "ms" to 1501L, "none" to null, "blank" to ""),
+        SellwildFailures.setContext { it.copy(partnerCode = "examplepub") }
+        logFeedWarning(
+            SellwildFailureCode.FEED_SLICE_MISSING,
+            SellwildFailureComponent.FEED,
+            "slice not used (timeout)",
+            mapOf("reason" to "timeout", "file" to "examplepub.json", "ms" to 1501L, "none" to null),
             httpStatus = 503,
         )
         val e = sink.sent.single()
         assertEquals("clientFailure", e.event)
         assertEquals("feed.slice.missing", e.action)
         assertEquals("feed", e.label)
-        assertEquals(
-            mapOf(
-                "code" to "examplepub", "client" to "android", "clientVersion" to SellwildSDK.SDK_VERSION,
-                "severity" to "warn", "msg" to "slice not used (timeout)", "httpStatus" to "503",
-                "ctx.file" to "examplepub.json", "ctx.ms" to "1501", "ctx.reason" to "timeout",
-            ),
-            e.attributes,
-        )
+        assertEquals("examplepub", e.attributes["code"])
+        assertEquals("android", e.attributes["client"])
+        assertEquals("warn", e.attributes["severity"])
+        assertEquals("slice not used (timeout)", e.attributes["msg"])
+        assertEquals("503", e.attributes["httpStatus"])
+        assertEquals("timeout", e.attributes["ctx.reason"])
+        assertEquals("examplepub.json", e.attributes["ctx.file"])
+        assertEquals("1501", e.attributes["ctx.ms"])
+        assertFalse(e.attributes.containsKey("ctx.none"))
     }
 
     @Test
-    fun `failures are capped per code and in all`() {
+    fun `a feed failure goes through the logFailure gate`() {
         val sink = ListSink()
-        val r = SellwildFailureReporter(sink, null)
-        repeat(5) { r.report("a.b.c", "x", "warn", "m") }
-        assertEquals(SellwildFailureReporter.MAX_PER_CODE, sink.sent.size)
-        assertFalse(sink.sent[0].attributes.containsKey("code"))
-        repeat(40) { r.report("code.$it", "x", "warn", "m") }
-        assertEquals(SellwildFailureReporter.MAX_EVENTS, sink.sent.size)
-    }
-
-    @Test
-    fun `a sink that throws or no sink never throws`() {
-        SellwildFailureReporter({ _, _, _, _ -> throw IllegalStateException() }, "p").report("a", "b", "warn", "m")
-        SellwildFailureReporter(null, "p").report("a", "b", "warn", "m")
-        assertTrue(SellwildFailureReporter.attributes("p", "warn", "x".repeat(500))["msg"]!!.length <= 300)
+        repeat(5) { logFeedWarning(SellwildFailureCode.FEED_SLICE_MISSING, SellwildFailureComponent.FEED, "m") }
+        // The same failure again within a minute is folded into the first (FAILURES.md 5).
+        assertEquals(1, sink.failures("feed.slice.missing").size)
+        SellwildFailures.resetForTests()
     }
 
     // ── Exposure and events ──────────────────────────────────────────────────
 
     @Test
     fun `nothing seen sends no feedView`() {
-        val e = SellwildFeedExposure(SellwildFeedTag.base("d0"), "https://cache.sellwild.com/listings-img-data-sm-examplepub")
+        val e =
+            SellwildFeedExposure(
+                SellwildFeedTag.base("d0"),
+                "https://cache.sellwild.com/listings-img-data-sm-examplepub"
+            )
         assertEquals(emptyMap<String, String>(), e.attributes())
         assertNull(SellwildFeedEvents.feedView(e, "examplepub"))
     }
 
     @Test
     fun `the feed fields once a card was seen`() {
-        val e = SellwildFeedExposure(SellwildFeedTag.base("d0"), "https://cache.sellwild.com/listings-img-data-sm-examplepub")
+        val e =
+            SellwildFeedExposure(
+                SellwildFeedTag.base("d0"),
+                "https://cache.sellwild.com/listings-img-data-sm-examplepub"
+            )
         e.noteFeedSeen()
         e.noteFeedClick(true)
         e.noteFeedClick(false)
         assertEquals(
-            mapOf("pf_fx" to "base", "pf_fr" to "control", "pf_fv" to "d0", "pf_fc" to "examplepub", "pf_fk" to "2", "pf_fo" to "1"),
+            mapOf(
+                "pf_fx" to "base",
+                "pf_fr" to "control",
+                "pf_fv" to "d0",
+                "pf_fc" to "examplepub",
+                "pf_fk" to "2",
+                "pf_fo" to "1"
+            ),
             e.attributes(),
         )
         val view = SellwildFeedEvents.feedView(e, "examplepub")!!
@@ -191,10 +229,18 @@ class SellwildFeedStateTest {
 
     @Test
     fun `a slice reader's feed code is the pub, a fallback has no rv`() {
-        val slice = SellwildFeedExposure(SellwildFeedTag("slices", "s-a1", "r1", "examplepub"), "https://cache.sellwild.com/listings-img-data-sm-avif-other")
+        val slice =
+            SellwildFeedExposure(
+                SellwildFeedTag("slices", "s-a1", "r1", "examplepub"),
+                "https://cache.sellwild.com/listings-img-data-sm-avif-other"
+            )
         slice.noteFeedSeen()
         assertEquals("examplepub", slice.attributes()["pf_fc"])
-        val fallback = SellwildFeedExposure(SellwildFeedTag("slices", "fallback"), "https://cache.sellwild.com/listings-img-data-sm")
+        val fallback =
+            SellwildFeedExposure(
+                SellwildFeedTag("slices", "fallback"),
+                "https://cache.sellwild.com/listings-img-data-sm"
+            )
         fallback.noteFeedSeen()
         assertFalse(fallback.attributes().containsKey("pf_fv"))
         assertEquals("_main", fallback.attributes()["pf_fc"])
@@ -222,7 +268,11 @@ class SellwildFeedStateTest {
         e.noteLocalClick(SellwildLocalKind.LOCAL, "tx", true) // not drawn: not counted
         assertEquals(
             mapOf(
-                "pf_cr" to "ok", "pf_cf" to "examplecars-tx-1", "pf_cs" to "2", "pf_ck" to "1", "pf_co" to "1",
+                "pf_cr" to "ok",
+                "pf_cf" to "examplecars-tx-1",
+                "pf_cs" to "2",
+                "pf_ck" to "1",
+                "pf_co" to "1",
                 "pf_cx" to "examplecars-tx-2:1:0:0,examplecars-tx-3:0:1:0",
                 "pf_lr" to "s404",
             ),
@@ -241,22 +291,41 @@ class SellwildFeedStateTest {
     @Test
     fun `click events`() {
         val tag = SellwildFeedTag("slices", "s-a1", "", "examplepub")
-        val click = SellwildFeedEvents.click(SellwildListing(id = "9", status = "1", title = "t"), "examplepub-app", "examplepub", tag)!!
+        val click = SellwildFeedEvents.click(
+            SellwildListing(id = "9", status = "1", title = "t"),
+            "examplepub-app",
+            "examplepub",
+            tag
+        )!!
         assertEquals("click", click.event)
         assertEquals("9", click.label)
         assertEquals(
             mapOf(
-                "widgetType" to "app", "widgetName" to "examplepub-app", "code" to "examplepub",
-                "version" to SellwildSDK.SDK_VERSION, "release" to SellwildSDK.SDK_VERSION, "swx" to "slices", "swr" to "s-a1",
+                "widgetType" to "app",
+                "widgetName" to "examplepub-app",
+                "code" to "examplepub",
+                "version" to SellwildSDK.SDK_VERSION,
+                "release" to SellwildSDK.SDK_VERSION,
+                "swx" to "slices",
+                "swr" to "s-a1",
             ),
             click.attributes,
         )
-        val dealer = SellwildFeedEvents.click(SellwildListing(id = "9", status = "1", title = "t", dataSourceId = "31"), "", "examplepub", null)!!
+        val dealer = SellwildFeedEvents.click(
+            SellwildListing(id = "9", status = "1", title = "t", dataSourceId = "31"),
+            "",
+            "examplepub",
+            null
+        )!!
         assertEquals("clickLotlinx", dealer.event)
         assertFalse(dealer.attributes.containsKey("widgetName"))
         assertNull(SellwildFeedEvents.click(SellwildListing(id = "", status = "1", title = "t"), "", "p", null))
         assertEquals(
-            SellwildFeedEvent("view", null, mapOf("surface" to "app", "code" to "examplepub", "release" to SellwildSDK.SDK_VERSION)),
+            SellwildFeedEvent(
+                "view",
+                null,
+                mapOf("surface" to "app", "code" to "examplepub", "release" to SellwildSDK.SDK_VERSION)
+            ),
             SellwildFeedEvents.view("examplepub"),
         )
     }
@@ -302,7 +371,10 @@ class SellwildFeedStateTest {
 
     @Test
     fun `a stored reader id is kept lower-case`() {
-        assertEquals("2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10", SellwildEventQueue.normalizeUid(" 2F1C6A0E-8F4B-4C3E-9D2A-1B7E5C9A3F10 "))
+        assertEquals(
+            "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10",
+            SellwildEventQueue.normalizeUid(" 2F1C6A0E-8F4B-4C3E-9D2A-1B7E5C9A3F10 ")
+        )
         assertNull(SellwildEventQueue.normalizeUid(null))
         assertNull(SellwildEventQueue.normalizeUid("  "))
     }

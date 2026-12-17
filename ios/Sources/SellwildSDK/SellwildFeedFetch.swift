@@ -23,6 +23,11 @@ enum SellwildFetchOutcome {
         return nil
     }
 
+    var isTimeout: Bool {
+        if case .timeout = self { return true }
+        return false
+    }
+
     /// Whether the outcome is worth the one retry (spec 8.1, the web's
     /// isRetryableFeedMiss): no answer, a 5xx or a body that is not JSON. A
     /// 4xx is a settled answer.
@@ -39,12 +44,15 @@ enum SellwildFetchOutcome {
 protocol SellwildJSONFetching: AnyObject {
     /// GET `url`; `completion` runs once, on any queue, with the outcome and
     /// the milliseconds waited. `fresh` skips every cache (the retry).
-    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping (SellwildFetchOutcome, Int) -> Void)
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping SellwildFetchDone)
 }
+
+/// A fetch's outcome and the milliseconds waited.
+typealias SellwildFetchDone = (SellwildFetchOutcome, Int) -> Void
 
 extension SellwildJSONFetching {
     /// GET `url`, caches allowed.
-    func fetchJSON(_ url: URL, timeout: TimeInterval, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+    func fetchJSON(_ url: URL, timeout: TimeInterval, completion: @escaping SellwildFetchDone) {
         fetchJSON(url, timeout: timeout, fresh: false, completion: completion)
     }
 }
@@ -57,7 +65,7 @@ final class SellwildURLSessionFetcher: SellwildJSONFetching {
         self.session = session
     }
 
-    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping SellwildFetchDone) {
         let start = Date()
         let once = SellwildOnce()
         let finish: (SellwildFetchOutcome) -> Void = { outcome in
@@ -88,7 +96,9 @@ final class SellwildURLSessionFetcher: SellwildJSONFetching {
             return .http(http.statusCode)
         }
         guard let data, !data.isEmpty else { return .bad }
-        guard let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return .bad }
+        guard let json = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+            return .bad
+        }
         return .json(json)
     }
 }

@@ -3,8 +3,11 @@
 // written by hand, not with `new URL`: React Native's URL lacks most of
 // searchParams.
 
+import { logFailure, type FailureCode } from '../failures'
+import { parseErrorName } from '../json-kind'
 import { feedTag } from './hash'
 import { FEED_BASE, FEED_CONTROL, type FeedArmTag } from './slices'
+import { scalarText } from './text'
 
 export const PRODUCT_URL = 'https://sellwild.com/product'
 /** The car dealer feed's data source: its listings link to the dealer, tagged with the partner code. */
@@ -16,7 +19,7 @@ export const CLICK_TRACKER_PROGRAM = '405617'
 /** Sellwild's own click tracker site: used when the widget sets none (remote TRADEDOUBLER). */
 export const DEFAULT_TRACKER_SITE = '3505126'
 /** The failure a refused or untaggable link reports. */
-export const INVALID_LINK = 'listings.item_url.invalid'
+export const INVALID_LINK: FailureCode = 'listings.item_url.invalid'
 
 const CAR_DEALER_LINK = /^https?:\/\/([a-z0-9-]+\.)*lotlinx\.com(?=[/?#]|$)/i
 const SPORTS_SHOP_LINK = /^https?:\/\/([a-z0-9-]+\.)*sportserver\.com(?=[/?#]|$)/i
@@ -38,7 +41,7 @@ export interface ListingLinkInput {
 /** A resolved link, and the failures it raised. */
 export interface ResolvedLink {
   url: string
-  failures: Array<{ code: string, message: string }>
+  failures: Array<{ code: FailureCode, message: string }>
 }
 
 /**
@@ -83,18 +86,24 @@ function flag (raw: unknown): boolean {
   if (raw === undefined || raw === null || raw === '') return false
   if (typeof raw === 'boolean') return raw
   if (typeof raw === 'number') return raw !== 0
-  return ['1', 'true', 'yes', 'on'].indexOf(String(raw).trim().toLowerCase()) >= 0
+  return ['1', 'true', 'yes', 'on'].indexOf(scalarText(raw).trim().toLowerCase()) >= 0
 }
 
 function ownTrackerSite (setting: unknown): string {
   let obj: unknown = setting
   if (typeof setting === 'string') {
-    try { obj = JSON.parse(setting) } catch { return '' }
+    try {
+      obj = JSON.parse(setting)
+    } catch (error) {
+      // Only the error's name: its message quotes the config text.
+      logFailure({ code: 'config.field.invalid', component: 'remoteConfig', severity: 'warn', message: "TRADEDOUBLER is not JSON; the click tracker uses Sellwild's site", error: parseErrorName(error) })
+      return ''
+    }
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return ''
   const td = obj as { disabled?: unknown, siteId?: unknown }
   if (flag(td.disabled)) return ''
-  const site = String(td.siteId ?? '').trim()
+  const site = scalarText(td.siteId).trim()
   return SITE_ID.test(site) ? site : ''
 }
 
@@ -263,26 +272,54 @@ function utf8Encode (s: string): number[] {
   return out
 }
 
-/** UTF-8 bytes as text; a bad sequence reads as U+FFFD. */
+/**
+ * UTF-8 bytes as text, as the WHATWG decoder reads them: a bad sequence
+ * gives one U+FFFD for its longest valid start, and the byte that broke it
+ * is read again.
+ */
 function utf8Decode (bytes: number[]): string {
   let out = ''
   let i = 0
   while (i < bytes.length) {
     const b = bytes[i]
+    if (b < 0x80) {
+      out += String.fromCharCode(b)
+      i++
+      continue
+    }
     let need = 0
     let cp = 0
-    let min = 0
-    if (b < 0x80) { out += String.fromCharCode(b); i++; continue }
-    if (b >= 0xc2 && b <= 0xdf) { need = 1; cp = b & 0x1f; min = 0x80 } else if (b >= 0xe0 && b <= 0xef) { need = 2; cp = b & 0x0f; min = 0x800 } else if (b >= 0xf0 && b <= 0xf4) { need = 3; cp = b & 0x07; min = 0x10000 } else { out += '�'; i++; continue }
+    let lower = 0x80
+    let upper = 0xbf
+    if (b >= 0xc2 && b <= 0xdf) {
+      need = 1
+      cp = b & 0x1f
+    } else if (b >= 0xe0 && b <= 0xef) {
+      need = 2
+      cp = b & 0x0f
+      if (b === 0xe0) lower = 0xa0
+      if (b === 0xed) upper = 0x9f
+    } else if (b >= 0xf0 && b <= 0xf4) {
+      need = 3
+      cp = b & 0x07
+      if (b === 0xf0) lower = 0x90
+      if (b === 0xf4) upper = 0x8f
+    } else {
+      out += '\ufffd'
+      i++
+      continue
+    }
     let j = 1
     for (; j <= need; j++) {
       const c = bytes[i + j]
-      if (c === undefined || (c & 0xc0) !== 0x80) break
+      if (c === undefined || c < lower || c > upper) break
       cp = (cp << 6) | (c & 0x3f)
+      lower = 0x80
+      upper = 0xbf
     }
-    if (j <= need || cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-      out += '�'
-      i += Math.max(1, j)
+    if (j <= need) {
+      out += '\ufffd'
+      i += j
       continue
     }
     out += String.fromCodePoint(cp)

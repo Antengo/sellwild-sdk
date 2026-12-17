@@ -106,14 +106,11 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
       return
     }
     if (timerRef.current !== null) return
+    // Ticks this load's session: the effect's cleanup stops the timer before
+    // it drops or replaces the session.
     timerRef.current = setInterval(() => {
-      const current = sessionRef.current
-      if (!current) {
-        stopTicking()
-        return
-      }
-      current.tick()
-      if (!current.viewability.pending()) stopTicking()
+      s.tick()
+      if (!s.viewability.pending()) stopTicking()
     }, TICK_MS)
   }, [stopTicking])
 
@@ -123,7 +120,7 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
     setError(null)
     const { storage, geoState, fetcher, sink } = optionsRef.current
 
-    loadSellwildFeed(configRef.current, { storage, geoState, fetcher, sink })
+    void loadSellwildFeed(configRef.current, { storage, geoState, fetcher, sink })
       .then((result) => {
         if (cancelled) {
           if (result.ok) result.session.finish()
@@ -139,7 +136,12 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
         setListings(result.listings)
         setConfig(result.session.load.config)
       })
+      // eslint-disable-next-line sellwild/catch-reports-failure -- FAILURES.md 9.2: log once; core's loadSellwildFeed already logged it
       .catch((err: unknown) => {
+        // Not logged here: loadSellwildFeed never rejects, and core logs the
+        // feed's failures (listings.fetch.*, feed.*, localized.*, storage.*)
+        // once, at the lowest layer (contracts/FAILURES.md 9). This only
+        // hands an error to the host.
         if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)))
       })
       .then(() => {

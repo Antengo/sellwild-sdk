@@ -13,7 +13,14 @@ class SellwildFeedSessionTest {
     private val feedUrl = "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub"
 
     private fun listing(id: String, url: String? = null, place: String? = null, source: String? = null) =
-        SellwildListing(id = id, status = "1", title = "Item $id", url = url, locationText = place, dataSourceId = source)
+        SellwildListing(
+            id = id,
+            status = "1",
+            title = "Item $id",
+            url = url,
+            locationText = place,
+            dataSourceId = source
+        )
 
     private val feed1 = listing("1")
     private val car1 = listing("c1", url = "https://www.lotlinx.com/v?id=1", place = "Austin, TX", source = "31")
@@ -24,12 +31,10 @@ class SellwildFeedSessionTest {
         tag: SellwildFeedTag = SellwildFeedTag("slices", "s-a1", "r1", "examplepub"),
         hasCarLanes: Boolean = true,
         remote: String = """{"TRADEDOUBLER":{"siteId":"77"}}""",
-        sinkThrows: Boolean = false,
     ) {
         val store = MapStore()
         val sink = ListSink()
-        val reporter = SellwildFailureReporter(sink, "examplepub")
-        val steps = SellwildSliceSteps(store, reporter)
+        val steps = SellwildSliceSteps(store)
         val tags = SellwildLocalTags().apply {
             tag(listOf(car1), SellwildLocalKind.CARS, "examplecars-tx-a")
             tag(listOf(sports1), SellwildLocalKind.LOCAL, "sports-tx-1")
@@ -44,10 +49,18 @@ class SellwildFeedSessionTest {
             hasCarLanes = hasCarLanes,
             moreCars = null,
         )
-        val config = SellwildConfig(partnerCode = "examplepub", listingsUrl = feedUrl, slug = "examplepub-app", remoteJson = remote)
+        val config =
+            SellwildConfig(
+                partnerCode = "examplepub",
+                listingsUrl = feedUrl,
+                slug = "examplepub-app",
+                remoteJson = remote
+            )
         val session = SellwildFeedSession(
-            load, config, steps, reporter,
-            if (sinkThrows) SellwildEventSink { _, _, _, _ -> throw IllegalStateException() } else sink,
+            load,
+            config,
+            steps,
+            sink,
             uid,
         )
     }
@@ -84,11 +97,18 @@ class SellwildFeedSessionTest {
         r.session.cardDrawn(car1)
         r.session.cardDrawn(sports1)
         assertEquals(
-            "https://sellwild.com/product/1?p=examplepub&utm_source=examplepub&sw=${SellwildFeedHash.feedTag("slices", "s-a1", "r1")}&sw_wuid=$uid",
+            "https://sellwild.com/product/1?p=examplepub&utm_source=examplepub&sw=${SellwildFeedHash.feedTag(
+                "slices",
+                "s-a1",
+                "r1"
+            )}&sw_wuid=$uid",
             r.session.tap(feed1),
         )
         assertEquals("https://www.lotlinx.com/v?id=1&tag=examplepub", r.session.tap(car1))
-        assertEquals("https://clk.tradedoubler.com/click?p=405617&a=77&url=https%3A%2F%2Fsportserver.com%2Fp", r.session.tap(sports1))
+        assertEquals(
+            "https://clk.tradedoubler.com/click?p=405617&a=77&url=https%3A%2F%2Fsportserver.com%2Fp",
+            r.session.tap(sports1)
+        )
         assertEquals(listOf("view", "click", "clickLotlinx", "click"), r.sink.sent.map { it.event })
         assertEquals("s-a1", r.sink.sent[1].attributes["swr"])
         r.session.cardViewable(feed1)
@@ -127,15 +147,6 @@ class SellwildFeedSessionTest {
         assertEquals(1, views.size)
         assertEquals("slices", views[0].attributes["pf_fx"])
         assertEquals("r1", views[0].attributes["pf_fv"])
-    }
-
-    @Test
-    fun `a sink that throws never reaches the host`() {
-        val r = Rig(sinkThrows = true)
-        r.session.cardDrawn(feed1)
-        r.session.cardViewable(feed1)
-        assertTrue(r.session.tap(feed1).startsWith("https://sellwild.com/product/1"))
-        r.session.finish()
     }
 
     @Test

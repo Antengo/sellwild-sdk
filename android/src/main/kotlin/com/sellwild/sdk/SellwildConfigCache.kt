@@ -1,5 +1,9 @@
 package com.sellwild.sdk
 
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
+import com.sellwild.sdk.failures.SellwildFailureSeverity
+import com.sellwild.sdk.failures.SellwildFailures
 import java.io.File
 
 /**
@@ -10,8 +14,9 @@ import java.io.File
  * One file per `partnerCode` + `slug` holding the raw CDN body verbatim. There
  * is no TTL: a stale config beats none. Every function takes the cache
  * directory as a parameter (production passes [directory] of the app's private
- * files dir; JVM tests pass a temp dir), swallows all I/O errors and never
- * throws.
+ * files dir; JVM tests pass a temp dir) and never throws: an I/O error is
+ * reported as storage.read.exception / storage.write.exception (warn) and reads
+ * as no cache. A missing file is not an error.
  */
 internal object SellwildConfigCache {
 
@@ -47,7 +52,7 @@ internal object SellwildConfigCache {
         runCatching {
             val file = File(dir, fileName(partnerCode, slug))
             if (file.isFile) file.readText().takeIf { it.isNotBlank() } else null
-        }.getOrNull()
+        }.onFailure { report(SellwildFailureCode.STORAGE_READ_EXCEPTION, it) }.getOrNull()
 
     /**
      * Persist [body] for this key, creating [dir] on demand. Written to a temp
@@ -63,12 +68,22 @@ internal object SellwildConfigCache {
             val stored = runCatching {
                 tmp.writeText(body)
                 tmp.renameTo(target)
-            }.getOrDefault(false)
+            }.onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }.getOrDefault(false)
             if (!stored) tmp.delete()
             stored
-        }.getOrDefault(false)
+        }.onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }.getOrDefault(false)
 
     /** Delete the cached body for this partner + slug, if any. Never throws. */
     fun delete(dir: File, partnerCode: String, slug: String): Boolean =
-        runCatching { File(dir, fileName(partnerCode, slug)).delete() }.getOrDefault(false)
+        runCatching { File(dir, fileName(partnerCode, slug)).delete() }
+            .onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }
+            .getOrDefault(false)
+
+    private fun report(code: String, error: Throwable) = SellwildFailures.log(
+        code = code,
+        component = SellwildFailureComponent.STORAGE,
+        severity = SellwildFailureSeverity.WARN,
+        error = error,
+        context = mapOf("op" to "config_cache"),
+    )
 }

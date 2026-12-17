@@ -52,7 +52,8 @@ enum SellwildJSValue {
     /// off), anything else its truthiness.
     static func flag(_ value: Any?) -> Bool {
         if let s = value as? String {
-            return !s.isEmpty && !["false", "0", "no", "off"].contains(s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            let text = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !s.isEmpty && !["false", "0", "no", "off"].contains(text)
         }
         if isBool(value) { return (value as? NSNumber)?.boolValue ?? (value as? Bool ?? false) }
         if let n = value as? NSNumber { return n.doubleValue != 0 && !n.doubleValue.isNaN }
@@ -70,9 +71,17 @@ enum SellwildJSValue {
     /// Whether `pattern` matches the whole string (a trailing newline does
     /// not slip past `$`).
     static func matches(_ s: String, _ pattern: String, caseInsensitive: Bool = false) -> Bool {
-        let options: String.CompareOptions = caseInsensitive ? [.regularExpression, .caseInsensitive] : .regularExpression
-        guard let r = s.range(of: pattern, options: options) else { return false }
+        guard let r = s.range(of: pattern, options: regexOptions(caseInsensitive)) else { return false }
         return r.lowerBound == s.startIndex && r.upperBound == s.endIndex
+    }
+
+    /// Whether `pattern` matches anywhere in the string (anchor it with `^`).
+    static func found(_ s: String, _ pattern: String, caseInsensitive: Bool = false) -> Bool {
+        s.range(of: pattern, options: regexOptions(caseInsensitive)) != nil
+    }
+
+    private static func regexOptions(_ caseInsensitive: Bool) -> String.CompareOptions {
+        caseInsensitive ? [.regularExpression, .caseInsensitive] : .regularExpression
     }
 
     /// A listing id as the web reads it: text or a number, else nil. The

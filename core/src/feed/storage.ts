@@ -12,7 +12,7 @@ export interface FeedStorage {
 export function memoryStorage (): FeedStorage {
   const items = new Map<string, string>()
   return {
-    getItem: (key) => (items.has(key) ? items.get(key) as string : null),
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
     setItem: (key, value) => { items.set(key, value) },
   }
 }

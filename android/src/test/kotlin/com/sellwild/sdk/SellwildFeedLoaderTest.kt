@@ -1,5 +1,6 @@
 package com.sellwild.sdk
 
+import com.sellwild.sdk.core.ListingsParser
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,7 +10,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A [SellwildFetcher] that answers from a table, each URL's answers in turn (the last repeats). Unknown URLs are 404. */
+/**
+ * A [SellwildFetcher] that answers from a table, each URL's answers in turn (the last
+ * repeats). Unknown URLs are 404.
+ */
 internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
     data class Call(val url: String, val timeoutMs: Long, val noCache: Boolean)
 
@@ -37,7 +41,7 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
 
     override suspend fun fetch(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch {
         calls += Call(url, timeoutMs, noCache)
-        if (url in throwFor) throw IllegalStateException("boom")
+        check(url !in throwFor) { "boom" }
         val list = answers[url] ?: return SellwildFetch.Http(404)
         return if (list.size > 1) list.removeAt(0) else list[0]
     }
@@ -54,13 +58,20 @@ class SellwildFeedLoaderTest {
     private fun slice(id: String) = "https://cache.sellwild.com/slices/$id-avif"
 
     private fun feed(vararg ids: String, rv: String? = null, extra: (String) -> String = { "" }): String {
-        val rs = ids.joinToString(",") { """{"id":"$it","title":"Item $it","photos":[{"url":"https://img.example/$it.jpg"}]${extra(it)}}""" }
-        val config = rv?.let { ""","config":{"rv":"$it"}""" } ?: ""
+        val rs = ids.joinToString(
+            ","
+        ) { """{"id":"$it","title":"Item $it","photos":[{"url":"https://img.example/$it.jpg"}]${extra(it)}}""" }
+        val config = rv?.let { ""","config":{"rv":"$it"}""" }.orEmpty()
         return """{"result":{"rs":[$rs]$config}}"""
     }
 
     private fun config(remote: JSONObject = JSONObject(), code: String = "examplepub") =
-        SellwildConfig(partnerCode = code, listingsUrl = feedUrl, slug = "examplepub-app", remoteJson = remote.toString())
+        SellwildConfig(
+            partnerCode = code,
+            listingsUrl = feedUrl,
+            slug = "examplepub-app",
+            remoteJson = remote.toString()
+        )
 
     private class Rig(
         val fetcher: FakeFetcher,
@@ -72,12 +83,10 @@ class SellwildFeedLoaderTest {
     ) {
         val delays = mutableListOf<Long>()
         val headers = mutableListOf<Map<String, String>>()
-        val reporter = SellwildFailureReporter(sink, "examplepub")
-        val steps = SellwildSliceSteps(store, reporter)
+        val steps = SellwildSliceSteps(store)
         val loader = SellwildFeedLoader(
             fetcher = fetcher,
             steps = steps,
-            reporter = reporter,
             readerId = readerId,
             geoState = { state },
             rng = { rng },
@@ -93,7 +102,7 @@ class SellwildFeedLoaderTest {
 
     @Test
     fun `a failed feed fetch is tried once more after 1 s, asking for a fresh copy`() = runTest {
-        for (first in listOf<Any>(SellwildFetch.Network, 503, "not json", SellwildFetch.Timeout)) {
+        for (first in listOf<Any>(SellwildFetch.Network(), 503, "not json", SellwildFetch.Timeout)) {
             val f = FakeFetcher(feedUrl to listOf(first, feed("1", "2", rv = "d0")))
             val rig = Rig(f)
             val load = rig.loader.load(config()).getOrThrow()
@@ -122,7 +131,7 @@ class SellwildFeedLoaderTest {
         assertTrue(result.isFailure)
         assertEquals("HTTP 500 from $feedUrl", result.exceptionOrNull()?.message)
         assertEquals(2, f.asked(feedUrl))
-        assertTrue(Rig(FakeFetcher(feedUrl to SellwildFetch.Network)).loader.load(config()).isFailure)
+        assertTrue(Rig(FakeFetcher(feedUrl to SellwildFetch.Network())).loader.load(config()).isFailure)
         assertTrue(Rig(FakeFetcher(feedUrl to SellwildFetch.Timeout)).loader.load(config()).isFailure)
         assertTrue(Rig(FakeFetcher(feedUrl to "nope")).loader.load(config()).isFailure)
     }
@@ -144,7 +153,10 @@ class SellwildFeedLoaderTest {
 
     // ── Slices (section 2) ───────────────────────────────────────────────────
 
-    private fun slicesOn(count: Any? = null) = JSONObject().put("SLICES", true).apply { if (count != null) put("SLICE_COUNT", count) }
+    private fun slicesOn(count: Any? = null) = JSONObject().put(
+        "SLICES",
+        true
+    ).apply { if (count != null) put("SLICE_COUNT", count) }
 
     @Test
     fun `slices off reads the feed only`() = runTest {
@@ -199,7 +211,10 @@ class SellwildFeedLoaderTest {
         assertTrue(rig.sink.sent.isEmpty())
     }
 
-    private suspend fun fallbackFor(vararg routes: Pair<String, Any>, code: String = "examplepub"): Pair<SellwildFeedLoad, ListSink.Sent> {
+    private suspend fun fallbackFor(
+        vararg routes: Pair<String, Any>,
+        code: String = "examplepub",
+    ): Pair<SellwildFeedLoad, ListSink.Sent> {
         val f = FakeFetcher(feedUrl to feed("f1", "f2", rv = "d0"), *routes)
         val rig = Rig(f, readerId = uid)
         val load = rig.loader.load(config(slicesOn(), code)).getOrThrow()
@@ -252,7 +267,9 @@ class SellwildFeedLoaderTest {
 
     private val sportsBase = "https://cache.sellwild.com/"
     private fun sportsRemote(template: String = SellwildLocalFeeds.SPORTS_TEMPLATE, extra: String = "") =
-        JSONObject("""{"LOCALIZED_LISTINGS":{"baseUrl":"$sportsBase","urlTemplate":"$template","frequency":50$extra}}""")
+        JSONObject(
+            """{"LOCALIZED_LISTINGS":{"baseUrl":"$sportsBase","urlTemplate":"$template","frequency":50$extra}}"""
+        )
 
     private val sportsManifest = "${sportsBase}sports-slices/states/tx.json"
     private fun sportsSlice(id: String) = "${sportsBase}sports-slices/s/$id.json"
@@ -291,7 +308,7 @@ class SellwildFeedLoaderTest {
     @Test
     fun `a numbered file that fails is tried once more fresh, a 404 is not (spec 8_1)`() = runTest {
         val numbered = "${sportsBase}sports-img-data-sm-tx-84.json"
-        for (first in listOf<Any>(503, SellwildFetch.Network, SellwildFetch.Timeout, "cut off")) {
+        for (first in listOf<Any>(503, SellwildFetch.Network(), SellwildFetch.Timeout, "cut off")) {
             val f = FakeFetcher(feedUrl to feed("1", "2"), numbered to listOf(first, feed("n1")))
             val rig = Rig(f, readerId = uid, state = "TX")
             assertEquals(listOf("1", "n1", "2"), ids(rig.loader.load(config(sportsRemote())).getOrThrow()))
@@ -308,15 +325,22 @@ class SellwildFeedLoaderTest {
         val numbered = "${sportsBase}sports-img-data-sm-tx-84.json"
         val state = "${sportsBase}sports-img-data-sm-tx.json"
         suspend fun sent(n: Any, st: Any): ListSink {
-            val rig = Rig(FakeFetcher(feedUrl to feed("1", "2"), numbered to n, state to st), readerId = uid, state = "TX")
+            val rig = Rig(
+                FakeFetcher(feedUrl to feed("1", "2"), numbered to n, state to st),
+                readerId = uid,
+                state = "TX"
+            )
             assertEquals(listOf("1", "2"), ids(rig.loader.load(config(sportsRemote())).getOrThrow()))
             return rig.sink
         }
         val http = sent(500, 404)
         assertEquals("500", http.failures("localized.fetch.http").single().attributes["httpStatus"])
-        assertEquals("sports-img-data-sm-tx-84.json", http.failures("localized.fetch.http").single().attributes["ctx.file"])
+        assertEquals(
+            "sports-img-data-sm-tx-84.json",
+            http.failures("localized.fetch.http").single().attributes["ctx.file"]
+        )
         assertEquals(1, sent("nope", 403).failures("localized.fetch.parse").size)
-        assertEquals(1, sent(SellwildFetch.Network, 404).failures("localized.fetch.network").size)
+        assertEquals(1, sent(SellwildFetch.Network(), 404).failures("localized.fetch.network").size)
         assertEquals(1, sent("""{"result":{}}""", 404).failures("localized.parse.invalid").size)
         assertTrue(sent(SellwildFetch.Timeout, 404).sent.none { it.action?.startsWith("localized.fetch") == true })
     }
@@ -370,10 +394,18 @@ class SellwildFeedLoaderTest {
             // rotationSlice(4, uid, 0) is fnv1a32("slices:" + uid) % 4 + 1.
             "${sportsBase}other-tx-3.json" to feed("o3"),
         )
-        val plain = Rig(f, readerId = uid, state = "TX").loader.load(config(sportsRemote("other-{state}.json"))).getOrThrow()
+        val plain = Rig(
+            f,
+            readerId = uid,
+            state = "TX"
+        ).loader.load(config(sportsRemote("other-{state}.json"))).getOrThrow()
         assertEquals(listOf("1", "o1", "2"), ids(plain))
         assertTrue(plain.sliceReads.isEmpty())
-        val numbered = Rig(f, readerId = uid, state = "TX").loader.load(config(sportsRemote("other-{state}.json", ""","slices":4"""))).getOrThrow()
+        val numbered = Rig(
+            f,
+            readerId = uid,
+            state = "TX"
+        ).loader.load(config(sportsRemote("other-{state}.json", ""","slices":4"""))).getOrThrow()
         assertEquals(SellwildLocalFeeds.rotationSlice(4, uid, 0) { 0.0 }, 3)
         assertEquals(listOf("1", "o3", "2"), ids(numbered))
         assertEquals("tx-3", numbered.localTagOf(numbered.listings[1])?.file)
@@ -383,7 +415,17 @@ class SellwildFeedLoaderTest {
     fun `no state or no frequency reads no localized file`() = runTest {
         val f = FakeFetcher(feedUrl to feed("1"))
         Rig(f, readerId = uid, state = null).loader.load(config(sportsRemote()))
-        Rig(f, readerId = uid, state = "TX").loader.load(config(JSONObject("""{"LOCALIZED_LISTINGS":{"baseUrl":"$sportsBase","urlTemplate":"x-{state}.json","frequency":0}}""")))
+        Rig(
+            f,
+            readerId = uid,
+            state = "TX"
+        ).loader.load(
+            config(
+                JSONObject(
+                    """{"LOCALIZED_LISTINGS":{"baseUrl":"$sportsBase","urlTemplate":"x-{state}.json","frequency":0}}"""
+                )
+            )
+        )
         assertEquals(setOf(feedUrl), f.calls.map { it.url }.toSet())
     }
 
@@ -399,7 +441,8 @@ class SellwildFeedLoaderTest {
     fun `cars from the slice at the reader's place, inserted every Nth, with extras for house cards`() = runTest {
         val f = FakeFetcher(
             feedUrl to feed("1", "2", "3"),
-            carManifest to """{"v":1,"lane":"examplecars","state":"tx","slices":["examplecars-tx-a","examplecars-tx-b","examplecars-tx-c","examplecars-tx-d"]}""",
+            carManifest to """{"v":1,"lane":"examplecars","state":"tx","slices":""" +
+                """["examplecars-tx-a","examplecars-tx-b","examplecars-tx-c","examplecars-tx-d"]}""",
             carSlice("examplecars-tx-a") to feed("c1", "c2", extra = place),
             carSlice("examplecars-tx-b") to feed("c3"),
             carSlice("examplecars-tx-c") to 404,
@@ -442,7 +485,13 @@ class SellwildFeedLoaderTest {
             "${sportsBase}sports-img-data-sm-tx-84.json" to feed("s1"),
             carFile(n) to feed("c1"),
         )
-        val load = Rig(f, readerId = uid, state = "TX").loader.load(config(JSONObject(sportsRemote().toString()).put("LOCAL_CAR_LANES", lanes.get("LOCAL_CAR_LANES")))).getOrThrow()
+        val load = Rig(
+            f,
+            readerId = uid,
+            state = "TX"
+        ).loader.load(
+            config(JSONObject(sportsRemote().toString()).put("LOCAL_CAR_LANES", lanes.get("LOCAL_CAR_LANES")))
+        ).getOrThrow()
         // Sports at every 2nd place: 1 s1 2 3; then the cars at every 2nd place of that.
         assertEquals(listOf("1", "c1", "s1", "2", "3"), ids(load))
     }
@@ -482,11 +531,13 @@ class SellwildFeedLoaderTest {
 
     @Test
     fun `parser keeps a trimmed locationText and skips non-object listings`() {
-        val r = SellwildListingParser.parse("""{"rs":[{"id":5,"locationText":"  "},"x",{"id":"6","locationText":"Dublin, OH"}]}""")!!
+        val r = ListingsParser.parse(
+            """{"rs":[{"id":5,"locationText":"  "},"x",{"id":"6","locationText":"Dublin, OH"}]}"""
+        )
         assertEquals(listOf("5", "6"), r.listings.map { it.id })
         assertNull(r.listings[0].locationText)
         assertEquals("Dublin, OH", r.listings[1].locationText)
-        assertNull(SellwildListingParser.parse("[]"))
-        assertEquals(0, SellwildListingParser.listings(JSONArray()).size)
+        assertNull(ListingsParser.parseOrNull("[]"))
+        assertEquals(0, ListingsParser.listings(JSONArray()).size)
     }
 }

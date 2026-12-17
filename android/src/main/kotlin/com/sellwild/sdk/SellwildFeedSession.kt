@@ -1,6 +1,11 @@
 package com.sellwild.sdk
 
-/** How a card draws a listing: a local car (and a slice card beside the cars) shows its place, no seller line, a one-line title. */
+import com.sellwild.sdk.failures.SellwildFailureComponent
+
+/**
+ * How a card draws a listing: a local car (and a slice card beside the cars) shows its
+ * place, no seller line, a one-line title.
+ */
 internal data class SellwildCardLook(val carLook: Boolean, val place: String?)
 
 /**
@@ -13,7 +18,6 @@ internal class SellwildFeedSession(
     val load: SellwildFeedLoad,
     private val config: SellwildConfig,
     private val steps: SellwildSliceSteps,
-    private val reporter: SellwildFailureReporter,
     private val sink: SellwildEventSink?,
     private val uid: String?,
 ) {
@@ -25,13 +29,11 @@ internal class SellwildFeedSession(
     private var viewSent = false
     private var feedViewSent = false
 
+    // The sink is the SDK's events queue, which only enqueues: nothing here throws
+    // (FAILURES.md 1: no silent catch).
     private fun send(e: SellwildFeedEvent?, action: String? = null) {
         if (e == null) return
-        try {
-            sink?.send(e.event, action, e.label, e.attributes)
-        } catch (_: Throwable) {
-            // Analytics never take the feed down.
-        }
+        sink?.send(e.event, action, e.label, e.attributes)
     }
 
     /** A card drew [listing]: its local file is counted, and the load's first card sends `view`. */
@@ -43,15 +45,15 @@ internal class SellwildFeedSession(
         }
     }
 
-    /** A card of [listing] became viewable: the feed is seen, a local card counts, and its slice moves the reader on. */
+    /**
+     * A card of [listing] became viewable: the feed is seen, a local card counts, and its
+     * slice moves the reader on.
+     */
     fun cardViewable(listing: SellwildListing) {
-        try {
-            exposure.noteFeedSeen()
-            load.localTagOf(listing)?.let { exposure.noteLocalSeen(it.kind, it.file, listing.id) }
-            load.stepFileOf(listing)?.let { steps.noteSeen(it) }
-        } catch (_: Throwable) {
-            // Counting never takes the feed down.
-        }
+        // In-memory counts; the step store reports its own storage failures.
+        exposure.noteFeedSeen()
+        load.localTagOf(listing)?.let { exposure.noteLocalSeen(it.kind, it.file, listing.id) }
+        load.stepFileOf(listing)?.let { steps.noteSeen(it) }
     }
 
     /** The URL a tap on [listing] opens: the web's listing link, with the reader id on sellwild.com links. */
@@ -59,7 +61,11 @@ internal class SellwildFeedSession(
 
     private fun resolve(listing: SellwildListing): SellwildListingLinks.Resolved {
         val r = SellwildListingLinks.listingUrl(
-            SellwildListingLinks.inputOf(listing), load.tag, config.partnerCode, config.bhTag, tracker,
+            SellwildListingLinks.inputOf(listing),
+            load.tag,
+            config.partnerCode,
+            config.bhTag,
+            tracker,
         )
         return r.copy(url = SellwildListingLinks.withWidgetUid(r.url, uid))
     }
@@ -72,18 +78,23 @@ internal class SellwildFeedSession(
     fun tap(listing: SellwildListing): String {
         val r = try {
             resolve(listing)
-        } catch (_: Throwable) {
-            SellwildListingLinks.Resolved(SellwildListingLinks.withWidgetUid("${SellwildListingLinks.PRODUCT_URL}/${listing.id}", uid))
+        } catch (e: RuntimeException) {
+            // A link the rules could not build: the product page, reported with the error.
+            logFeedWarning(
+                SellwildListingLinks.INVALID,
+                SellwildFailureComponent.LISTINGS,
+                "listing url could not be built",
+                error = e,
+            )
+            SellwildListingLinks.Resolved(
+                SellwildListingLinks.withWidgetUid("${SellwildListingLinks.PRODUCT_URL}/${listing.id}", uid),
+            )
         }
-        for ((code, msg) in r.failures) reporter.report(code, "listings", "warn", msg)
-        try {
-            val offsite = SellwildListingLinks.isOffsite(r.url)
-            val local = load.localTagOf(listing)
-            if (local != null) exposure.noteLocalClick(local.kind, local.file, offsite) else exposure.noteFeedClick(offsite)
-            send(SellwildFeedEvents.click(listing, config.slug, config.partnerCode, load.tag))
-        } catch (_: Throwable) {
-            // Counting never blocks the tap.
-        }
+        for ((code, msg) in r.failures) logFeedWarning(code, SellwildFailureComponent.LISTINGS, msg)
+        val offsite = SellwildListingLinks.isOffsite(r.url)
+        val local = load.localTagOf(listing)
+        if (local != null) exposure.noteLocalClick(local.kind, local.file, offsite) else exposure.noteFeedClick(offsite)
+        send(SellwildFeedEvents.click(listing, config.slug, config.partnerCode, load.tag))
         return r.url
     }
 

@@ -114,9 +114,3 @@ export function feedCode (url: string): string {
   const last = path.split('/').filter(Boolean).pop() || ''
   return last.replace(/\.json$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, MAX_FEED_CODE)
 }
-
-/** The file name at the end of a URL's path, no query or fragment (failure context, never the URL). */
-export function urlFileName (url: string): string {
-  const path = url.split(/[?#]/)[0]
-  return path.slice(path.lastIndexOf('/') + 1)
-}

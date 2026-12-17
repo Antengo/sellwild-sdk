@@ -27,6 +27,9 @@ internal data class SellwildCarLane(val lane: String, val percent: Double)
  * `src/core/utils/stateSlices.ts` and `src/core/utils/localizedMix.ts`
  * (spec/FEED-PARITY.md sections 3 and 4).
  */
+// One small pure helper per spec 3/4 rule, each matched by a vector; the percents and
+// HTTP statuses are the spec's.
+@Suppress("TooManyFunctions", "MagicNumber")
 internal object SellwildLocalFeeds {
 
     /** The manifest version this SDK reads. */
@@ -79,6 +82,7 @@ internal object SellwildLocalFeeds {
      * `{lane, percent}` or its JSON text. A bad lane id or a percent of 0 is
      * dropped; a lane listed twice is one lane with the sum (at most 100).
      */
+    @Suppress("LoopWithTooManyJumpStatements") // skip rows that are not lanes, as the web's loop does
     fun carLanes(value: Any?): List<SellwildCarLane> {
         val list = (if (value is String) SellwildJs.parse(value) else value) as? JSONArray ?: return emptyList()
         val lanes = ArrayList<SellwildCarLane>()
@@ -88,8 +92,11 @@ internal object SellwildLocalFeeds {
             val percent = carsPercent(if (row.isNull("percent")) null else row.opt("percent"))
             if (lane !is String || !CAR_LANE.matches(lane) || percent <= 0) continue
             val at = lanes.indexOfFirst { it.lane == lane }
-            if (at >= 0) lanes[at] = lanes[at].copy(percent = minOf(100.0, lanes[at].percent + percent))
-            else lanes.add(SellwildCarLane(lane, percent))
+            if (at >= 0) {
+                lanes[at] = lanes[at].copy(percent = minOf(100.0, lanes[at].percent + percent))
+            } else {
+                lanes.add(SellwildCarLane(lane, percent))
+            }
         }
         return lanes
     }
@@ -124,7 +131,11 @@ internal object SellwildLocalFeeds {
     }
 
     fun carManifestUrl(lane: String, state: String): String? =
-        if (CAR_LANE.matches(lane) && STATE.matches(state)) "${CARS_BASE_URL}vehicles/$lane/states/${state.lowercase()}.json" else null
+        if (CAR_LANE.matches(lane) && STATE.matches(state)) {
+            "${CARS_BASE_URL}vehicles/$lane/states/${state.lowercase()}.json"
+        } else {
+            null
+        }
 
     fun carSliceUrl(lane: String, id: String): String? =
         if (CAR_LANE.matches(lane) && SLICE_ID.matches(id)) "${CARS_BASE_URL}vehicles/$lane/s/$id.json" else null
@@ -137,13 +148,28 @@ internal object SellwildLocalFeeds {
     fun hasSportsSlices(integration: SellwildLocalizedListings.Integration): Boolean =
         integration.urlTemplate == SPORTS_TEMPLATE
 
-    private fun under(baseUrl: String, key: String): String = (if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/") + key
+    private fun under(baseUrl: String, key: String): String =
+        (if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/") + key
 
     fun sportsManifestUrl(integration: SellwildLocalizedListings.Integration, state: String): String? =
-        if (hasSportsSlices(integration) && STATE.matches(state)) under(integration.baseUrl, "sports-slices/states/${state.lowercase()}.json") else null
+        if (hasSportsSlices(integration) && STATE.matches(state)) {
+            under(
+                integration.baseUrl,
+                "sports-slices/states/${state.lowercase()}.json"
+            )
+        } else {
+            null
+        }
 
     fun sportsSliceUrl(integration: SellwildLocalizedListings.Integration, id: String): String? =
-        if (hasSportsSlices(integration) && SLICE_ID.matches(id)) under(integration.baseUrl, "sports-slices/s/$id.json") else null
+        if (hasSportsSlices(integration) && SLICE_ID.matches(id)) {
+            under(
+                integration.baseUrl,
+                "sports-slices/s/$id.json"
+            )
+        } else {
+            null
+        }
 
     // ── State manifests ──────────────────────────────────────────────────────
 
@@ -152,6 +178,7 @@ internal object SellwildLocalFeeds {
      * this SDK cannot read: not an object, another version, lane or state,
      * or no slice id.
      */
+    @Suppress("ReturnCount") // one guard per manifest field, as spec 3 lists them
     fun manifestSlices(json: Any?, lane: String, state: String): List<String>? {
         val m = json as? JSONObject ?: return null
         val v = m.opt("v")
@@ -182,7 +209,7 @@ internal object SellwildLocalFeeds {
 
     /** The [count] numbered files after [slice] (1..[slices]), wrapping, never [slice] itself. */
     fun nextSlices(slice: Int?, slices: Int, count: Int): List<Int> {
-        if (slice == null || slices <= 1 || slice < 1 || slice > slices) return emptyList()
+        if (slice == null || slices <= 1 || slice !in 1..slices) return emptyList()
         val out = ArrayList<Int>()
         var k = 1
         while (k <= count && k < slices) {
@@ -229,7 +256,13 @@ internal object SellwildLocalFeeds {
         }
         is SellwildFetch.Body -> {
             val value = SellwildJs.parse(fetched.text)
-            if (value is JSONObject || value is JSONArray) SliceRead.Ok(value) else SliceRead.Miss("${stage}bad", "parse")
+            if (value is JSONObject || value is JSONArray) {
+                SliceRead.Ok(
+                    value
+                )
+            } else {
+                SliceRead.Miss("${stage}bad", "parse")
+            }
         }
     }
 
@@ -243,7 +276,10 @@ internal object SellwildLocalFeeds {
     fun <L> insertEveryNth(primary: List<L>, secondary: List<L>, everyN: Int, idOf: (L) -> String?): List<L> {
         if (everyN <= 0 || secondary.isEmpty() || primary.isEmpty()) return primary
         val ids = primary.mapNotNullTo(HashSet()) { idOf(it) }
-        val pool = secondary.filter { l -> val id = idOf(l); id != null && ids.add(id) }
+        val pool = secondary.filter { l ->
+            val id = idOf(l)
+            id != null && ids.add(id)
+        }
         val out = ArrayList<L>(primary.size + pool.size)
         var p = 0
         var s = 0
@@ -254,7 +290,13 @@ internal object SellwildLocalFeeds {
     }
 
     /** The reader's state's listings: shuffled, then each once at every Nth place ([insertEveryNth]). */
-    fun <L> insertShuffled(primary: List<L>, secondary: List<L>, everyN: Int, rng: () -> Double, idOf: (L) -> String?): List<L> =
+    fun <L> insertShuffled(
+        primary: List<L>,
+        secondary: List<L>,
+        everyN: Int,
+        rng: () -> Double,
+        idOf: (L) -> String?
+    ): List<L> =
         insertEveryNth(primary, shuffle(secondary, rng), everyN, idOf)
 
     /** Fisher-Yates with an injectable RNG. */
@@ -299,7 +341,8 @@ internal object SellwildLocalFeeds {
     fun pickExtraCar(cars: List<SellwildListing>, page: PageCars): SellwildListing? {
         var besideOk: SellwildListing? = null
         for (car in cars) {
-            if (car.photos.firstOrNull()?.url.isNullOrEmpty() || car.id in page.ids || titleKey(car.title) in page.titles) continue
+            val noPhoto = car.photos.firstOrNull()?.url.isNullOrEmpty()
+            if (noPhoto || car.id in page.ids || titleKey(car.title) in page.titles) continue
             val kind = carKind(car.title)
             if (kind !in page.kinds) return car
             if (besideOk == null && kind !in page.neighborKinds) besideOk = car

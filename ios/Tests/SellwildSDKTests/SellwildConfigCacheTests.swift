@@ -3,7 +3,7 @@ import XCTest
 
 /// Last-good remote config cache + the fetched-vs-cached decision in
 /// `SellwildSDK.resolveConfig` — all network-free, against a temp directory.
-final class SellwildConfigCacheTests: XCTestCase {
+final class SellwildConfigCacheTests: FailureCapturingTestCase {
 
     private var dir: URL!
 
@@ -19,8 +19,13 @@ final class SellwildConfigCacheTests: XCTestCase {
         super.tearDown()
     }
 
-    private func payload(_ object: [String: Any]) -> Data {
-        try! JSONSerialization.data(withJSONObject: object)
+    private func payload(_ object: [String: Any], file: StaticString = #filePath, line: UInt = #line) -> Data {
+        do {
+            return try JSONSerialization.data(withJSONObject: object)
+        } catch {
+            XCTFail("payload did not encode: \(error)", file: file, line: line)
+            return Data()
+        }
     }
 
     // MARK: Cache
@@ -72,7 +77,33 @@ final class SellwildConfigCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: blocker) }
 
         SellwildConfigCache.store(payload(["CODE": "acme"]), partnerCode: "acme", slug: "acme-main", directory: blocker)
+        let event = capture.only(.storageCacheDirException, label: .storage)
+        XCTAssertEqual(event?.attributes["ctx.op"], "config_cache")
+        XCTAssertNotNil(event?.attributes["errName"])
+
+        resetCapture()
         XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: blocker))
+        SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: blocker)
+        capture.none()
+    }
+
+    func testUnwritableCacheFileIsReported() throws {
+        // A directory where the cache file should be: the atomic write fails.
+        let name = SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent(name).appendingPathComponent("x"),
+                                                withIntermediateDirectories: true)
+        SellwildConfigCache.store(payload(["CODE": "acme"]), partnerCode: "acme", slug: "acme-main", directory: dir)
+        XCTAssertNotNil(capture.only(.storageWriteException, label: .storage))
+
+        resetCapture()
+        XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: dir))
+        XCTAssertNotNil(capture.only(.storageReadException, label: .storage))
+    }
+
+    func testMissingCacheFileIsNotAFailure() {
+        XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: dir))
+        SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: dir)
+        capture.none()
     }
 
     // MARK: resolveConfig
@@ -92,7 +123,7 @@ final class SellwildConfigCacheTests: XCTestCase {
             "MOBILE_ZID": ["101"],
             "MOBILE_BANNER_ZID": "201",
             "AD_STACK": "prebidOnly",
-            "FUTURE_KEY": "kept",
+            "FUTURE_KEY": "kept"
         ])
         // A good launch populates the cache…
         _ = SellwildSDK.resolveConfig(
@@ -144,6 +175,8 @@ final class SellwildConfigCacheTests: XCTestCase {
         )
         XCTAssertTrue(config.mobileZids.isEmpty)
         XCTAssertNil(config.remoteJSON)
+        XCTAssertEqual(capture.only(.storageReadException, label: .storage)?.attributes["msg"],
+                       "saved config is not a JSON object")
     }
 
     func testFreshFetchReplacesCachedPayload() {

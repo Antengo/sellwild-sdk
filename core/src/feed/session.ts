@@ -1,11 +1,12 @@
 // One loaded feed as a host's list uses it (spec/FEED-PARITY.md sections 5,
 // 6 and 7): the URL a tap opens and the click it sends, what each card
 // counts once drawn and viewable, and the load's view and feedView events.
-// Never throws to its caller.
+// Never throws to its caller: the only outside code it runs is the host's
+// event sink, and a sink that throws is reported (feed.sink.exception).
 
 import type { SellwildConfig, SellwildListing } from '../types'
-import { clickEvent, feedViewEvent, viewEvent, FeedExposure } from './events'
-import type { FailureReporter, FeedEventSink } from './failures'
+import { logFailure } from '../failures'
+import { clickEvent, feedViewEvent, viewEvent, FeedExposure, type FeedEventSink } from './events'
 import { PRODUCT_URL, isOffsite, listingUrl, withWidgetUid, type ResolvedLink } from './links'
 import { listingIdOf } from './local'
 import { feedPartnerCode, type FeedLoad } from './loader'
@@ -23,7 +24,6 @@ export interface FeedSessionDeps {
   load: FeedLoad
   config: SellwildConfig
   steps: SliceSteps
-  reporter: FailureReporter
   sink: FeedEventSink | null
   uid: string | null
   now?: () => number
@@ -62,8 +62,9 @@ export class FeedSession {
     if (!e || !this.deps.sink) return
     try {
       this.deps.sink(e)
-    } catch {
+    } catch (error) {
       // Analytics never take the feed down.
+      logFailure({ code: 'feed.sink.exception', component: 'feed', severity: 'warn', message: `the feed's event sink threw on ${e.event}; that event is lost`, error })
     }
   }
 
@@ -81,40 +82,33 @@ export class FeedSession {
 
   /** A card drew `card`: its local file is counted, and the load's first card sends `view`. */
   cardDrawn (card: SellwildListing | string): void {
-    try {
-      const listing = this.listingOf(card)
-      if (!listing) return
-      const id = listingIdOf(listing)
-      if (id !== null) {
-        if (this.drawn.has(id)) return
-        this.drawn.add(id)
-      }
-      const local = this.load.localTagOf(listing)
-      if (local) this.exposure.noteLocalDrawn(local.kind, local.file)
-      if (!this.viewSent) {
-        this.viewSent = true
-        this.send(viewEvent(this.code))
-      }
-    } catch {
-      // Counting never takes the feed down.
+    const listing = this.listingOf(card)
+    if (!listing) return
+    const id = listingIdOf(listing)
+    if (id !== null) {
+      if (this.drawn.has(id)) return
+      this.drawn.add(id)
+    }
+    const local = this.load.localTagOf(listing)
+    if (local) this.exposure.noteLocalDrawn(local.kind, local.file)
+    if (!this.viewSent) {
+      this.viewSent = true
+      this.send(viewEvent(this.code))
     }
   }
 
   /** A card of `card` became viewable: the feed is seen, a local card counts, and its slice moves the reader on. */
   cardViewable (card: SellwildListing | string): void {
-    try {
-      const listing = this.listingOf(card)
-      if (!listing) return
-      this.cardDrawn(listing)
-      this.exposure.noteFeedSeen()
-      const local = this.load.localTagOf(listing)
-      const id = listingIdOf(listing)
-      if (local && id !== null) this.exposure.noteLocalSeen(local.kind, local.file, id)
-      const file = this.load.stepFileOf(listing)
-      if (file) this.deps.steps.noteSeen(file).catch(() => {})
-    } catch {
-      // Counting never takes the feed down.
-    }
+    const listing = this.listingOf(card)
+    if (!listing) return
+    this.cardDrawn(listing)
+    this.exposure.noteFeedSeen()
+    const local = this.load.localTagOf(listing)
+    const id = listingIdOf(listing)
+    if (local && id !== null) this.exposure.noteLocalSeen(local.kind, local.file, id)
+    const file = this.load.stepFileOf(listing)
+    // noteSeen never rejects: a storage failure is reported inside it.
+    if (file) void this.deps.steps.noteSeen(file)
   }
 
   /**
@@ -123,28 +117,20 @@ export class FeedSession {
    * viewable (once per load). Returns true when this report made it viewable.
    */
   reportVisibility (card: SellwildListing | string, visibleFraction: number, now: number = this.now()): boolean {
-    try {
-      const listing = this.listingOf(card)
-      const id = listing ? listingIdOf(listing) : null
-      if (!listing || id === null) return false
-      if (visibleFraction > 0) this.cardDrawn(listing)
-      if (!this.viewability.report(id, visibleFraction, now)) return false
-      this.cardViewable(listing)
-      return true
-    } catch {
-      return false
-    }
+    const listing = this.listingOf(card)
+    const id = listing ? listingIdOf(listing) : null
+    if (!listing || id === null) return false
+    if (visibleFraction > 0) this.cardDrawn(listing)
+    if (!this.viewability.report(id, visibleFraction, now)) return false
+    this.cardViewable(listing)
+    return true
   }
 
   /** Cards that have now been in view for the full second since their last report; call on a timer while `viewability.pending()`. */
   tick (now: number = this.now()): string[] {
-    try {
-      const ids = this.viewability.tick(now)
-      for (const id of ids) this.cardViewable(id)
-      return ids
-    } catch {
-      return []
-    }
+    const ids = this.viewability.tick(now)
+    for (const id of ids) this.cardViewable(id)
+    return ids
   }
 
   /** The app went to the background (true sends the load's feedView) or came back. */
@@ -160,21 +146,17 @@ export class FeedSession {
 
   private resolve (card: SellwildListing | string): ResolvedLink {
     const listing = this.listingOf(card)
-    const id = listing ? listingIdOf(listing) : String(card)
-    try {
-      if (!listing) throw new Error('unknown listing')
-      const tracker = this.config.remote ? this.config.remote.TRADEDOUBLER : undefined
-      const r = listingUrl(
-        { id: id || '', url: listing.url, dataSourceId: listing.dataSourceId, remote_url: listing.remote_url },
-        this.load.tag,
-        this.code,
-        this.config.bhTag,
-        tracker,
-      )
-      return { url: withWidgetUid(r.url, this.deps.uid), failures: r.failures }
-    } catch {
-      return { url: withWidgetUid(`${PRODUCT_URL}/${id || ''}`, this.deps.uid), failures: [] }
-    }
+    const id = listing ? listingIdOf(listing) : typeof card === 'string' ? card : ''
+    if (!listing) return { url: withWidgetUid(`${PRODUCT_URL}/${id || ''}`, this.deps.uid), failures: [] }
+    const tracker = this.config.remote ? this.config.remote.TRADEDOUBLER : undefined
+    const r = listingUrl(
+      { id: id || '', url: listing.url, dataSourceId: listing.dataSourceId, remote_url: listing.remote_url },
+      this.load.tag,
+      this.code,
+      this.config.bhTag,
+      tracker,
+    )
+    return { url: withWidgetUid(r.url, this.deps.uid), failures: r.failures }
   }
 
   /**
@@ -184,18 +166,14 @@ export class FeedSession {
    */
   tap (card: SellwildListing | string): string {
     const r = this.resolve(card)
-    for (const f of r.failures) this.deps.reporter.report({ code: f.code, component: 'listings', severity: 'warn', message: f.message })
-    try {
-      const listing = this.listingOf(card)
-      if (listing) {
-        const offsite = isOffsite(r.url)
-        const local = this.load.localTagOf(listing)
-        if (local) this.exposure.noteLocalClick(local.kind, local.file, offsite)
-        else this.exposure.noteFeedClick(offsite)
-        this.send(clickEvent(listing, this.config.slug || '', this.code, this.load.tag))
-      }
-    } catch {
-      // Counting never blocks the tap.
+    for (const f of r.failures) logFailure({ code: f.code, component: 'listings', severity: 'warn', message: f.message })
+    const listing = this.listingOf(card)
+    if (listing) {
+      const offsite = isOffsite(r.url)
+      const local = this.load.localTagOf(listing)
+      if (local) this.exposure.noteLocalClick(local.kind, local.file, offsite)
+      else this.exposure.noteFeedClick(offsite)
+      this.send(clickEvent(listing, this.config.slug || '', this.code, this.load.tag))
     }
     return r.url
   }
@@ -204,11 +182,7 @@ export class FeedSession {
   finish (): void {
     if (this.feedViewSent) return
     this.feedViewSent = true
-    try {
-      this.send(feedViewEvent(this.exposure, this.code))
-    } catch {
-      // Never throws.
-    }
+    this.send(feedViewEvent(this.exposure, this.code))
   }
 
   /** How a card draws `card`: a local car (or a slice card beside the cars) shows its place on the price line. */

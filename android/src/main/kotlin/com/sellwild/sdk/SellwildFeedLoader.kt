@@ -1,14 +1,23 @@
 package com.sellwild.sdk
 
+import com.sellwild.sdk.core.Fetch
+import com.sellwild.sdk.core.ListingsParser
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.IdentityHashMap
 
-/** Which local file each mixed-in listing came from, by object identity (a feed listing with the same id is not local). */
+/**
+ * Which local file each mixed-in listing came from, by object identity (a feed listing
+ * with the same id is not local).
+ */
 internal class SellwildLocalTags {
     private val tags = IdentityHashMap<SellwildListing, SellwildLocalTag>()
 
@@ -21,6 +30,7 @@ internal class SellwildLocalTags {
 }
 
 /** One feed load's result: the listings in order, and what the view needs to count and tag them. */
+@Suppress("LongParameterList") // a plain result holder, one field per thing the view reads
 internal class SellwildFeedLoad(
     val listings: List<SellwildListing>,
     val feedUrl: String,
@@ -52,10 +62,10 @@ internal class SellwildFeedLoad(
  * open to the feed as it was. Network, storage, randomness and time are
  * injected, so the whole flow runs in JVM tests.
  */
+@Suppress("LongParameterList", "TooManyFunctions") // every seam injected for JVM tests; one helper per spec step
 internal class SellwildFeedLoader(
     private val fetcher: SellwildFetcher,
     private val steps: SellwildSliceSteps,
-    private val reporter: SellwildFailureReporter,
     private val readerId: String?,
     private val geoState: () -> String?,
     private val rng: () -> Double = { Math.random() },
@@ -81,6 +91,7 @@ internal class SellwildFeedLoader(
 
     private val sliceReads = HashMap<SellwildLocalKind, String>()
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod") // the web's load order, step by step (spec 2-4)
     suspend fun load(config: SellwildConfig): Result<SellwildFeedLoad> {
         val url = config.effectiveListingsUrl
         val primary = SellwildAPIClient.fetchPrimaryListings(fetcher, url, onPrimaryHeaders, delayMs)
@@ -93,18 +104,20 @@ internal class SellwildFeedLoader(
         val sliceCount = SellwildFeedSlices.sliceCountOf(SellwildJs.remoteValue(remote, "SLICE_COUNT"))
         val baseTag = SellwildFeedTag.base(primary.config["rv"] as? String)
 
-        val localized = runCatching { SellwildLocalizedListings.resolve(config) }.getOrNull()
+        val localized = SellwildLocalizedListings.resolve(config)
         val localEveryN = localized?.let { SellwildLocalizedListings.everyN(it.frequency) } ?: 0
-        val cars = runCatching { SellwildLocalFeeds.carsIntegration(SellwildJs.remoteValue(remote, "LOCAL_CAR_LANES"), rng) }.getOrNull()
-        val geo = runCatching { geoState() }.getOrNull()
+        val cars = SellwildLocalFeeds.carsIntegration(SellwildJs.remoteValue(remote, "LOCAL_CAR_LANES"), rng)
+        val geo = geoState()
 
         return coroutineScope {
             val slices = if (slicesOn) async { withSlices(url, primary.listings, code, sliceCount) } else null
-            val ipState = if (localized != null && localEveryN > 0) SellwildLocalizedListings.resolveState(localized, geo) else null
+            val ipState = localized?.takeIf { localEveryN > 0 }?.let { SellwildLocalizedListings.resolveState(it, geo) }
             val sports = if (localized != null && ipState != null) async { stateSide(localized, ipState) } else null
             val carsState = cars?.let { SellwildLocalizedListings.normState(geo) }
             val carSide = if (cars != null && carsState != null) carSide(cars, carsState) else null
-            val carsMain = carSide?.let { side -> async { side.first() } }
+            // No async inside a stdlib lambda here or below: Android lint's compose detector
+            // cannot read the stdlib's metadata there and fails the lint run.
+            val carsMain = if (carSide != null) async { carSide.first() } else null
 
             val sliced = slices?.await() ?: SliceResult(primary.listings, baseTag, emptyMap())
             var listings = sliced.listings
@@ -116,7 +129,9 @@ internal class SellwildFeedLoader(
             if (carsMain != null && cars != null) {
                 val c = carsMain.await()
                 tags.tag(c.list, SellwildLocalKind.CARS, c.arm)
-                c.list?.let { listings = SellwildLocalFeeds.insertEveryNth(listings, it, everyNth(cars.frequency), ::idOf) }
+                c.list?.let {
+                    listings = SellwildLocalFeeds.insertEveryNth(listings, it, everyNth(cars.frequency), ::idOf)
+                }
             }
             val more: (suspend () -> List<SellwildListing>)? = carSide?.let { side ->
                 suspend {
@@ -146,13 +161,18 @@ internal class SellwildFeedLoader(
 
     // ── Feed slices (section 2) ──────────────────────────────────────────────
 
-    internal data class SliceResult(val listings: List<SellwildListing>, val tag: SellwildFeedTag, val sliceOf: Map<String, String>)
+    internal data class SliceResult(
+        val listings: List<SellwildListing>,
+        val tag: SellwildFeedTag,
+        val sliceOf: Map<String, String>,
+    )
 
     /**
      * The reader's next [count] slices of the pub's manifest, joined in pick
      * order with repeated ids dropped, or [control] tagged fallback when the
      * manifest or first slice cannot be shown. Never throws.
      */
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount") // spec 2: one fallback per miss, as the web reads
     internal suspend fun withSlices(
         feedUrl: String,
         control: List<SellwildListing>,
@@ -160,13 +180,21 @@ internal class SellwildFeedLoader(
         count: Int,
     ): SliceResult {
         val validCode = SellwildFeedSlices.isPubCode(pubCode)
-        fun fallback(url: String, reason: String, ms: Long?): SliceResult {
-            reporter.report(
-                "feed.slice.missing", "feed", "warn",
+        fun fallback(url: String, reason: String, ms: Long?, error: Throwable? = null): SliceResult {
+            logFeedWarning(
+                SellwildFailureCode.FEED_SLICE_MISSING,
+                SellwildFailureComponent.FEED,
                 "slice not used ($reason); reader shown the feed file, tagged fallback",
                 mapOf("reason" to reason, "file" to SellwildFeedSlices.urlFileName(url), "ms" to ms),
+                error = error,
             )
-            val tag = SellwildFeedTag(SellwildFeedSlices.EXPERIMENT, SellwildFeedTag.FALLBACK, "", if (validCode) pubCode else "")
+            val tag =
+                SellwildFeedTag(
+                    SellwildFeedSlices.EXPERIMENT,
+                    SellwildFeedTag.FALLBACK,
+                    "",
+                    if (validCode) pubCode else ""
+                )
             return SliceResult(control, tag, emptyMap())
         }
         return try {
@@ -179,19 +207,19 @@ internal class SellwildFeedLoader(
                 is SellwildFetch.Timeout -> return fallback(mUrl, "timeout", nowMs() - start)
                 else -> return fallback(mUrl, "manifest", nowMs() - start)
             }
-            val ids = steps.pickSlices(SellwildFeedSlices.stepKey(pubCode), SellwildFeedSlices.manifestSliceIds(manifest), readerId, count, rng)
+            val ids = steps.pickSlices(
+                SellwildFeedSlices.stepKey(pubCode),
+                SellwildFeedSlices.manifestSliceIds(manifest),
+                readerId,
+                count,
+                rng
+            )
             if (ids.isEmpty()) return fallback(mUrl, "no-slices", null)
 
             coroutineScope {
                 // The extras start with the first; one that misses is left out, unreported.
-                val extras = ids.drop(1).map { id ->
-                    async {
-                        when (val f = fetcher.fetch(SellwildFeedSlices.sliceUrl(feedUrl, id), SellwildFeedSlices.FETCH_MS, false)) {
-                            is SellwildFetch.Body -> feedListings(SellwildJs.parse(f.text))
-                            else -> null
-                        }
-                    }
-                }
+                val extras = ArrayList<Deferred<SliceFile?>>()
+                for (extra in ids.drop(1)) extras.add(async { extraSlice(feedUrl, extra) })
                 val id = ids[0]
                 val sUrl = SellwildFeedSlices.sliceUrl(feedUrl, id)
                 start = nowMs()
@@ -235,13 +263,22 @@ internal class SellwildFeedLoader(
                 add(first.listings, id)
                 more.forEachIndexed { k, list -> add(list?.listings, ids[k + 1]) }
                 val manifestRv = (manifest as? JSONObject)?.opt("rv") as? String
-                val rv = manifestRv ?: first.rv ?: ""
+                val rv = manifestRv ?: first.rv.orEmpty()
                 SliceResult(rs, SellwildFeedTag(SellwildFeedSlices.EXPERIMENT, id, rv, pubCode), sliceOf)
             }
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Throwable) {
-            fallback(feedUrl, "fetch", null)
+        } catch (t: Throwable) {
+            fallback(feedUrl, "fetch", null, t)
+        }
+    }
+
+    /** An extra slice's file, or null when it misses (left out, unreported). */
+    private suspend fun extraSlice(feedUrl: String, id: String): SliceFile? {
+        val sliceUrl = SellwildFeedSlices.sliceUrl(feedUrl, id)
+        return when (val f = fetcher.fetch(sliceUrl, SellwildFeedSlices.FETCH_MS, false)) {
+            is SellwildFetch.Body -> feedListings(SellwildJs.parse(f.text))
+            else -> null
         }
     }
 
@@ -249,10 +286,11 @@ internal class SellwildFeedLoader(
     private class SliceFile(val listings: List<SellwildListing>, val rv: String?)
 
     /** A slice file is a feed file: its listings are `result.rs`. */
+    @Suppress("ReturnCount") // guard clauses: no result, no rs, no listings
     private fun feedListings(json: Any?): SliceFile? {
         val result = (json as? JSONObject)?.optJSONObject("result") ?: return null
         val rs = result.optJSONArray("rs") ?: return null
-        val listings = SellwildListingParser.listings(rs)
+        val listings = ListingsParser.listings(rs)
         if (listings.isEmpty()) return null
         return SliceFile(listings, result.optJSONObject("config")?.opt("rv") as? String)
     }
@@ -268,9 +306,13 @@ internal class SellwildFeedLoader(
         val r = SellwildLocalFeeds.sliceReadOf(fetcher.fetch(url, SellwildLocalFeeds.FETCH_MS, false), stage)
         if (r is SellwildLocalFeeds.SliceRead.Miss && r.broken != null) {
             val what = if (stage == 'm') "manifest" else "file"
-            reporter.report(
-                if (r.broken == "http") "localized.slice.http" else "localized.slice.parse",
-                "localized", "warn",
+            logFeedWarning(
+                if (r.broken == "http") {
+                    SellwildFailureCode.LOCALIZED_SLICE_HTTP
+                } else {
+                    SellwildFailureCode.LOCALIZED_SLICE_PARSE
+                },
+                SellwildFailureComponent.LOCALIZED,
                 "${src.lane} slice $what broken; numbered file shown",
                 mapOf("kind" to src.kind.name.lowercase(), "stage" to what),
                 r.status,
@@ -286,7 +328,11 @@ internal class SellwildFeedLoader(
             is SellwildLocalFeeds.SliceRead.Miss -> emptyList<String>() to r.why
             is SellwildLocalFeeds.SliceRead.Ok -> {
                 val ids = SellwildLocalFeeds.manifestSlices(r.value, src.lane, src.state)
-                if (ids == null) emptyList<String>() to "mnone" else steps.pickSlices(src.key, ids, readerId, n, rng) to null
+                if (ids == null) {
+                    emptyList<String>() to "mnone"
+                } else {
+                    steps.pickSlices(src.key, ids, readerId, n, rng) to null
+                }
             }
         }
     }
@@ -295,7 +341,13 @@ internal class SellwildFeedLoader(
      * Slice [id]'s file, counted as the id; else [fallback]. The load's own
      * slice ([main]) notes why it was or was not shown (pf_cr / pf_lr).
      */
-    private suspend fun sliceFileOr(src: SliceSource, id: String?, main: Boolean, manifestMiss: String?, fallback: suspend () -> LocalFile): LocalFile {
+    private suspend fun sliceFileOr(
+        src: SliceSource,
+        id: String?,
+        main: Boolean,
+        manifestMiss: String?,
+        fallback: suspend () -> LocalFile
+    ): LocalFile {
         val url = id?.let { src.sliceUrl(it) }
         if (id == null || url == null) {
             if (main) note(src.kind, manifestMiss)
@@ -303,13 +355,20 @@ internal class SellwildFeedLoader(
         }
         val r = readSliceJson(url, 's', src)
         val list = (r as? SellwildLocalFeeds.SliceRead.Ok)?.let { sliceListings(it.value) }
-        if (main) note(src.kind, if (list != null) "ok" else if (r is SellwildLocalFeeds.SliceRead.Miss) r.why else "sempty")
+        if (main) {
+            val why = when {
+                list != null -> "ok"
+                r is SellwildLocalFeeds.SliceRead.Miss -> r.why
+                else -> "sempty"
+            }
+            note(src.kind, why)
+        }
         return if (list != null) LocalFile(list, id) else fallback()
     }
 
     private fun sliceListings(json: Any?): List<SellwildListing>? {
         val rs = (json as? JSONObject)?.optJSONObject("result")?.optJSONArray("rs") ?: return null
-        return SellwildListingParser.listings(rs).ifEmpty { null }
+        return ListingsParser.listings(rs).ifEmpty { null }
     }
 
     /** A localized or car file's listings, or null when it did not load. */
@@ -330,40 +389,86 @@ internal class SellwildFeedLoader(
         }
         return when (val f = first) {
             is SellwildFetch.Body -> {
-                val root = runCatching { org.json.JSONObject(f.text) }.getOrNull()
-                if (root == null) {
-                    reporter.report("localized.fetch.parse", "localized", "warn", "local listings file is not JSON; feed shown without it", file)
-                    null
-                } else {
-                    if ((root.optJSONObject("result") ?: root).optJSONArray("rs") == null) {
-                        reporter.report("localized.parse.invalid", "localized", "warn", "localized JSON has no result.rs list", file)
-                    }
-                    SellwildListingParser.parse(root).listings
+                val root = try {
+                    JSONObject(f.text)
+                } catch (e: org.json.JSONException) {
+                    localWarning(
+                        SellwildFailureCode.LOCALIZED_FETCH_PARSE,
+                        "local listings file is not JSON; feed shown without it",
+                        file,
+                        error = e
+                    )
+                    return null
                 }
+                if ((root.optJSONObject("result") ?: root).optJSONArray("rs") == null) {
+                    localWarning(
+                        SellwildFailureCode.LOCALIZED_PARSE_INVALID,
+                        "localized JSON has no result.rs list",
+                        file
+                    )
+                }
+                ListingsParser.parse(root).listings
             }
             is SellwildFetch.Http -> {
-                if (f.status != 403 && f.status != 404) {
-                    reporter.report("localized.fetch.http", "localized", "warn", "local listings file answered with an HTTP error; feed shown without it", file, f.status)
+                if (!Fetch.isMissingStateCache(f.status)) {
+                    localWarning(
+                        SellwildFailureCode.LOCALIZED_FETCH_HTTP,
+                        "local listings file answered with an HTTP error; feed shown without it",
+                        file,
+                        f.status,
+                    )
                 }
                 null
             }
-            SellwildFetch.Network -> {
-                reporter.report("localized.fetch.network", "localized", "warn", "local listings file did not answer; feed shown without it", file)
+            is SellwildFetch.Network -> {
+                localWarning(
+                    SellwildFailureCode.LOCALIZED_FETCH_NETWORK,
+                    "local listings file did not answer; feed shown without it",
+                    file,
+                    error = f.error
+                )
                 null
             }
             SellwildFetch.Timeout -> null
         }
     }
 
+    private fun localWarning(
+        code: String,
+        message: String,
+        file: Map<String, Any?>,
+        status: Int? = null,
+        error: Throwable? = null,
+    ) =
+        logFeedWarning(code, SellwildFailureComponent.LOCALIZED, message, file, status, error)
+
+    /** Reading a localized file threw something other than a miss: it is left out, and reported. */
+    private fun localThrew(t: Throwable, what: String) =
+        localWarning(
+            SellwildFailureCode.LOCALIZED_FETCH_EXCEPTION,
+            "$what threw; the feed shows without it",
+            emptyMap(),
+            error = t
+        )
+
     private suspend fun sliceThrew(src: SliceSource, t: Throwable, fallback: suspend () -> LocalFile): LocalFile {
         if (t is CancellationException) throw t
-        reporter.report(
-            "localized.slice.exception", "localized", "warn",
+        logFeedWarning(
+            SellwildFailureCode.LOCALIZED_SLICE_EXCEPTION,
+            SellwildFailureComponent.LOCALIZED,
             "${src.lane} slice threw; numbered or state file shown",
-            mapOf("kind" to src.kind.name.lowercase(), "error" to t.javaClass.simpleName),
+            mapOf("kind" to src.kind.name.lowercase()),
+            error = t,
         )
         note(src.kind, "x")
-        return try { fallback() } catch (c: CancellationException) { throw c } catch (_: Throwable) { noFile }
+        return try {
+            fallback()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Throwable) {
+            localThrew(e, "${src.lane} fallback file")
+            noFile
+        }
     }
 
     /**
@@ -376,7 +481,9 @@ internal class SellwildFeedLoader(
         val slice = SellwildLocalFeeds.rotationSlice(localized.slices, readerId, nowMs(), rng)
         val file: suspend () -> LocalFile = {
             LocalFile(
-                listingsAt(SellwildLocalizedListings.buildCacheUrl(localized.baseUrl, localized.urlTemplate, state, slice)),
+                listingsAt(
+                    SellwildLocalizedListings.buildCacheUrl(localized.baseUrl, localized.urlTemplate, state, slice)
+                ),
                 SellwildLocalFeeds.localFileId(state, slice),
             )
         }
@@ -390,8 +497,17 @@ internal class SellwildFeedLoader(
                 SellwildLocalFeeds.sportsManifestUrl(localized, state),
             ) { SellwildLocalFeeds.sportsSliceUrl(localized, it) }
             val numbered: suspend () -> LocalFile = {
-                val n = steps.pickNumberedFile(src.key, SellwildLocalFeeds.SPORTS_FILES, readerId, { k -> SellwildLocalFeeds.localFileId(state, k) }, rng)
-                val list = listingsAt(SellwildLocalizedListings.buildCacheUrl(localized.baseUrl, localized.urlTemplate, state, n))
+                val n = steps.pickNumberedFile(
+                    src.key,
+                    SellwildLocalFeeds.SPORTS_FILES,
+                    readerId,
+                    { k -> SellwildLocalFeeds.localFileId(state, k) },
+                    rng
+                )
+                val list =
+                    listingsAt(
+                        SellwildLocalizedListings.buildCacheUrl(localized.baseUrl, localized.urlTemplate, state, n)
+                    )
                 if (!list.isNullOrEmpty()) LocalFile(list, SellwildLocalFeeds.localFileId(state, n)) else file()
             }
             try {
@@ -402,7 +518,8 @@ internal class SellwildFeedLoader(
             }
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            localThrew(t, "the state's localized file")
             noFile
         }
     }
@@ -425,8 +542,14 @@ internal class SellwildFeedLoader(
             SellwildLocalFeeds.carManifestUrl(cars.lane, state),
         ) { SellwildLocalFeeds.carSliceUrl(cars.lane, it) }
         fun numbered(n: Int?): suspend () -> LocalFile = {
-            if (n == null) noFile
-            else LocalFile(listingsAt(SellwildLocalFeeds.carsFileUrl(cars, state, n)), SellwildLocalFeeds.localCarsFileId(cars.lane, state, n))
+            if (n == null) {
+                noFile
+            } else {
+                LocalFile(
+                    listingsAt(SellwildLocalFeeds.carsFileUrl(cars, state, n)),
+                    SellwildLocalFeeds.localCarsFileId(cars.lane, state, n)
+                )
+            }
         }
         var picks: List<String>? = null
         val pickLock = Any()
@@ -449,15 +572,20 @@ internal class SellwildFeedLoader(
                 val ids = synchronized(pickLock) { picks } ?: picked().first
                 val next = SellwildLocalFeeds.nextSlices(slice, cars.slices, SellwildLocalFeeds.EXTRA_CAR_SLICES)
                 coroutineScope {
+                    val files = ArrayList<Deferred<LocalFile>>()
                     if (ids.isNotEmpty()) {
-                        ids.drop(1).mapIndexed { i, id -> async { sliceFileOr(src, id, false, null, numbered(next.getOrNull(i))) } }.map { it.await() }
+                        for ((i, id) in ids.drop(1).withIndex()) {
+                            files.add(async { sliceFileOr(src, id, false, null, numbered(next.getOrNull(i))) })
+                        }
                     } else {
-                        next.map { n -> async { numbered(n)() } }.map { it.await() }
+                        for (n in next) files.add(async { numbered(n)() })
                     }
+                    files.awaitAll()
                 }
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                localThrew(t, "the house cards' extra car files")
                 emptyList()
             }
         }
@@ -472,10 +600,12 @@ internal class SellwildFeedLoader(
         fun idOf(listing: SellwildListing): String? = listing.id.takeIf { it.isNotEmpty() }
 
         /** Slots between local listings for a percent: 25 is every 4th, 0 off, 100 or more every slot. */
-        fun everyNth(percent: Double): Int {
-            if (!(percent > 0)) return 0
-            if (percent >= 100) return 1
-            return maxOf(1, Math.round(100.0 / percent).toInt())
+        fun everyNth(percent: Double): Int = when {
+            !(percent > 0) -> 0
+            percent >= ALL_PERCENT -> 1
+            else -> maxOf(1, Math.round(ALL_PERCENT / percent).toInt())
         }
+
+        private const val ALL_PERCENT = 100.0
     }
 }

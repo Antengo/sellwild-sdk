@@ -2,11 +2,15 @@
 // section 8). Injected, so the loader runs in tests with no network. Never
 // throws: every outcome is a FetchResult.
 
-/** What one GET gave: a 2xx body, another status, no answer, or no answer in time. */
+/**
+ * What one GET gave: a 2xx body, another status, no answer (with what the
+ * fetch threw, when it threw), or no answer in time. The caller reports it
+ * with its own code: the fetcher cannot tell a listings file from a slice.
+ */
 export type FetchResult =
   | { kind: 'body', text: string, headers: Record<string, string> }
   | { kind: 'http', status: number }
-  | { kind: 'network' }
+  | { kind: 'network', error?: unknown }
   | { kind: 'timeout' }
 
 /** One GET with a deadline. `noCache` asks every cache on the way for a fresh copy. Must not throw (the loader guards anyway). */
@@ -24,6 +28,23 @@ interface ResponseLike {
 
 type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<ResponseLike>
 
+/** One GET as a FetchResult: what the fetch threw (or its body read) is `network`, with the error. Never rejects. */
+async function getOnce (f: FetchLike, url: string, init: Record<string, unknown>): Promise<FetchResult> {
+  try {
+    const res = await f(url, init)
+    if (!res.ok) return { kind: 'http', status: res.status }
+    const headers: Record<string, string> = {}
+    const get = res.headers && typeof res.headers.get === 'function' ? res.headers.get.bind(res.headers) : null
+    for (const name of GEO_HEADERS) {
+      const v = get ? get(name) : null
+      if (v) headers[name] = v
+    }
+    return { kind: 'body', text: await res.text(), headers }
+  } catch (error) {
+    return { kind: 'network', error }
+  }
+}
+
 /**
  * The real fetcher over `fetch` (the global one unless given). Past the
  * deadline it answers `timeout` at once and aborts the request where the
@@ -31,69 +52,49 @@ type FetchLike = (url: string, init?: Record<string, unknown>) => Promise<Respon
  */
 export function createFetchFetcher (fetchImpl?: FetchLike): FeedFetcher {
   return (url, timeoutMs, noCache) => new Promise<FetchResult>((resolve) => {
+    const f = fetchImpl || (globalThis as { fetch?: FetchLike }).fetch
+    if (typeof f !== 'function') {
+      resolve({ kind: 'network' })
+      return
+    }
     let done = false
-    let timer: ReturnType<typeof setTimeout> | undefined
     const finish = (r: FetchResult) => {
       if (done) return
       done = true
-      if (timer !== undefined) clearTimeout(timer)
+      clearTimeout(timer)
       resolve(r)
     }
-    try {
-      const f = fetchImpl || (globalThis as { fetch?: FetchLike }).fetch
-      if (typeof f !== 'function') {
-        finish({ kind: 'network' })
-        return
-      }
-      const Abort = (globalThis as { AbortController?: new () => { signal: unknown, abort: () => void } }).AbortController
-      const controller = typeof Abort === 'function' ? new Abort() : null
-      timer = setTimeout(() => {
-        finish({ kind: 'timeout' })
-        try { controller?.abort() } catch { /* the answer is already given */ }
-      }, timeoutMs)
-      const headers: Record<string, string> = { Accept: 'application/json' }
-      if (noCache) {
-        headers['Cache-Control'] = 'no-cache'
-        headers.Pragma = 'no-cache'
-      }
-      f(url, { method: 'GET', headers, ...(controller ? { signal: controller.signal } : {}) })
-        .then((res) => {
-          if (!res.ok) {
-            finish({ kind: 'http', status: res.status })
-            return
-          }
-          const got: Record<string, string> = {}
-          for (const name of GEO_HEADERS) {
-            try {
-              const v = res.headers && typeof res.headers.get === 'function' ? res.headers.get(name) : null
-              if (v) got[name] = v
-            } catch { /* a header that cannot be read is absent */ }
-          }
-          return res.text().then((text) => finish({ kind: 'body', text, headers: got }))
-        })
-        .catch(() => finish({ kind: 'network' }))
-    } catch {
-      finish({ kind: 'network' })
+    const Abort = (globalThis as { AbortController?: new () => { signal: unknown, abort: () => void } }).AbortController
+    const controller = typeof Abort === 'function' ? new Abort() : null
+    const timer = setTimeout(() => {
+      finish({ kind: 'timeout' })
+      if (controller) controller.abort()
+    }, timeoutMs)
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (noCache) {
+      headers['Cache-Control'] = 'no-cache'
+      headers.Pragma = 'no-cache'
     }
+    void getOnce(f, url, { method: 'GET', headers, ...(controller ? { signal: controller.signal } : {}) }).then(finish)
   })
 }
 
-/** A fetcher call that cannot throw or reject, whatever the injected one does. */
+/** A fetcher call that cannot throw or reject, whatever the injected one does: a throw or junk reads as `network`. */
 export async function safeFetch (fetcher: FeedFetcher, url: string, timeoutMs: number, noCache: boolean): Promise<FetchResult> {
   try {
     const r = await fetcher(url, timeoutMs, noCache)
     return r && typeof r === 'object' && typeof r.kind === 'string' ? r : { kind: 'network' }
-  } catch {
-    return { kind: 'network' }
+  } catch (error) {
+    return { kind: 'network', error }
   }
 }
 
-/** JSON text as a value, or `{ ok: false }` when it is not JSON. */
-export function parseJson (text: string): { ok: true, value: unknown } | { ok: false } {
+/** JSON text as a value, or `{ ok: false, error }` when it is not JSON (the caller reports it). */
+export function parseJson (text: string): { ok: true, value: unknown } | { ok: false, error: unknown } {
   try {
     return { ok: true, value: JSON.parse(text) }
-  } catch {
-    return { ok: false }
+  } catch (error) {
+    return { ok: false, error }
   }
 }
 
@@ -113,7 +114,8 @@ export function isRetryable (r: FetchResult): boolean {
 
 /**
  * A feed GET, tried once more FEED_RETRY_MS after a retryable miss, that time
- * skipping caches (a body cut off part way can sit in one). Never rejects.
+ * skipping caches (a body cut off part way can sit in one). Never rejects
+ * unless `delay` does (the default cannot).
  */
 export async function fetchWithRetry (
   fetcher: FeedFetcher,
@@ -123,9 +125,7 @@ export async function fetchWithRetry (
 ): Promise<{ result: FetchResult, attempts: number }> {
   const first = await safeFetch(fetcher, url, timeoutMs, false)
   if (!isRetryable(first)) return { result: first, attempts: 1 }
-  try {
-    await delay(FEED_RETRY_MS)
-  } catch { /* a delay that throws still retries */ }
+  await delay(FEED_RETRY_MS)
   return { result: await safeFetch(fetcher, url, timeoutMs, true), attempts: 2 }
 }
 

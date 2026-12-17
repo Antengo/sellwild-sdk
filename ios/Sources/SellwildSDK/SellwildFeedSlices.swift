@@ -25,7 +25,8 @@ struct SellwildFeedTag: Equatable {
 
     /// The plain feed: base, control, the file's rv.
     static func base(rv: String?) -> SellwildFeedTag {
-        SellwildFeedTag(swx: SellwildFeedSlices.baseExperiment, swr: SellwildFeedSlices.controlArm, swv: rv ?? "", swc: nil, rv: rv)
+        SellwildFeedTag(swx: SellwildFeedSlices.baseExperiment, swr: SellwildFeedSlices.controlArm,
+                        swv: rv ?? "", swc: nil, rv: rv)
     }
 
     /// The click tag for a sellwild.com link (the web's `armQuery`).
@@ -151,7 +152,8 @@ enum SellwildFeedSlices {
     /// (also `-avif-` / `-rss-`) gives `<code>`, the main feed `_main`; any
     /// other URL its last path part, `.json` dropped.
     static func feedCode(_ url: String) -> String {
-        if let re = try? NSRegularExpression(pattern: "listings-img-data-sm(?:-(?:avif|rss))?(?:-([^/?#]+))?(?:[?#]|$)"),
+        let feedFile = "listings-img-data-sm(?:-(?:avif|rss))?(?:-([^/?#]+))?(?:[?#]|$)"
+        if let re = try? NSRegularExpression(pattern: feedFile),
            let m = re.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) {
             if let r = Range(m.range(at: 1), in: url) { return String(url[r]) }
             return "_main"
@@ -162,7 +164,8 @@ enum SellwildFeedSlices {
             path.removeSubrange(r)
         }
         let last = path.split(separator: "/").last.map(String.init) ?? ""
-        let noJson = last.replacingOccurrences(of: "\\.json$", with: "", options: [.regularExpression, .caseInsensitive])
+        let noJson = last.replacingOccurrences(of: "\\.json$", with: "",
+                                               options: [.regularExpression, .caseInsensitive])
         let clean = noJson.replacingOccurrences(of: "[^A-Za-z0-9._-]+", with: "-", options: .regularExpression)
         return String(clean.prefix(maxFeedCode))
     }

@@ -1,5 +1,6 @@
 package com.sellwild.sdk
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,7 +14,9 @@ internal sealed class SellwildFetch {
     /** A 2xx body. [headers] holds the response headers the feed reads (lower-case names). */
     data class Body(val text: String, val headers: Map<String, String> = emptyMap()) : SellwildFetch()
     data class Http(val status: Int) : SellwildFetch()
-    object Network : SellwildFetch()
+
+    /** No answer: [error] says why (DNS, offline, TLS, a URL that is not http(s), ...). */
+    data class Network(val error: Throwable? = null) : SellwildFetch()
     object Timeout : SellwildFetch()
 }
 
@@ -27,12 +30,16 @@ internal fun interface SellwildFetcher {
  * is the caller's: past it the call returns [SellwildFetch.Timeout] at once,
  * and the connection's own timeouts end the blocked thread soon after.
  */
-internal object SellwildHttpFetcher : SellwildFetcher {
+@Suppress("InjectDispatcher") // the default; tests and the API client pass their own through on()
+internal object SellwildHttpFetcher : HttpFetcher(Dispatchers.IO) {
+    /** The same fetcher running its GETs on [dispatcher] (tests run them in place). */
+    fun on(dispatcher: CoroutineDispatcher): SellwildFetcher = HttpFetcher(dispatcher)
+}
 
-    /** The response headers the feed reads (the CloudFront viewer geo). */
-    private val HEADERS = listOf("CloudFront-Viewer-Country-Region", "CloudFront-Viewer-Country")
+/** [SellwildHttpFetcher] on any dispatcher. */
+internal open class HttpFetcher(dispatcher: CoroutineDispatcher) : SellwildFetcher {
 
-    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val io = CoroutineScope(SupervisorJob() + dispatcher)
 
     override suspend fun fetch(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch {
         val call = io.async { blockingGet(url, timeoutMs, noCache) }
@@ -41,6 +48,7 @@ internal object SellwildHttpFetcher : SellwildFetcher {
         return result ?: SellwildFetch.Timeout
     }
 
+    @Suppress("SwallowedException") // a socket timeout is the Timeout answer, which the caller reports
     private fun blockingGet(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch = try {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.requestMethod = "GET"
@@ -52,17 +60,30 @@ internal object SellwildHttpFetcher : SellwildFetcher {
             connection.setRequestProperty("Cache-Control", "no-cache")
         }
         val status = connection.responseCode
-        if (status !in 200..299) {
+        if (status in HTTP_OK) {
+            SellwildFetch.Body(connection.inputStream.bufferedReader().use { it.readText() }, headersOf(connection))
+        } else {
+            // Drain the error body so the socket goes back to the pool. The answer is the
+            // status either way, and the caller reports it; a drain that fails changes nothing.
             runCatching { connection.errorStream?.use { it.readBytes() } }
             SellwildFetch.Http(status)
-        } else {
-            val headers = HashMap<String, String>()
-            for (name in HEADERS) connection.getHeaderField(name)?.let { headers[name.lowercase()] = it }
-            SellwildFetch.Body(connection.inputStream.bufferedReader().use { it.readText() }, headers)
         }
     } catch (_: java.net.SocketTimeoutException) {
+        // The deadline passed: a Timeout carries no error.
         SellwildFetch.Timeout
-    } catch (_: Throwable) {
-        SellwildFetch.Network
+    } catch (e: Exception) {
+        // Handed to the caller, which reports it with its own code (listings.fetch.network, ...).
+        SellwildFetch.Network(e)
+    }
+
+    /** The response headers the feed reads, by lower-case name. */
+    private fun headersOf(connection: HttpURLConnection): Map<String, String> =
+        HEADERS.mapNotNull { name -> connection.getHeaderField(name)?.let { name.lowercase() to it } }.toMap()
+
+    private companion object {
+        val HTTP_OK = 200..299
+
+        /** The response headers the feed reads (the CloudFront viewer geo). */
+        val HEADERS = listOf("CloudFront-Viewer-Country-Region", "CloudFront-Viewer-Country")
     }
 }

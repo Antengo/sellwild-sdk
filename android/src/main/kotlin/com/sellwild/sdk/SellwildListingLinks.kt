@@ -7,6 +7,9 @@ import org.json.JSONObject
  * `withWidgetUid` (`src/core/customizations/urls.ts`; spec/FEED-PARITY.md
  * section 5). Pure: no android.net.Uri, so it runs in JVM tests.
  */
+// The byte values of percent-encoding and the URL parts are WHATWG URL's, matched
+// by the spec vectors; one small helper per link rule.
+@Suppress("MagicNumber", "TooManyFunctions")
 internal object SellwildListingLinks {
 
     const val PRODUCT_URL = "https://sellwild.com/product"
@@ -17,10 +20,12 @@ internal object SellwildListingLinks {
     const val DEFAULT_TRACKER_SITE = "3505126"
 
     /** Codes of the failures a link reports (spec section 9). */
-    const val INVALID = "listings.item_url.invalid"
+    const val INVALID = com.sellwild.sdk.failures.SellwildFailureCode.LISTINGS_ITEM_URL_INVALID
 
-    private val CAR_DEALER_LINK = Regex("^https?://([a-z0-9-]+\\.)*lotlinx\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
-    private val SPORTS_SHOP_LINK = Regex("^https?://([a-z0-9-]+\\.)*sportserver\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
+    private val CAR_DEALER_LINK =
+        Regex("^https?://([a-z0-9-]+\\.)*lotlinx\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
+    private val SPORTS_SHOP_LINK =
+        Regex("^https?://([a-z0-9-]+\\.)*sportserver\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
     private val SELLWILD_LINK = Regex("^https://(www\\.)?sellwild\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
     private val SELLWILD_HOST = Regex("(^|\\.)sellwild\\.com$", RegexOption.IGNORE_CASE)
     private val DEALER_TAG = Regex("^[a-z0-9_-]{1,40}$", RegexOption.IGNORE_CASE)
@@ -77,6 +82,7 @@ internal object SellwildListingLinks {
     /** The click tracker's site for the sports shop: the widget's own (remote `TRADEDOUBLER`), else Sellwild's. */
     fun trackerSite(setting: Any?): String = ownTrackerSite(setting) ?: DEFAULT_TRACKER_SITE
 
+    @Suppress("ReturnCount") // guard clauses: no setting, turned off
     private fun ownTrackerSite(setting: Any?): String? {
         val obj = (if (setting is String) SellwildJs.parse(setting) else setting) as? JSONObject ?: return null
         if (SellwildJs.flag(obj.opt("disabled"), false)) return null
@@ -94,7 +100,11 @@ internal object SellwildListingLinks {
 
     /** The `sw=<feedTag>` part of a sellwild.com product link; no tag reads as base, control, ''. */
     fun armQuery(tag: SellwildFeedTag?): String =
-        "&sw=${SellwildFeedHash.feedTag(tag?.swx?.ifEmpty { null } ?: SellwildFeedTag.BASE, tag?.swr?.ifEmpty { null } ?: SellwildFeedTag.CONTROL, tag?.swv.orEmpty())}"
+        "&sw=${SellwildFeedHash.feedTag(
+            tag?.swx?.ifEmpty { null } ?: SellwildFeedTag.BASE,
+            tag?.swr?.ifEmpty { null } ?: SellwildFeedTag.CONTROL,
+            tag?.swv.orEmpty()
+        )}"
 
     /**
      * A listing's tap URL:
@@ -106,14 +116,27 @@ internal object SellwildListingLinks {
      * A link that is not http(s) is refused: the product page instead, and a
      * `listings.item_url.invalid` failure.
      */
-    fun listingUrl(listing: Input, tag: SellwildFeedTag?, partnerCode: String, bhTag: String?, tracker: Any?): Resolved {
+    fun listingUrl(
+        listing: Input,
+        tag: SellwildFeedTag?,
+        partnerCode: String,
+        bhTag: String?,
+        tracker: Any?
+    ): Resolved {
         val resolved = resolve(listing, tag, partnerCode, bhTag, tracker)
         if (isWebLink(resolved.url)) return resolved
         val product = resolve(listing.copy(url = null, remoteUrl = null), tag, partnerCode, bhTag, tracker)
         return Resolved(product.url, listOf(INVALID to "listing url refused: not an http(s) link"))
     }
 
-    private fun resolve(listing: Input, tag: SellwildFeedTag?, partnerCode: String, bhTag: String?, tracker: Any?): Resolved {
+    @Suppress("ReturnCount") // spec 5: one return per link rule, in the web's order
+    private fun resolve(
+        listing: Input,
+        tag: SellwildFeedTag?,
+        partnerCode: String,
+        bhTag: String?,
+        tracker: Any?,
+    ): Resolved {
         val url = listing.url?.takeIf { it.isNotEmpty() }
         if (url != null && isCarDealerUrl(url)) return Resolved(dealerTaggedUrl(url, partnerCode))
         if (url != null && isSportsShopUrl(url)) return Resolved(trackerClickUrl(url, trackerSite(tracker)))
@@ -127,7 +150,11 @@ internal object SellwildListingLinks {
         if (listing.dataSourceId == CAR_DEALER_DATA_SOURCE && remote != null) {
             return Resolved(if (isCarDealerUrl(remote)) dealerTaggedUrl(remote, partnerCode) else remote)
         }
-        val tda = if (listing.dataSourceId == SPORTS_SHOP_DATA_SOURCE) ownTrackerSite(tracker)?.let { "&tda=$it" }.orEmpty() else ""
+        val tda = if (listing.dataSourceId == SPORTS_SHOP_DATA_SOURCE) {
+            ownTrackerSite(tracker)?.let { "&tda=$it" }.orEmpty()
+        } else {
+            ""
+        }
         return Resolved("$PRODUCT_URL/${listing.id}?p=$partnerCode&utm_source=$partnerCode${armQuery(tag)}$tda")
     }
 
@@ -140,23 +167,34 @@ internal object SellwildListingLinks {
         val hash = url.indexOf('#')
         val head = if (hash < 0) url else url.substring(0, hash)
         val q = head.indexOf('?')
-        val params = if (q < 0) mutableListOf() else head.substring(q + 1).split('&')
-            .filter { it.isNotEmpty() && !Regex("^sw_wuid(=|$)").containsMatchIn(it) }.toMutableList()
+        val params = if (q < 0) {
+            mutableListOf()
+        } else {
+            head.substring(q + 1).split('&')
+                .filter { it.isNotEmpty() && !Regex("^sw_wuid(=|$)").containsMatchIn(it) }.toMutableList()
+        }
         params.add("sw_wuid=${encodeURIComponent(uid)}")
-        return "${if (q < 0) head else head.substring(0, q)}?${params.joinToString("&")}${if (hash < 0) "" else url.substring(hash)}"
+        val base = if (q < 0) head else head.substring(0, q)
+        val fragment = if (hash < 0) "" else url.substring(hash)
+        return "$base?${params.joinToString("&")}$fragment"
     }
 
     // ── URL helpers (the WHATWG URL / URLSearchParams behaviour the web relies on) ──
 
     private data class HttpUrl(val origin: String, val path: String, val query: String?, val fragment: String?)
 
+    @Suppress("ReturnCount") // guard clauses: not http(s), no host
     private fun parseHttp(url: String): HttpUrl? {
         val m = HTTP_URL.find(url) ?: return null
         val scheme = m.groupValues[1].lowercase()
         val authority = m.groupValues[2]
         if (authority.isEmpty()) return null
         val at = authority.lastIndexOf('@')
-        val host = if (at < 0) authority.lowercase() else authority.substring(0, at + 1) + authority.substring(at + 1).lowercase()
+        val host = if (at < 0) {
+            authority.lowercase()
+        } else {
+            authority.substring(0, at + 1) + authority.substring(at + 1).lowercase()
+        }
         val path = m.groupValues[3].ifEmpty { "/" }
         val query = m.groups[4]?.value?.substring(1)
         val fragment = m.groups[5]?.value
@@ -166,7 +204,11 @@ internal object SellwildListingLinks {
     private fun parsePairs(query: String?): MutableList<Pair<String, String>> =
         query.orEmpty().split('&').filter { it.isNotEmpty() }.map { part ->
             val eq = part.indexOf('=')
-            if (eq < 0) formDecode(part) to "" else formDecode(part.substring(0, eq)) to formDecode(part.substring(eq + 1))
+            if (eq < 0) {
+                formDecode(part) to ""
+            } else {
+                formDecode(part.substring(0, eq)) to formDecode(part.substring(eq + 1))
+            }
         }.toMutableList()
 
     private fun serialize(u: HttpUrl, pairs: List<Pair<String, String>>): String {
@@ -180,6 +222,7 @@ internal object SellwildListingLinks {
      * cannot be parsed as absolute (a relative link). A non-http(s) absolute
      * link is returned with the pair appended (it is refused later anyway).
      */
+    @Suppress("ReturnCount") // relative, non-http(s), then the WHATWG set
     fun setSearchParam(url: String, key: String, value: String): String? {
         val u = parseHttp(url)
         if (u == null) {
@@ -187,7 +230,8 @@ internal object SellwildListingLinks {
             val hash = url.indexOf('#')
             val head = if (hash < 0) url else url.substring(0, hash)
             val sep = if (head.contains('?')) "&" else "?"
-            return head + sep + "${formEncode(key)}=${formEncode(value)}" + (if (hash < 0) "" else url.substring(hash))
+            val fragment = if (hash < 0) "" else url.substring(hash)
+            return head + sep + "${formEncode(key)}=${formEncode(value)}" + fragment
         }
         val pairs = parsePairs(u.query)
         val first = pairs.indexOfFirst { it.first == key }
@@ -200,12 +244,18 @@ internal object SellwildListingLinks {
         return serialize(u, pairs)
     }
 
-    /** `new URL(url)` with every search param whose name matches [drop] deleted; the URL as parsed when none does. */
+    /**
+     * `new URL(url)` with every search param whose name matches [drop] deleted; the URL
+     * as parsed when none does.
+     */
     fun removeSearchParams(url: String, drop: (String) -> Boolean): String? {
         val u = parseHttp(url) ?: return null
         val pairs = parsePairs(u.query)
-        if (pairs.none { drop(it.first) }) return u.origin + u.path + (u.query?.let { "?$it" } ?: "") + u.fragment.orEmpty()
-        return serialize(u, pairs.filterNot { drop(it.first) })
+        return if (pairs.none { drop(it.first) }) {
+            u.origin + u.path + u.query?.let { "?$it" }.orEmpty() + u.fragment.orEmpty()
+        } else {
+            serialize(u, pairs.filterNot { drop(it.first) })
+        }
     }
 
     /** application/x-www-form-urlencoded, as URLSearchParams writes it. */
@@ -254,8 +304,11 @@ internal object SellwildListingLinks {
         for (b in s.toByteArray(Charsets.UTF_8)) {
             val c = b.toInt() and 0xFF
             val ch = c.toChar()
-            if (c < 0x80 && (ch.isLetterOrDigit() || ch in "-_.!~*'()")) out.append(ch)
-            else out.append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
+            if (c < 0x80 && (ch.isLetterOrDigit() || ch in "-_.!~*'()")) {
+                out.append(ch)
+            } else {
+                out.append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
+            }
         }
         return out.toString()
     }

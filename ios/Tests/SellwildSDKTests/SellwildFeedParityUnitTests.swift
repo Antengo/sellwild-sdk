@@ -33,7 +33,8 @@ final class SellwildFeedParityUnitTests: XCTestCase {
     func testMatchesWholeStringOnly() {
         XCTAssertTrue(SellwildJSValue.matches("s-a1", "^s-[a-z0-9]{1,12}$"))
         XCTAssertFalse(SellwildJSValue.matches("s-a1\n", "^s-[a-z0-9]{1,12}$"))
-        XCTAssertEqual(SellwildJSValue.urlFileName("https://x.example/slices/pubs/examplepub.json?a=1#b"), "examplepub.json")
+        XCTAssertEqual(SellwildJSValue.urlFileName("https://x.example/slices/pubs/examplepub.json?a=1#b"),
+                       "examplepub.json")
         XCTAssertEqual(SellwildJSValue.urlFileName("nofolder"), "nofolder")
     }
 
@@ -62,7 +63,8 @@ final class SellwildFeedParityUnitTests: XCTestCase {
 
     func testStepSlicesEdges() {
         XCTAssertEqual(SellwildFeedSlices.stepSlices([], start: 3, step: 2, n: 2), [])
-        XCTAssertEqual(SellwildFeedSlices.stepSlices(["s-a", "s-b"], start: 0, step: -5, n: 1), ["s-a"], "a negative step reads as 0")
+        XCTAssertEqual(SellwildFeedSlices.stepSlices(["s-a", "s-b"], start: 0, step: -5, n: 1), ["s-a"],
+                       "a negative step reads as 0")
         XCTAssertEqual(SellwildFeedSlices.stepSlices(["s-a", "s-b"], start: -1, step: 0, n: 1), ["s-b"])
         XCTAssertEqual(SellwildFeedSlices.sliceStart(count: 0, readerId: "x", rng: { 0.5 }), 0)
         XCTAssertEqual(SellwildFeedSlices.sliceStart(count: 4, readerId: "   ", rng: { 0.5 }), 2, "a blank id is no id")
@@ -71,12 +73,15 @@ final class SellwildFeedParityUnitTests: XCTestCase {
     func testRotationSliceEdges() {
         XCTAssertNil(SellwildFeedSlices.rotationSlice(slices: nil, readerId: "a", nowMs: 0, rng: { 0 }))
         XCTAssertEqual(SellwildFeedSlices.rotationSlice(slices: 10, readerId: nil, nowMs: 0, rng: { 0.35 }), 4)
-        XCTAssertEqual(SellwildFeedSlices.rotationSlice(slices: 10, readerId: nil, nowMs: 3_600_000, rng: { 0.35 }), 5, "one file on each hour")
+        XCTAssertEqual(SellwildFeedSlices.rotationSlice(slices: 10, readerId: nil, nowMs: 3_600_000, rng: { 0.35 }), 5,
+                       "one file on each hour")
     }
 
     func testFeedTagClickTag() {
-        XCTAssertEqual(SellwildFeedTag.base(rv: "d0").clickTag, SellwildFeedHash.feedTag(experiment: "base", arm: "control", rv: "d0"))
-        XCTAssertEqual(SellwildFeedTag(rv: "d0").clickTag, SellwildFeedHash.feedTag(experiment: "base", arm: "control", rv: "d0"),
+        XCTAssertEqual(SellwildFeedTag.base(rv: "d0").clickTag,
+                       SellwildFeedHash.feedTag(experiment: "base", arm: "control", rv: "d0"))
+        XCTAssertEqual(SellwildFeedTag(rv: "d0").clickTag,
+                       SellwildFeedHash.feedTag(experiment: "base", arm: "control", rv: "d0"),
                        "no experiment: the file's rv")
         XCTAssertEqual(SellwildFeedTag(swx: "slices", swr: "s-a1", swv: nil, rv: "ignored").clickTag,
                        SellwildFeedHash.feedTag(experiment: "slices", arm: "s-a1", rv: ""))
@@ -89,28 +94,37 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertNil(SellwildStateSlices.carManifestUrl(lane: "examplecars", state: "TEX"))
         XCTAssertNil(SellwildStateSlices.carSliceUrl(lane: "examplecars", id: "Bad Id"))
         let base = "https://cache.sellwild.com"
-        XCTAssertEqual(SellwildStateSlices.sportsManifestUrl(baseUrl: base, urlTemplate: SellwildStateSlices.sportsTemplate, state: "OR"),
+        let sports = SellwildStateSlices.sportsTemplate
+        XCTAssertEqual(SellwildStateSlices.sportsManifestUrl(baseUrl: base, urlTemplate: sports, state: "OR"),
                        "https://cache.sellwild.com/sports-slices/states/or.json")
-        XCTAssertEqual(SellwildStateSlices.sportsSliceUrl(baseUrl: base + "/", urlTemplate: SellwildStateSlices.sportsTemplate, id: "sports-or-1"),
+        XCTAssertEqual(SellwildStateSlices.sportsSliceUrl(baseUrl: base + "/", urlTemplate: sports, id: "sports-or-1"),
                        "https://cache.sellwild.com/sports-slices/s/sports-or-1.json")
-        XCTAssertNil(SellwildStateSlices.sportsManifestUrl(baseUrl: base, urlTemplate: "other-{state}.json", state: "OR"))
-        XCTAssertNil(SellwildStateSlices.sportsSliceUrl(baseUrl: base, urlTemplate: SellwildStateSlices.sportsTemplate, id: "-bad"))
-        XCTAssertEqual(SellwildStateSlices.cacheUrl(baseUrl: "https://a.example/", urlTemplate: "/f-{STATE}.json", state: "TX", slice: 7),
+        XCTAssertNil(SellwildStateSlices.sportsManifestUrl(baseUrl: base, urlTemplate: "other-{state}.json",
+                                                           state: "OR"))
+        XCTAssertNil(SellwildStateSlices.sportsSliceUrl(baseUrl: base, urlTemplate: sports, id: "-bad"))
+        XCTAssertEqual(SellwildStateSlices.cacheUrl(baseUrl: "https://a.example/", urlTemplate: "/f-{STATE}.json",
+                                                    state: "TX", slice: 7),
                        "https://a.example/f-tx-7.json")
-        XCTAssertEqual(SellwildStateSlices.cacheUrl(baseUrl: "https://a.example", urlTemplate: "f-{state}.json", state: "TX", slice: nil),
+        XCTAssertEqual(SellwildStateSlices.cacheUrl(baseUrl: "https://a.example", urlTemplate: "f-{state}.json",
+                                                    state: "TX", slice: nil),
                        "https://a.example/f-tx.json")
-        XCTAssertEqual(SellwildStateSlices.cacheUrl(baseUrl: "https://a.example/", urlTemplate: "f-{state}.json", state: "TX", slice: nil),
+        XCTAssertEqual(SellwildStateSlices.cacheUrl(baseUrl: "https://a.example/", urlTemplate: "f-{state}.json",
+                                                    state: "TX", slice: nil),
                        "https://a.example/f-tx.json")
         XCTAssertNil(SellwildStateSlices.localFileId(state: "!!", slice: nil))
         XCTAssertNil(SellwildStateSlices.localCarsFileId(lane: "Bad", state: "tx", slice: 1))
     }
 
     func testManifestSlicesRejects() {
-        XCTAssertNil(SellwildStateSlices.manifestSlices(["v": true, "lane": "x", "state": "tx", "slices": ["a"]], lane: "x", state: "tx"))
-        XCTAssertNil(SellwildStateSlices.manifestSlices(["v": 1, "lane": "x", "state": "tx", "slices": ["Bad Id"]], lane: "x", state: "tx"))
+        XCTAssertNil(SellwildStateSlices.manifestSlices(["v": true, "lane": "x", "state": "tx", "slices": ["a"]],
+                                                        lane: "x", state: "tx"))
+        XCTAssertNil(SellwildStateSlices.manifestSlices(["v": 1, "lane": "x", "state": "tx", "slices": ["Bad Id"]],
+                                                        lane: "x", state: "tx"))
         XCTAssertNil(SellwildStateSlices.manifestSlices(["v": 1, "lane": "x", "state": "tx"], lane: "x", state: "tx"))
         XCTAssertNil(SellwildStateSlices.manifestSlices([["v": 1]], lane: "x", state: "tx"))
-        XCTAssertEqual(SellwildStateSlices.manifestSlices(["v": 1, "lane": "x", "state": "TX", "slices": ["a-1", 3]], lane: "x", state: "tx"), ["a-1"])
+        XCTAssertEqual(SellwildStateSlices.manifestSlices(["v": 1, "lane": "x", "state": "TX", "slices": ["a-1", 3]],
+                                                          lane: "x", state: "tx"),
+                       ["a-1"])
     }
 
     func testCarPercentAndLanes() {
@@ -119,10 +133,14 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertEqual(SellwildStateSlices.localCarsPercent(250), 100)
         XCTAssertEqual(SellwildStateSlices.localCarsPercent("x"), 0)
         XCTAssertEqual(SellwildStateSlices.localCarLanes("not json"), [])
-        XCTAssertEqual(SellwildStateSlices.localCarLanes([["lane": "a", "percent": 80], ["lane": "a", "percent": 80], "x"]),
+        XCTAssertEqual(SellwildStateSlices.localCarLanes([["lane": "a", "percent": 80], ["lane": "a", "percent": 80],
+                                                          "x"]),
                        [SellwildCarLane(lane: "a", percent: 100)])
         XCTAssertNil(SellwildStateSlices.localCarsIntegration([], rng: { 0 }))
-        let one = SellwildStateSlices.localCarsIntegration([["lane": "examplecars", "percent": 20]], rng: { XCTFail("one lane: no draw"); return 0 })
+        let one = SellwildStateSlices.localCarsIntegration([["lane": "examplecars", "percent": 20]], rng: {
+            XCTFail("one lane: no draw")
+            return 0
+        })
         XCTAssertEqual(one?.lane, "examplecars")
         XCTAssertEqual(one?.frequency, 20)
     }
@@ -134,12 +152,15 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertEqual(SellwildStateSlices.insertEveryNth([String](), ["a"], everyN: 1, id: { $0 }), [])
         XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1"], [String](), everyN: 1, id: { $0 }), ["1"])
         // A secondary item with no id is left out.
-        XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1", "2"], ["", "b"], everyN: 1, id: { $0.isEmpty ? nil : $0 }), ["b", "1", "2"])
+        XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1", "2"], ["", "b"], everyN: 1,
+                                                          id: { $0.isEmpty ? nil : $0 }),
+                       ["b", "1", "2"])
     }
 
     func testInsertShuffledShufflesThenInserts() {
         // rng 0 always swaps with index 0: [a, b, c] -> [b, c, a].
-        let out = SellwildStateSlices.insertShuffled(["1", "2", "3", "4"], ["a", "b", "c"], everyN: 2, rng: { 0 }, id: { $0 })
+        let out = SellwildStateSlices.insertShuffled(["1", "2", "3", "4"], ["a", "b", "c"], everyN: 2,
+                                                     rng: { 0 }, id: { $0 })
         XCTAssertEqual(out, ["1", "b", "2", "c", "3", "a", "4"])
         XCTAssertEqual(Set(out).count, out.count, "no listing twice")
         XCTAssertEqual(SellwildStateSlices.shuffle([1], rng: { 0.99 }), [1])
@@ -158,58 +179,63 @@ final class SellwildFeedParityUnitTests: XCTestCase {
 
     // MARK: Links
 
-    func testRefusedLinkOpensTheProductPageAndSaysWhy() {
-        let listing = makeListing("17", ["url": " JavaScript:alert(1)"])
+    func testRefusedLinkOpensTheProductPageAndSaysWhy() throws {
+        let listing = try makeListing("17", ["url": " JavaScript:alert(1)"])
         let out = SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: "bh-1")
         XCTAssertTrue(out.url.hasPrefix("https://sellwild.com/product/17?p=examplepub&utm_source=examplepub&sw="))
-        XCTAssertEqual(out.failure?.code, "listings.item_url.invalid")
-        let data = makeListing("18", ["url": "data:text/html,x"])
+        XCTAssertEqual(out.failure?.code, .listingsItemUrlInvalid)
+        let data = try makeListing("18", ["url": "data:text/html,x"])
         XCTAssertNotNil(SellwildListingLinks.listingUrl(data, tag: nil, partnerCode: "examplepub", bhTag: nil).failure)
     }
 
-    func testRelativeLinkCannotBeTaggedAndIsRefused() {
-        let listing = makeListing("19", ["url": "/product/19"])
+    func testRelativeLinkCannotBeTaggedAndIsRefused() throws {
+        let listing = try makeListing("19", ["url": "/product/19"])
         let out = SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: "bh-1")
         XCTAssertTrue(out.url.hasPrefix("https://sellwild.com/product/19?"))
-        XCTAssertEqual(out.failure?.code, "listings.item_url.invalid")
+        XCTAssertEqual(out.failure?.code, .listingsItemUrlInvalid)
     }
 
-    func testOwnUrlWithoutTagIsKept() {
-        let listing = makeListing("20", ["url": "https://shop.example/x?a=b c"])
+    func testOwnUrlWithoutTagIsKept() throws {
+        let listing = try makeListing("20", ["url": "https://shop.example/x?a=b c"])
         XCTAssertEqual(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: "").url,
                        "https://shop.example/x?a=b c")
         XCTAssertNil(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: nil).failure)
     }
 
-    func testBhTagReplacesAndEncodesLikeTheWeb() {
-        let listing = makeListing("21", ["url": "https://Shop.Example?tag=old&q=a%20b&tag=two#top"])
+    func testBhTagReplacesAndEncodesLikeTheWeb() throws {
+        let listing = try makeListing("21", ["url": "https://Shop.Example?tag=old&q=a%20b&tag=two#top"])
         XCTAssertEqual(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: "bh 2").url,
                        "https://shop.example/?tag=bh+2&q=a+b#top")
     }
 
-    func testRemoteUrlOnlyForDataSource31() {
-        let other = makeListing("22", ["dataSourceId": "7", "remote_url": "https://dealer.example/x"])
-        XCTAssertTrue(SellwildListingLinks.listingUrl(other, tag: nil, partnerCode: "examplepub", bhTag: nil).url.hasPrefix("https://sellwild.com/product/22"))
-        let dealer = makeListing("23", ["dataSourceId": 31, "remote_url": "https://dealer.example/x"])
-        XCTAssertEqual(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil).url, "https://dealer.example/x")
+    func testRemoteUrlOnlyForDataSource31() throws {
+        let other = try makeListing("22", ["dataSourceId": "7", "remote_url": "https://dealer.example/x"])
+        XCTAssertTrue(SellwildListingLinks.listingUrl(other, tag: nil, partnerCode: "examplepub", bhTag: nil).url
+            .hasPrefix("https://sellwild.com/product/22"))
+        let dealer = try makeListing("23", ["dataSourceId": 31, "remote_url": "https://dealer.example/x"])
+        XCTAssertEqual(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil).url,
+                       "https://dealer.example/x")
     }
 
-    func testAffiliateSiteOnProductLink() {
-        let listing = makeListing("24", ["dataSourceId": "35"])
+    func testAffiliateSiteOnProductLink() throws {
+        let listing = try makeListing("24", ["dataSourceId": "35"])
         let own = SellwildListingLinks.Tradedoubler.from(remote: "{\"siteId\": 123}")
         XCTAssertEqual(own.site, "123")
-        XCTAssertTrue(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: nil, tradedoubler: own).url.hasSuffix("&tda=123"))
+        XCTAssertTrue(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: nil,
+                                                      tradedoubler: own).url.hasSuffix("&tda=123"))
         let off = SellwildListingLinks.Tradedoubler.from(remote: ["siteId": "123", "disabled": true])
         XCTAssertEqual(off.site, SellwildListingLinks.tradedoublerDefaultSite)
-        XCTAssertFalse(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: nil, tradedoubler: off).url.contains("tda="))
+        XCTAssertFalse(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: nil,
+                                                       tradedoubler: off).url.contains("tda="))
         XCTAssertNil(SellwildListingLinks.Tradedoubler.from(remote: ["siteId": "12a"]).ownSite)
         XCTAssertNil(SellwildListingLinks.Tradedoubler.from(remote: nil).ownSite)
         XCTAssertNil(SellwildListingLinks.Tradedoubler.from(remote: ["siteId": true]).ownSite)
     }
 
-    func testPartnerCodeIsEncodedInProductLink() {
-        let listing = makeListing("25")
-        XCTAssertTrue(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "a b", bhTag: nil).url.contains("p=a%20b&"))
+    func testPartnerCodeIsEncodedInProductLink() throws {
+        let listing = try makeListing("25")
+        XCTAssertTrue(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "a b", bhTag: nil).url
+            .contains("p=a%20b&"))
     }
 
     func testDealerTagKeepsAnUnparseableLink() {
@@ -218,8 +244,10 @@ final class SellwildFeedParityUnitTests: XCTestCase {
 
     func testWidgetUidOnlyOnHttpsSellwild() {
         XCTAssertEqual(SellwildListingLinks.withWidgetUid("http://sellwild.com/p", uid: "u"), "http://sellwild.com/p")
-        XCTAssertEqual(SellwildListingLinks.withWidgetUid("https://shop.sellwild.com/p", uid: "u"), "https://shop.sellwild.com/p")
-        XCTAssertEqual(SellwildListingLinks.withWidgetUid("https://sellwild.com/p?sw_wuid&a=1", uid: "u"), "https://sellwild.com/p?a=1&sw_wuid=u")
+        XCTAssertEqual(SellwildListingLinks.withWidgetUid("https://shop.sellwild.com/p", uid: "u"),
+                       "https://shop.sellwild.com/p")
+        XCTAssertEqual(SellwildListingLinks.withWidgetUid("https://sellwild.com/p?sw_wuid&a=1", uid: "u"),
+                       "https://sellwild.com/p?a=1&sw_wuid=u")
     }
 
     func testOffsite() {
@@ -232,8 +260,11 @@ final class SellwildFeedParityUnitTests: XCTestCase {
     func testQueryHelpers() {
         XCTAssertNil(SellwildListingLinks.setQueryParam("relative/x", name: "a", value: "b"))
         XCTAssertNil(SellwildListingLinks.removeQueryParams("relative/x", drop: { _ in true }))
-        XCTAssertEqual(SellwildListingLinks.removeQueryParams("https://a.example/x?b=1#f", drop: { _ in false }), "https://a.example/x?b=1#f")
-        XCTAssertEqual(SellwildListingLinks.removeQueryParams("https://a.example/x?utm_a=1", drop: { $0.hasPrefix("utm_") }), "https://a.example/x")
+        XCTAssertEqual(SellwildListingLinks.removeQueryParams("https://a.example/x?b=1#f", drop: { _ in false }),
+                       "https://a.example/x?b=1#f")
+        XCTAssertEqual(SellwildListingLinks.removeQueryParams("https://a.example/x?utm_a=1",
+                                                              drop: { $0.hasPrefix("utm_") }),
+                       "https://a.example/x")
         XCTAssertEqual(SellwildListingLinks.setQueryParam("https://a.example/x?flag&b=1", name: "c", value: "~*"),
                        "https://a.example/x?flag=&b=1&c=%7E*")
         XCTAssertEqual(SellwildListingLinks.encodeURIComponent("a b/é!'()*~"), "a%20b%2F%C3%A9!'()*~")
@@ -245,12 +276,15 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         let url = URL(string: "https://cache.example/x")!
         let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
         let missing = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)
-        XCTAssertNotNil(SellwildURLSessionFetcher.outcome(data: Data("{\"a\":1}".utf8), response: ok, error: nil).json)
-        if case .http(404) = SellwildURLSessionFetcher.outcome(data: Data(), response: missing, error: nil) {} else { XCTFail("404") }
-        if case .bad = SellwildURLSessionFetcher.outcome(data: Data("<html>".utf8), response: ok, error: nil) {} else { XCTFail("bad") }
-        if case .bad = SellwildURLSessionFetcher.outcome(data: nil, response: ok, error: nil) {} else { XCTFail("empty") }
-        if case .network = SellwildURLSessionFetcher.outcome(data: nil, response: nil, error: URLError(.notConnectedToInternet)) {} else { XCTFail("net") }
-        if case .timeout = SellwildURLSessionFetcher.outcome(data: nil, response: nil, error: URLError(.timedOut)) {} else { XCTFail("timeout") }
+        let fetcher = SellwildURLSessionFetcher.self
+        XCTAssertNotNil(fetcher.outcome(data: Data("{\"a\":1}".utf8), response: ok, error: nil).json)
+        if case .http(404) = fetcher.outcome(data: Data(), response: missing, error: nil) {} else { XCTFail("404") }
+        if case .bad = fetcher.outcome(data: Data("<html>".utf8), response: ok, error: nil) {} else { XCTFail("bad") }
+        if case .bad = fetcher.outcome(data: nil, response: ok, error: nil) {} else { XCTFail("empty") }
+        let offline = URLError(.notConnectedToInternet)
+        if case .network = fetcher.outcome(data: nil, response: nil, error: offline) {} else { XCTFail("net") }
+        let timedOut = URLError(.timedOut)
+        if case .timeout = fetcher.outcome(data: nil, response: nil, error: timedOut) {} else { XCTFail("timeout") }
     }
 
     func testOnceClaimsOnce() {

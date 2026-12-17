@@ -25,18 +25,19 @@ final class SellwildFeedAPITests: XCTestCase {
 
     // MARK: Listing tap URL (public API)
 
-    func testTapURLUsesTheParityLinks() {
+    func testTapURLUsesTheParityLinks() throws {
         let uid = SellwildSession.shared.uid
-        XCTAssertEqual(makeListing("5").tapURL(partnerCode: "ExamplePub"),
+        XCTAssertEqual(try makeListing("5").tapURL(partnerCode: "ExamplePub"),
                        "https://sellwild.com/product/5?p=examplepub&utm_source=examplepub&sw=0lfjdj&sw_wuid=\(uid)")
-        XCTAssertTrue(makeListing("6").tapURL(partnerCode: nil)!.contains("p=sellwild&"))
-        XCTAssertEqual(makeListing("7", ["url": "https://shop.example/a"]).tapURL(partnerCode: "examplepub", bhTag: "bh-1"),
+        XCTAssertTrue(try makeListing("6").tapURL(partnerCode: nil)!.contains("p=sellwild&"))
+        let own = try makeListing("7", ["url": "https://shop.example/a"])
+        XCTAssertEqual(own.tapURL(partnerCode: "examplepub", bhTag: "bh-1"),
                        "https://shop.example/a?tag=bh-1")
-        XCTAssertNil(makeListing("").tapURL(partnerCode: "examplepub"))
+        XCTAssertNil(try makeListing("").tapURL(partnerCode: "examplepub"))
     }
 
-    func testListingDecodesLocationText() {
-        XCTAssertEqual(makeListing("1", ["locationText": "Dublin, OH"]).locationText, "Dublin, OH")
-        XCTAssertNil(makeListing("1", ["locationText": 3]).locationText)
+    func testListingDecodesLocationText() throws {
+        XCTAssertEqual(try makeListing("1", ["locationText": "Dublin, OH"]).locationText, "Dublin, OH")
+        XCTAssertNil(try makeListing("1", ["locationText": 3]).locationText)
     }
 }

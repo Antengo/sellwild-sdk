@@ -5,7 +5,8 @@
 
 import type { SellwildConfig, SellwildListing } from '../types'
 import { eventQueue } from '../api'
-import { FailureReporter, type FeedClient, type FeedEventSink } from './failures'
+import { logFailure } from '../failures'
+import type { FeedEventSink } from './events'
 import { createFetchFetcher, type FeedFetcher } from './fetch'
 import { FeedLoader } from './loader'
 import { FeedSession } from './session'
@@ -18,7 +19,6 @@ export * from './slices'
 export * from './local'
 export * from './links'
 export * from './fetch'
-export * from './failures'
 export * from './storage'
 export * from './steps'
 export * from './uid'
@@ -36,8 +36,6 @@ export interface SellwildFeedOptions {
   geoState?: string | null | (() => string | null | undefined | Promise<string | null | undefined>)
   /** The GET the feed uses. Default: global fetch with a deadline. */
   fetcher?: FeedFetcher
-  /** `client` on failure events. Default `rn`. */
-  client?: FeedClient
   rng?: () => number
   now?: () => number
   delay?: (ms: number) => Promise<void>
@@ -51,29 +49,21 @@ export type SellwildFeedResult =
  * Loads the listings feed as the web widget does: the same listings, in the
  * same order, for the same reader, with slices, sports and local cars when
  * remote config turns them on. Never rejects: a feed that cannot be read
- * gives `{ ok: false, error }`.
+ * gives `{ ok: false, error }`. Failures go through logFailure
+ * (contracts/FAILURES.md), each once, at the layer that sees it.
  */
 export async function loadSellwildFeed (config: SellwildConfig, options: SellwildFeedOptions = {}): Promise<SellwildFeedResult> {
   try {
     const defaultSink = !options.sink
     const sink: FeedEventSink | null = options.sink || (config.eventsEnabled === false ? null : (e) => eventQueue.push(e))
-    const code = String(config.partnerCode || '').trim().toLowerCase()
-    const reporter = new FailureReporter(sink, code, options.client || 'rn')
     const storage = options.storage || sharedMemoryStorage
-    const uid = await readReaderId(storage, reporter)
+    const uid = await readReaderId(storage)
     if (defaultSink) eventQueue.setUid(uid)
-    let geoState: string | null = null
-    try {
-      const g = typeof options.geoState === 'function' ? await options.geoState() : options.geoState
-      geoState = typeof g === 'string' && g.trim() ? g : null
-    } catch {
-      geoState = null
-    }
-    const steps = new SliceSteps(storage, reporter)
+    const geoState = await hostGeoState(options.geoState)
+    const steps = new SliceSteps(storage)
     const loader = new FeedLoader({
       fetcher: options.fetcher || createFetchFetcher(),
       steps,
-      reporter,
       readerId: uid,
       geoState,
       rng: options.rng,
@@ -82,9 +72,21 @@ export async function loadSellwildFeed (config: SellwildConfig, options: Sellwil
     })
     const result = await loader.load(config)
     if (!result.ok) return result
-    const session = new FeedSession({ load: result.load, config, steps, reporter, sink, uid, now: options.now })
+    const session = new FeedSession({ load: result.load, config, steps, sink, uid, now: options.now })
     return { ok: true, listings: result.load.listings, session, uid }
   } catch (error) {
+    logFailure({ code: 'feed.load.exception', component: 'feed', message: 'the feed load threw; no listings shown', error })
     return { ok: false, error: error instanceof Error ? error.message : 'feed load failed' }
+  }
+}
+
+/** The host's geo state, two letters or more as given; null when it gives none or its callback throws (reported). */
+async function hostGeoState (given: SellwildFeedOptions['geoState']): Promise<string | null> {
+  try {
+    const g = typeof given === 'function' ? await given() : given
+    return typeof g === 'string' && g.trim() ? g : null
+  } catch (error) {
+    logFailure({ code: 'feed.load.exception', component: 'geo', severity: 'warn', message: "the host's geoState callback threw; the config or feed state is used", error, context: { step: 'geo' } })
+    return null
   }
 }

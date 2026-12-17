@@ -1,0 +1,391 @@
+{
+  "platform": "core",
+  "generatedAt": "2026-12-17T07:08:32.257Z",
+  "tool": "vitest 3.2.7 + @vitest/coverage-v8 3.2.7 (experimentalAstAwareRemapping)",
+  "commands": [
+    "cd core && node_modules/.bin/vitest run --coverage",
+    "cd core && node_modules/.bin/vitest run --coverage --mode whole"
+  ],
+  "gate": {
+    "include": [
+      "src/**"
+    ],
+    "lines": {
+      "covered": 1890,
+      "total": 1890,
+      "pct": 100
+    },
+    "branches": {
+      "covered": 2064,
+      "total": 2064,
+      "pct": 100
+    },
+    "regions": null,
+    "functions": {
+      "covered": 432,
+      "total": 432,
+      "pct": 100
+    },
+    "unmeasured": [],
+    "thresholds": {
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "statements": 100
+    },
+    "thresholdsMet": true,
+    "under": []
+  },
+  "whole": {
+    "include": [
+      "src/**"
+    ],
+    "lines": {
+      "covered": 1890,
+      "total": 1890,
+      "pct": 100
+    },
+    "branches": {
+      "covered": 2064,
+      "total": 2064,
+      "pct": 100
+    },
+    "regions": null,
+    "functions": {
+      "covered": 432,
+      "total": 432,
+      "pct": 100
+    },
+    "unmeasured": []
+  },
+  "excluded": [
+    {
+      "path": "src/types.ts",
+      "reason": "type-only: interfaces and type aliases, compiles to an empty module"
+    }
+  ],
+  "ignoredLines": [],
+  "perFile": [
+    {
+      "path": "src/ads.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 63,
+      "linesTotal": 63,
+      "missedLines": ""
+    },
+    {
+      "path": "src/api.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 66,
+      "linesTotal": 66,
+      "missedLines": ""
+    },
+    {
+      "path": "src/config.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 35,
+      "linesTotal": 35,
+      "missedLines": ""
+    },
+    {
+      "path": "src/debug-log.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 5,
+      "linesTotal": 5,
+      "missedLines": ""
+    },
+    {
+      "path": "src/event-queue.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 66,
+      "linesTotal": 66,
+      "missedLines": ""
+    },
+    {
+      "path": "src/failures/codes.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 1,
+      "linesTotal": 1,
+      "missedLines": ""
+    },
+    {
+      "path": "src/failures/core.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 296,
+      "linesTotal": 296,
+      "missedLines": ""
+    },
+    {
+      "path": "src/failures/index.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 84,
+      "linesTotal": 84,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/events.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 64,
+      "linesTotal": 64,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/fetch.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 48,
+      "linesTotal": 48,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/hash.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 39,
+      "linesTotal": 39,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/index.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 20,
+      "linesTotal": 20,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/links.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 179,
+      "linesTotal": 179,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/loader.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 225,
+      "linesTotal": 225,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/local.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 133,
+      "linesTotal": 133,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/session.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 85,
+      "linesTotal": 85,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/slices.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 39,
+      "linesTotal": 39,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/steps.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 30,
+      "linesTotal": 30,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/storage.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 5,
+      "linesTotal": 5,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/text.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 4,
+      "linesTotal": 4,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/uid.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 20,
+      "linesTotal": 20,
+      "missedLines": ""
+    },
+    {
+      "path": "src/feed/viewability.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 35,
+      "linesTotal": 35,
+      "missedLines": ""
+    },
+    {
+      "path": "src/growthcode.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 88,
+      "linesTotal": 88,
+      "missedLines": ""
+    },
+    {
+      "path": "src/index.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 0,
+      "linesTotal": 0,
+      "missedLines": ""
+    },
+    {
+      "path": "src/json-kind.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 9,
+      "linesTotal": 9,
+      "missedLines": ""
+    },
+    {
+      "path": "src/localized-listings.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 68,
+      "linesTotal": 68,
+      "missedLines": ""
+    },
+    {
+      "path": "src/remote-config.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 102,
+      "linesTotal": 102,
+      "missedLines": ""
+    },
+    {
+      "path": "src/timing/core.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 52,
+      "linesTotal": 52,
+      "missedLines": ""
+    },
+    {
+      "path": "src/timing/index.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 29,
+      "linesTotal": 29,
+      "missedLines": ""
+    },
+    {
+      "path": "src/types.ts",
+      "lines": 100,
+      "branches": 100,
+      "functions": 100,
+      "inGate": false,
+      "linesCovered": 0,
+      "linesTotal": 0,
+      "missedLines": ""
+    }
+  ],
+  "tests": {
+    "exitCode": 0,
+    "passed": true
+  },
+  "runs": {
+    "gate": {
+      "exitCode": 0,
+      "signal": null,
+      "error": null
+    },
+    "whole": {
+      "exitCode": 0,
+      "signal": null,
+      "error": null
+    }
+  },
+  "notes": [
+    "regions is null: V8 coverage of TypeScript has lines, branches, functions and statements, not regions.",
+    "Counts use vitest experimentalAstAwareRemapping: lines and branches come from the source AST, so comments and type-only lines are not counted, and branches in functions that never ran still count as missed.",
+    "gate comes from `vitest run --coverage`, the run that enforces the 95% thresholds. whole and perFile come from `vitest run --coverage --mode whole`, which applies no exclusions."
+  ]
+}

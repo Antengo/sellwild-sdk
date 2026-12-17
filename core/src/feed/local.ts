@@ -6,6 +6,7 @@ import { fnv1a32 } from './hash'
 import { parseJson, type FetchResult } from './fetch'
 import { buildCacheUrl, type LocalizedListingsIntegration } from '../localized-listings'
 import type { SellwildListing } from '../types'
+import { scalarText } from './text'
 
 /** Which local file a listing came from: the reader's state's cars, or a sports (localized) file. */
 export type LocalKind = 'cars' | 'local'
@@ -166,7 +167,9 @@ export function manifestSlices (json: unknown, lane: string, state: string): str
   if (m.v !== STATE_MANIFEST_VERSION || m.lane !== lane || typeof m.state !== 'string' || m.state.toLowerCase() !== state.toLowerCase()) return null
   if (!Array.isArray(m.slices)) return null
   const ids: string[] = []
-  for (const id of m.slices as unknown[]) if (typeof id === 'string' && SLICE_ID.test(id) && ids.indexOf(id) < 0) ids.push(id)
+  for (const id of m.slices as unknown[]) {
+    if (typeof id === 'string' && SLICE_ID.test(id) && ids.indexOf(id) < 0) ids.push(id)
+  }
   return ids.length ? ids : null
 }
 
@@ -255,7 +258,7 @@ export function listingIdOf (listing: unknown): string | null {
  * `primary`) at every `everyN`th place, keeping every listing of `primary`
  * in order: the list grows. Never replaces a feed listing.
  */
-export function insertEveryNth<L> (primary: readonly L[], secondary: readonly L[], everyN: number, idOf: (l: L) => string | null = listingIdOf as (l: L) => string | null): L[] {
+export function insertEveryNth<L> (primary: readonly L[], secondary: readonly L[], everyN: number, idOf: (l: L) => string | null = listingIdOf): L[] {
   if (everyN <= 0 || secondary.length === 0 || primary.length === 0) return primary.slice()
   const ids = new Set<string>()
   for (const l of primary) {
@@ -299,12 +302,12 @@ export function insertShuffled<L> (primary: readonly L[], secondary: readonly L[
 
 /** A title for comparing cars: lower case, letters and digits only. */
 export function titleKey (title: unknown): string {
-  return String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  return scalarText(title || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
 /** A car's kind: the first two words of its title after a leading year, lower case. */
 export function carKind (title: unknown): string {
-  const words = String(title || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
+  const words = scalarText(title || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
   const start = words.length && /^(19|20)\d{2}$/.test(words[0]) ? 1 : 0
   return words.slice(start, start + 2).join(' ')
 }

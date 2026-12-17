@@ -62,32 +62,39 @@ enum SellwildListingLinks {
 
     static func listingUrl(_ listing: SellwildListing, tag: SellwildFeedTag?, partnerCode: String,
                            bhTag: String?, tradedoubler: Tradedoubler = Tradedoubler()) -> Resolved {
-        let resolved = resolve(url: listing.url, remoteUrl: listing.remoteUrl, listing: listing, tag: tag,
-                               partnerCode: partnerCode, bhTag: bhTag, tradedoubler: tradedoubler)
+        let resolved = ownLink(listing, partnerCode: partnerCode, bhTag: bhTag, tradedoubler: tradedoubler)
+            ?? productPage(listing, tag: tag, partnerCode: partnerCode, tradedoubler: tradedoubler)
         if isWebLink(resolved.url) { return resolved }
-        let marketplace = resolve(url: nil, remoteUrl: nil, listing: listing, tag: tag,
-                                  partnerCode: partnerCode, bhTag: bhTag, tradedoubler: tradedoubler)
+        let marketplace = productPage(listing, tag: tag, partnerCode: partnerCode, tradedoubler: tradedoubler)
         return Resolved(url: marketplace.url, failure: SellwildFailure(
-            code: "listings.item_url.invalid", component: "listings",
+            code: .listingsItemUrlInvalid, component: .listings,
             message: "listing url refused: not an http(s) link"))
     }
 
-    private static func resolve(url: String?, remoteUrl: String?, listing: SellwildListing, tag: SellwildFeedTag?,
-                                partnerCode: String, bhTag: String?, tradedoubler: Tradedoubler) -> Resolved {
-        if let url, !url.isEmpty {
+    /// The listing's own link (its url, or a data source 31 dealer link), or
+    /// nil when it has none.
+    private static func ownLink(_ listing: SellwildListing, partnerCode: String, bhTag: String?,
+                                tradedoubler: Tradedoubler) -> Resolved? {
+        if let url = listing.url, !url.isEmpty {
             if isLotlinxUrl(url) { return Resolved(url: lotlinxTaggedUrl(url, partnerCode: partnerCode)) }
             if isSportServerUrl(url) { return Resolved(url: tradedoublerClickUrl(url, site: tradedoubler.site)) }
             guard let bh = bhTag, !bh.isEmpty else { return Resolved(url: url) }
             guard let tagged = setQueryParam(url, name: "tag", value: bh) else {
                 return Resolved(url: url, failure: SellwildFailure(
-                    code: "listings.item_url.invalid", component: "listings",
+                    code: .listingsItemUrlInvalid, component: .listings,
                     message: "listing url cannot be tagged: not an absolute url"))
             }
             return Resolved(url: tagged)
         }
-        if listing.dataSourceId == lotlinxDataSource, let remote = remoteUrl, !remote.isEmpty {
+        if listing.dataSourceId == lotlinxDataSource, let remote = listing.remoteUrl, !remote.isEmpty {
             return Resolved(url: isLotlinxUrl(remote) ? lotlinxTaggedUrl(remote, partnerCode: partnerCode) : remote)
         }
+        return nil
+    }
+
+    /// The listing's sellwild.com product page.
+    private static func productPage(_ listing: SellwildListing, tag: SellwildFeedTag?, partnerCode: String,
+                                    tradedoubler: Tradedoubler) -> Resolved {
         let p = partnerCode.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? partnerCode
         let tda = listing.dataSourceId == sportServerDataSource ? tradedoubler.ownSite.map { "&tda=\($0)" } ?? "" : ""
         let swTag = (tag ?? SellwildFeedTag()).clickTag
@@ -107,12 +114,12 @@ enum SellwildListingLinks {
 
     /// An http(s) link on lotlinx.com or a subdomain.
     static func isLotlinxUrl(_ url: String) -> Bool {
-        url.range(of: "^https?://([a-z0-9-]+\\.)*lotlinx\\.com(?=[/?#]|$)", options: [.regularExpression, .caseInsensitive]) != nil
+        SellwildJSValue.found(url, "^https?://([a-z0-9-]+\\.)*lotlinx\\.com(?=[/?#]|$)", caseInsensitive: true)
     }
 
     /// An http(s) link on sportserver.com or a subdomain.
     static func isSportServerUrl(_ url: String) -> Bool {
-        url.range(of: "^https?://([a-z0-9-]+\\.)*sportserver\\.com(?=[/?#]|$)", options: [.regularExpression, .caseInsensitive]) != nil
+        SellwildJSValue.found(url, "^https?://([a-z0-9-]+\\.)*sportserver\\.com(?=[/?#]|$)", caseInsensitive: true)
     }
 
     // MARK: Rewrites
@@ -136,7 +143,7 @@ enum SellwildListingLinks {
     /// any). Other hosts, and an empty id, give the URL as it is.
     static func withWidgetUid(_ url: String, uid: String) -> String {
         guard !uid.isEmpty,
-              url.range(of: "^https://(www\\.)?sellwild\\.com(?=[/?#]|$)", options: [.regularExpression, .caseInsensitive]) != nil
+              SellwildJSValue.found(url, "^https://(www\\.)?sellwild\\.com(?=[/?#]|$)", caseInsensitive: true)
         else { return url }
         let hash = url.firstIndex(of: "#")
         let head = hash.map { String(url[..<$0]) } ?? url
@@ -191,7 +198,9 @@ enum SellwildListingLinks {
     }
 
     private static func parts(_ url: String) -> Parts? {
-        guard let r = url.range(of: "^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\\s]+", options: .regularExpression) else { return nil }
+        guard let r = url.range(of: "^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\\s]+", options: .regularExpression) else {
+            return nil
+        }
         let origin = String(url[r]).lowercased()
         var rest = String(url[r.upperBound...])
         var fragment = ""

@@ -65,9 +65,10 @@ final class SellwildSliceSteps {
             return n.isFinite && n > 0 && n == n.rounded() && n < Double(Int.max) ? Int(n) : 0
         } catch {
             reporter?.report(SellwildFailure(
-                code: "storage.read.exception", component: "storage",
-                message: "the reader's place in a list of slices could not be read; they start where their id puts them",
-                context: ["op": "slice_step"]))
+                code: .storageReadException, component: .storage,
+                message: "the reader's place in a list of slices could not be read; "
+                    + "they start where their id puts them",
+                context: ["op": "slice_step"], error: error))
             return 0
         }
     }
@@ -79,9 +80,10 @@ final class SellwildSliceSteps {
             try store.set(String(next), forKey: Self.keyPrefix + key)
         } catch {
             reporter?.report(SellwildFailure(
-                code: "storage.write.exception", component: "storage",
-                message: "the reader's place in a list of slices could not be stored; their next feed load starts on the same slice",
-                context: ["op": "slice_step"]))
+                code: .storageWriteException, component: .storage,
+                message: "the reader's place in a list of slices could not be stored; "
+                    + "their next feed load starts on the same slice",
+                context: ["op": "slice_step"], error: error))
         }
     }
 
@@ -89,9 +91,11 @@ final class SellwildSliceSteps {
     /// A reader with no id starts at random: no step is read or kept.
     func pickSlices(key: String, ids: [String], readerId: String?, n: Int, rng: () -> Double) -> [String] {
         guard let readerId, !readerId.isEmpty else {
-            return SellwildFeedSlices.stepSlices(ids, start: SellwildFeedSlices.sliceStart(count: ids.count, readerId: nil, rng: rng), step: 0, n: n)
+            let start = SellwildFeedSlices.sliceStart(count: ids.count, readerId: nil, rng: rng)
+            return SellwildFeedSlices.stepSlices(ids, start: start, step: 0, n: n)
         }
-        let out = SellwildFeedSlices.stepSlices(ids, start: SellwildFeedSlices.sliceStart(count: ids.count, readerId: readerId, rng: rng), step: read(key), n: n)
+        let start = SellwildFeedSlices.sliceStart(count: ids.count, readerId: readerId, rng: rng)
+        let out = SellwildFeedSlices.stepSlices(ids, start: start, step: read(key), n: n)
         for id in out where picked[id] == nil { picked[id] = key }
         return out
     }
@@ -100,7 +104,8 @@ final class SellwildSliceSteps {
     /// shown: `1 + (sliceStart(files, uid) + step) % files`. Its id
     /// (`fileId(n)`) moves the reader on once its cards are seen. No id: a
     /// random file.
-    func pickNumberedFile(key: String, files: Int, readerId: String?, fileId: (Int) -> String?, rng: () -> Double) -> Int {
+    func pickNumberedFile(key: String, files: Int, readerId: String?, fileId: (Int) -> String?,
+                          rng: () -> Double) -> Int {
         guard files > 0 else { return 1 }
         guard let readerId, !readerId.isEmpty else {
             return 1 + SellwildFeedSlices.sliceStart(count: files, readerId: nil, rng: rng)

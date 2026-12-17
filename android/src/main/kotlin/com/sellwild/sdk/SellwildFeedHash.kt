@@ -11,6 +11,7 @@ package com.sellwild.sdk
  * - [hashKey] hashes the UTF-16 code units (JavaScript `charCodeAt`). The
  *   click tag ([feedTag]) uses it.
  */
+@Suppress("MagicNumber") // FNV-1a, UTF-8 and base-36 constants, the web's, matched by the spec vectors
 internal object SellwildFeedHash {
 
     private const val OFFSET = 0x811c9dc5.toInt()
@@ -119,6 +120,7 @@ internal object SellwildJs {
     }
 
     /** On/off settings: booleans, numbers, or text such as `on` / `off`. Anything else is [default]. */
+    @Suppress("ReturnCount") // one return per JSON type, as the web reads
     fun flag(raw: Any?, default: Boolean): Boolean {
         if (isNull(raw) || raw == "") return default
         if (raw is Boolean) return raw

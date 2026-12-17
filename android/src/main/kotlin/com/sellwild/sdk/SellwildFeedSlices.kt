@@ -30,6 +30,7 @@ internal data class SellwildFeedTag(
  * widget's `src/utils/slices.ts` and the pick of `src/core/utils/stateSlices.ts`
  * (spec/FEED-PARITY.md section 2). The fetching lives in [SellwildFeedLoader].
  */
+@Suppress("TooManyFunctions") // one small pure helper per spec 2 rule, each matched by a vector
 internal object SellwildFeedSlices {
 
     const val EXPERIMENT = "slices"
@@ -126,7 +127,7 @@ internal object SellwildFeedSlices {
     fun feedCode(url: String): String {
         FEED_CODE.find(url)?.let { m -> return m.groups[1]?.value?.takeIf { it.isNotEmpty() } ?: "_main" }
         val path = SCHEME_AND_HOST.replaceFirst(url.split('?', '#')[0], "")
-        val last = path.split('/').lastOrNull { it.isNotEmpty() } ?: ""
+        val last = path.split('/').lastOrNull { it.isNotEmpty() }.orEmpty()
         return last.replace(Regex("\\.json$", RegexOption.IGNORE_CASE), "")
             .replace(Regex("[^A-Za-z0-9._-]+"), "-")
             .take(MAX_FEED_CODE)

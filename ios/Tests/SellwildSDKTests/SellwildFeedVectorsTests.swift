@@ -11,7 +11,7 @@ final class SellwildFeedVectorsTests: XCTestCase {
         "fnv1a32", "hashKey", "sliceStart", "stepSlices", "rotationSlice", "everyNth",
         "manifestSliceIds", "manifestSlices", "sliceCountOf", "urls", "localCarLanes",
         "normState", "feedTag", "feedCode", "lotlinxTaggedUrl", "tradedoublerClickUrl",
-        "withWidgetUid", "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId",
+        "withWidgetUid", "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId"
     ]
 
     private let never: () -> Double = { XCTFail("rng must not be called"); return 0 }
@@ -26,72 +26,80 @@ final class SellwildFeedVectorsTests: XCTestCase {
         XCTAssertFalse(cases.isEmpty)
         for c in cases {
             let input = try XCTUnwrap(c["in"] as? String)
-            XCTAssertEqual(SellwildFeedHash.fnv1a32(input), (c["out"] as! NSNumber).uint32Value, input)
+            XCTAssertEqual(SellwildFeedHash.fnv1a32(input), try number(c["out"]).uint32Value, input)
         }
     }
 
     func testHashKey() throws {
         for c in try FeedVectors.cases("hashKey") {
             let input = try XCTUnwrap(c["in"] as? String)
-            XCTAssertEqual(SellwildFeedHash.hashKey(input), (c["out"] as! NSNumber).uint32Value, input)
+            XCTAssertEqual(SellwildFeedHash.hashKey(input), try number(c["out"]).uint32Value, input)
         }
     }
 
     func testSliceStart() throws {
         for c in try FeedVectors.cases("sliceStart") {
-            let count = (c["count"] as! NSNumber).intValue
+            let count = try number(c["count"]).intValue
             let id = c["readerId"] as? String
             XCTAssertEqual(SellwildFeedSlices.sliceStart(count: count, readerId: id, rng: never),
-                           (c["out"] as! NSNumber).intValue, "\(count) \(id ?? "nil")")
+                           try number(c["out"]).intValue, "\(count) \(id ?? "nil")")
         }
     }
 
     func testSliceStartNoId() throws {
         for c in try FeedVectors.cases("sliceStartNoId") {
-            let rng = (c["rng"] as! NSNumber).doubleValue
-            XCTAssertEqual(SellwildFeedSlices.sliceStart(count: (c["count"] as! NSNumber).intValue, readerId: nil, rng: { rng }),
-                           (c["out"] as! NSNumber).intValue)
+            let rng = try number(c["rng"]).doubleValue
+            let count = try number(c["count"]).intValue
+            XCTAssertEqual(SellwildFeedSlices.sliceStart(count: count, readerId: nil, rng: { rng }),
+                           try number(c["out"]).intValue)
         }
     }
 
     func testStepSlices() throws {
         for c in try FeedVectors.cases("stepSlices") {
-            let out = SellwildFeedSlices.stepSlices(c["ids"] as! [String], start: (c["start"] as! NSNumber).intValue,
-                                                    step: (c["step"] as! NSNumber).intValue, n: (c["n"] as! NSNumber).intValue)
-            XCTAssertEqual(out, c["out"] as! [String])
+            let out = SellwildFeedSlices.stepSlices(try cast(c["ids"], [String].self),
+                                                    start: try number(c["start"]).intValue,
+                                                    step: try number(c["step"]).intValue,
+                                                    n: try number(c["n"]).intValue)
+            XCTAssertEqual(out, try cast(c["out"], [String].self))
         }
     }
 
     func testRotationSlice() throws {
         for c in try FeedVectors.cases("rotationSlice") {
-            let out = SellwildFeedSlices.rotationSlice(slices: (c["slices"] as! NSNumber).intValue, readerId: c["readerId"] as? String,
-                                                       nowMs: (c["nowMs"] as! NSNumber).int64Value, rng: never)
+            let out = SellwildFeedSlices.rotationSlice(slices: try number(c["slices"]).intValue,
+                                                       readerId: c["readerId"] as? String,
+                                                       nowMs: try number(c["nowMs"]).int64Value, rng: never)
             XCTAssertEqual(out, (c["out"] as? NSNumber)?.intValue)
         }
     }
 
     func testEveryNth() throws {
         for c in try FeedVectors.cases("everyNth") {
-            XCTAssertEqual(SellwildStateSlices.everyNth((c["in"] as! NSNumber).doubleValue), (c["out"] as! NSNumber).intValue)
+            XCTAssertEqual(SellwildStateSlices.everyNth(try number(c["in"]).doubleValue),
+                           try number(c["out"]).intValue)
         }
     }
 
     func testManifestSliceIds() throws {
         for c in try FeedVectors.cases("manifestSliceIds") {
-            XCTAssertEqual(SellwildFeedSlices.manifestSliceIds(c["in"] is NSNull ? nil : c["in"]), c["out"] as! [String])
+            XCTAssertEqual(SellwildFeedSlices.manifestSliceIds(c["in"] is NSNull ? nil : c["in"]),
+                           try cast(c["out"], [String].self))
         }
     }
 
     func testManifestSlices() throws {
         for c in try FeedVectors.cases("manifestSlices") {
-            let out = SellwildStateSlices.manifestSlices(c["json"], lane: c["lane"] as! String, state: c["state"] as! String)
+            let out = SellwildStateSlices.manifestSlices(c["json"], lane: try cast(c["lane"], String.self),
+                                                         state: try cast(c["state"], String.self))
             XCTAssertEqual(out, c["out"] as? [String])
         }
     }
 
     func testSliceCountOf() throws {
         for c in try FeedVectors.cases("sliceCountOf") {
-            XCTAssertEqual(SellwildFeedSlices.sliceCountOf(c["in"]), (c["out"] as! NSNumber).intValue, "\(String(describing: c["in"]))")
+            XCTAssertEqual(SellwildFeedSlices.sliceCountOf(c["in"]), try number(c["out"]).intValue,
+                           "\(String(describing: c["in"]))")
         }
     }
 
@@ -112,18 +120,20 @@ final class SellwildFeedVectorsTests: XCTestCase {
         let carManifest = URL(string: try XCTUnwrap(urls["carManifestUrl"]))!
         let lane = carManifest.pathComponents[2]
         let state = carManifest.deletingPathExtension().lastPathComponent
-        XCTAssertEqual(SellwildStateSlices.carManifestUrl(lane: lane, state: state.uppercased()), urls["carManifestUrl"])
+        XCTAssertEqual(SellwildStateSlices.carManifestUrl(lane: lane, state: state.uppercased()),
+                       urls["carManifestUrl"])
         let carSlice = URL(string: try XCTUnwrap(urls["carSliceUrl"]))!.deletingPathExtension().lastPathComponent
         XCTAssertEqual(SellwildStateSlices.carSliceUrl(lane: lane, id: carSlice), urls["carSliceUrl"])
-        XCTAssertEqual(SellwildStateSlices.localCarsFileId(lane: lane, state: state.uppercased(), slice: 7), urls["carsFileId"])
+        XCTAssertEqual(SellwildStateSlices.localCarsFileId(lane: lane, state: state.uppercased(), slice: 7),
+                       urls["carsFileId"])
         XCTAssertEqual(SellwildStateSlices.localFileId(state: state, slice: 7), urls["localFileId"])
     }
 
     func testLocalCarLanes() throws {
         for c in try FeedVectors.cases("localCarLanes") {
             let out = SellwildStateSlices.localCarLanes(c["in"] is NSNull ? nil : c["in"])
-            let expected = (c["out"] as! [[String: Any]]).map {
-                SellwildCarLane(lane: $0["lane"] as! String, percent: ($0["percent"] as! NSNumber).doubleValue)
+            let expected = try cast(c["out"], [[String: Any]].self).map {
+                SellwildCarLane(lane: try cast($0["lane"], String.self), percent: try number($0["percent"]).doubleValue)
             }
             XCTAssertEqual(out, expected)
         }
@@ -131,14 +141,14 @@ final class SellwildFeedVectorsTests: XCTestCase {
 
     func testLocalCarsIntegration() throws {
         for c in try FeedVectors.cases("localCarsIntegration") {
-            let rng = (c["rng"] as! NSNumber).doubleValue
+            let rng = try number(c["rng"]).doubleValue
             let out = try XCTUnwrap(SellwildStateSlices.localCarsIntegration(c["setting"], rng: { rng }))
-            let expected = c["out"] as! [String: Any]
+            let expected = try cast(c["out"], [String: Any].self)
             XCTAssertEqual(out.lane, expected["lane"] as? String, "rng \(rng)")
             XCTAssertEqual(out.baseUrl, expected["baseUrl"] as? String)
             XCTAssertEqual(out.urlTemplate, expected["urlTemplate"] as? String)
-            XCTAssertEqual(out.frequency, (expected["frequency"] as! NSNumber).doubleValue)
-            XCTAssertEqual(out.slices, (expected["slices"] as! NSNumber).intValue)
+            XCTAssertEqual(out.frequency, try number(expected["frequency"]).doubleValue)
+            XCTAssertEqual(out.slices, try number(expected["slices"]).intValue)
         }
     }
 
@@ -150,45 +160,54 @@ final class SellwildFeedVectorsTests: XCTestCase {
 
     func testFeedTag() throws {
         for c in try FeedVectors.cases("feedTag") {
-            XCTAssertEqual(SellwildFeedHash.feedTag(experiment: c["experiment"] as! String, arm: c["arm"] as! String, rv: c["rv"] as! String),
-                           c["out"] as? String)
+            let tag = SellwildFeedHash.feedTag(experiment: try cast(c["experiment"], String.self),
+                                               arm: try cast(c["arm"], String.self),
+                                               rv: try cast(c["rv"], String.self))
+            XCTAssertEqual(tag, c["out"] as? String)
         }
     }
 
     func testFeedCode() throws {
         for c in try FeedVectors.cases("feedCode") {
-            XCTAssertEqual(SellwildFeedSlices.feedCode(c["in"] as! String), c["out"] as? String)
+            XCTAssertEqual(SellwildFeedSlices.feedCode(try cast(c["in"], String.self)), c["out"] as? String)
         }
     }
 
     func testDealerTaggedUrl() throws {
         for c in try FeedVectors.cases("lotlinxTaggedUrl") {
-            XCTAssertEqual(SellwildListingLinks.lotlinxTaggedUrl(c["url"] as! String, partnerCode: c["partnerCode"] as! String),
-                           c["out"] as? String)
+            let url = SellwildListingLinks.lotlinxTaggedUrl(try cast(c["url"], String.self),
+                                                            partnerCode: try cast(c["partnerCode"], String.self))
+            XCTAssertEqual(url, c["out"] as? String)
         }
     }
 
     func testAffiliateClickUrl() throws {
         for c in try FeedVectors.cases("tradedoublerClickUrl") {
-            XCTAssertEqual(SellwildListingLinks.tradedoublerClickUrl(c["url"] as! String, site: c["site"] as! String),
+            XCTAssertEqual(SellwildListingLinks.tradedoublerClickUrl(try cast(c["url"], String.self),
+                                                                     site: try cast(c["site"], String.self)),
                            c["out"] as? String)
         }
     }
 
     func testWithWidgetUid() throws {
         for c in try FeedVectors.cases("withWidgetUid") {
-            XCTAssertEqual(SellwildListingLinks.withWidgetUid(c["url"] as! String, uid: c["uid"] as! String), c["out"] as? String)
+            XCTAssertEqual(SellwildListingLinks.withWidgetUid(try cast(c["url"], String.self),
+                                                              uid: try cast(c["uid"], String.self)),
+                           c["out"] as? String)
         }
     }
 
     func testListingUrl() throws {
         for c in try FeedVectors.cases("listingUrl") {
-            let listing = makeListing(json: c["listing"] as! [String: Any])
-            let config = c["config"] as! [String: Any]
-            let theme = c["theme"] as! [String: Any]
-            let tag = config.isEmpty ? nil : SellwildFeedTag(swx: config["swx"] as? String, swr: config["swr"] as? String,
-                                                            swv: config["swv"] as? String, swc: nil, rv: config["rv"] as? String)
-            let out = SellwildListingLinks.listingUrl(listing, tag: tag, partnerCode: theme["partnerCode"] as! String,
+            let listing = try makeListing(json: try cast(c["listing"], [String: Any].self))
+            let config = try cast(c["config"], [String: Any].self)
+            let theme = try cast(c["theme"], [String: Any].self)
+            let tag = config.isEmpty ? nil : SellwildFeedTag(swx: config["swx"] as? String,
+                                                            swr: config["swr"] as? String,
+                                                            swv: config["swv"] as? String, swc: nil,
+                                                            rv: config["rv"] as? String)
+            let out = SellwildListingLinks.listingUrl(listing, tag: tag,
+                                                      partnerCode: try cast(theme["partnerCode"], String.self),
                                                       bhTag: theme["bhTag"] as? String)
             XCTAssertEqual(out.url, c["out"] as? String, listing.id)
         }
@@ -196,9 +215,20 @@ final class SellwildFeedVectorsTests: XCTestCase {
 
     func testInsertEveryNth() throws {
         for c in try FeedVectors.cases("insertEveryNth") {
-            let out = SellwildStateSlices.insertEveryNth(c["primary"] as! [String], c["secondary"] as! [String],
-                                                          everyN: (c["everyN"] as! NSNumber).intValue, id: { $0 })
-            XCTAssertEqual(out, c["out"] as! [String])
+            let out = SellwildStateSlices.insertEveryNth(try cast(c["primary"], [String].self),
+                                                          try cast(c["secondary"], [String].self),
+                                                          everyN: try number(c["everyN"]).intValue, id: { $0 })
+            XCTAssertEqual(out, try cast(c["out"], [String].self))
         }
+    }
+
+    /// A vector value as `T`; fails the test (no trap) when it is not one.
+    private func cast<T>(_ value: Any?, _: T.Type = T.self,
+                         file: StaticString = #filePath, line: UInt = #line) throws -> T {
+        try XCTUnwrap(value as? T, "vector value is not \(T.self)", file: file, line: line)
+    }
+
+    private func number(_ value: Any?, file: StaticString = #filePath, line: UInt = #line) throws -> NSNumber {
+        try cast(value, NSNumber.self, file: file, line: line)
     }
 }

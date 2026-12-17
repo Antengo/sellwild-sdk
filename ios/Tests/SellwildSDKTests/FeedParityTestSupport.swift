@@ -22,16 +22,15 @@ enum FeedVectors {
 }
 
 /// A listing decoded the way the feed decodes one.
-func makeListing(_ id: String, _ extra: [String: Any] = [:]) -> SellwildListing {
+func makeListing(_ id: String, _ extra: [String: Any] = [:]) throws -> SellwildListing {
     var dict: [String: Any] = ["id": id, "title": "Listing \(id)", "status": "1"]
     extra.forEach { dict[$0.key] = $0.value }
-    let data = try! JSONSerialization.data(withJSONObject: dict)
-    return try! JSONDecoder().decode(SellwildListing.self, from: data)
+    return try makeListing(json: dict)
 }
 
-func makeListing(json: [String: Any]) -> SellwildListing {
-    let data = try! JSONSerialization.data(withJSONObject: json)
-    return try! JSONDecoder().decode(SellwildListing.self, from: data)
+func makeListing(json: [String: Any]) throws -> SellwildListing {
+    let data = try JSONSerialization.data(withJSONObject: json)
+    return try JSONDecoder().decode(SellwildListing.self, from: data)
 }
 
 /// A feed file's JSON with these listing ids.
@@ -48,10 +47,15 @@ func feedFile(_ ids: [String], config: [String: Any]? = nil, extra: [String: Any
 func ids(_ listings: [SellwildListing]) -> [String] { listings.map(\.id) }
 
 /// A config whose remote values are `remote`.
-func makeConfig(partnerCode: String = "examplepub", listingsUrl: String = "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub",
-                remote: [String: Any] = [:]) -> SellwildConfig {
+func makeConfig(partnerCode: String = "examplepub",
+                listingsUrl: String = "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub",
+                remote: [String: Any] = [:], file: StaticString = #filePath, line: UInt = #line) -> SellwildConfig {
     var c = SellwildConfig(partnerCode: partnerCode, listingsUrl: listingsUrl, slug: "examplepub-app")
-    c.remoteJSON = try! JSONSerialization.data(withJSONObject: remote)
+    do {
+        c.remoteJSON = try JSONSerialization.data(withJSONObject: remote)
+    } catch {
+        XCTFail("remote config did not encode: \(error)", file: file, line: line)
+    }
     return c
 }
 
@@ -78,7 +82,8 @@ final class StubFetcher: SellwildJSONFetching {
     var timeouts: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return _timeouts }
     var fresh: [Bool] { lock.lock(); defer { lock.unlock() }; return _fresh }
 
-    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool,
+                   completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
         lock.lock()
         let key = url.absoluteString
         _requested.append(key)
@@ -119,7 +124,7 @@ final class CollectingReporter: SellwildFailureReporting {
     private let lock = NSLock()
     private var _failures: [SellwildFailure] = []
     var failures: [SellwildFailure] { lock.lock(); defer { lock.unlock() }; return _failures }
-    var codes: [String] { failures.map(\.code) }
+    var codes: [String] { failures.map(\.code.rawValue) }
 
     func report(_ failure: SellwildFailure) {
         lock.lock(); _failures.append(failure); lock.unlock()
@@ -128,7 +133,9 @@ final class CollectingReporter: SellwildFailureReporting {
 
 /// Serves canned HTTP replies to a URLSession, in order, per URL; a URL
 /// with no reply left never answers.
-final class StubURLProtocol: URLProtocol {
+/// (Named apart from `Support/StubURLProtocol`, whose one handler answers
+/// every URL.)
+final class QueuedURLProtocol: URLProtocol {
     struct Reply {
         var status: Int
         var body: Data
@@ -150,12 +157,12 @@ final class StubURLProtocol: URLProtocol {
 
     static func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [StubURLProtocol.self]
+        config.protocolClasses = [QueuedURLProtocol.self]
         return URLSession(configuration: config)
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let key = request.url?.absoluteString ?? ""

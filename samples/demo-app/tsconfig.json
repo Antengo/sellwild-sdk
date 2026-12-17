@@ -1,11 +1,15 @@
 {
   "extends": "@react-native/typescript-config/tsconfig.json",
   "compilerOptions": {
-    // Same mapping as metro.config.js extraNodeModules: the demo runs the
-    // in-repo SDK, not the published package.
+    // The SDK packages are not npm dependencies here: Metro maps them to the
+    // repo's folders (metro.config.js). Type-check against the same sources,
+    // and give every file one copy of React and React Native.
     "paths": {
       "@sellwild/react-native-sdk": ["../../react-native/src"],
-      "@sellwild/sdk-core": ["../../core/src"]
+      "@sellwild/sdk-core": ["../../core/src"],
+      "react": ["./node_modules/@types/react"],
+      "react-native": ["./node_modules/react-native"]
     }
-  }
+  },
+  "include": ["App.tsx", "index.js", "src", "__tests__"]
 }

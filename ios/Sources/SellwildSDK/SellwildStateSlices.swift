@@ -219,7 +219,8 @@ enum SellwildStateSlices {
     }
 
     /// Shuffle `secondary`, then `insertEveryNth`.
-    static func insertShuffled<T>(_ primary: [T], _ secondary: [T], everyN: Int, rng: () -> Double, id: (T) -> String?) -> [T] {
+    static func insertShuffled<T>(_ primary: [T], _ secondary: [T], everyN: Int, rng: () -> Double,
+                                  id: (T) -> String?) -> [T] {
         insertEveryNth(primary, shuffle(secondary, rng: rng), everyN: everyN, id: id)
     }
 

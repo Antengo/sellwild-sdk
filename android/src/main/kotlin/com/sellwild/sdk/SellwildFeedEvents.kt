@@ -22,7 +22,10 @@ internal object SellwildFeedEvents {
         return out
     }
 
-    /** A tap on a listing card: `clickLotlinx` for a car dealer listing (data source 31), else `click`. Null without an id. */
+    /**
+     * A tap on a listing card: `clickLotlinx` for a car dealer listing (data source 31),
+     * else `click`. Null without an id.
+     */
     fun click(listing: SellwildListing, slug: String, partnerCode: String, tag: SellwildFeedTag?): SellwildFeedEvent? {
         if (listing.id.isEmpty()) return null
         val event = if (listing.dataSourceId == SellwildListingLinks.CAR_DEALER_DATA_SOURCE) "clickLotlinx" else "click"
@@ -44,13 +47,21 @@ internal object SellwildFeedEvents {
 
     /** The load's `view`, sent when its first card is drawn. */
     fun view(partnerCode: String): SellwildFeedEvent =
-        SellwildFeedEvent("view", null, clean("surface" to SURFACE, "code" to partnerCode, "release" to SellwildSDK.SDK_VERSION))
+        SellwildFeedEvent(
+            "view",
+            null,
+            clean("surface" to SURFACE, "code" to partnerCode, "release" to SellwildSDK.SDK_VERSION)
+        )
 
     /** The load's `feedView` with the pf_* fields, or null when there is nothing to send. */
     fun feedView(exposure: SellwildFeedExposure, partnerCode: String): SellwildFeedEvent? {
         val pf = exposure.attributes()
         if (pf.isEmpty()) return null
-        return SellwildFeedEvent("feedView", null, clean("code" to partnerCode, "release" to SellwildSDK.SDK_VERSION) + pf)
+        return SellwildFeedEvent(
+            "feedView",
+            null,
+            clean("code" to partnerCode, "release" to SellwildSDK.SDK_VERSION) + pf
+        )
     }
 }
 
@@ -128,7 +139,7 @@ internal class SellwildFeedExposure(private val tag: SellwildFeedTag?, private v
         for (kind in SellwildLocalKind.values()) {
             val p = kind.prefix
             sliceReads[kind]?.let { out["${p}r"] = it }
-            val files = locals[kind] ?: continue
+            val files = locals[kind].orEmpty()
             if (files.isEmpty()) continue
             val first = files[0]
             out["${p}f"] = first.file
@@ -137,7 +148,9 @@ internal class SellwildFeedExposure(private val tag: SellwildFeedTag?, private v
             out["${p}o"] = count(first.offsite)
             val extra = files.drop(1).filter { it.seen.isNotEmpty() || it.clicks > 0 }
             if (extra.isNotEmpty()) {
-                out["${p}x"] = extra.joinToString(",") { listOf(it.file, count(it.seen.size), count(it.clicks), count(it.offsite)).joinToString(":") }
+                out["${p}x"] = extra.joinToString(",") {
+                    listOf(it.file, count(it.seen.size), count(it.clicks), count(it.offsite)).joinToString(":")
+                }
             }
         }
         return out

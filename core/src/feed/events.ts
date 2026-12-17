@@ -7,6 +7,10 @@ import type { SdkEvent } from '../types'
 import { CAR_DEALER_DATA_SOURCE } from './links'
 import { MAX_EXTRA_LOCAL_FILES, listingIdOf, type LocalKind } from './local'
 import { baseTag, feedCode, type FeedArmTag } from './slices'
+import { scalarText } from './text'
+
+/** Where feed events go: the SDK's events queue in an app, a list in tests. A sink that throws is reported (feed.sink.exception). */
+export type FeedEventSink = (event: SdkEvent) => void
 
 export const FEED_WIDGET_TYPE = 'app'
 export const FEED_SURFACE = 'app'
@@ -17,7 +21,7 @@ function clean (pairs: Array<[string, unknown]>): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [k, v] of pairs) {
     if (v === undefined || v === null) continue
-    const s = String(v)
+    const s = scalarText(v)
     if (s !== '') out[k] = s
   }
   return out
