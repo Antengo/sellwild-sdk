@@ -165,6 +165,14 @@ sequenceDiagram
     Feed->>App: onListingTap(listing) → consume or open in-app browser
 ```
 
+On iOS the feed shows the same listings as the web widget and sends the same events ([`spec/FEED-PARITY.md`](./spec/FEED-PARITY.md); its tests read `spec/feed-vectors.json`, made by the web widget's own functions). The view stays thin; the logic is pure and tested:
+
+- `SellwildFeedLoader`: after the feed file, the pub's slices (`SLICES`), then the reader's state's sports listings and local cars (`LOCALIZED_LISTINGS`, `LOCAL_CAR_LANES`), each failing open to the feed.
+- `SellwildFeedSlices`, `SellwildStateSlices`, `SellwildSliceSteps`, `SellwildFeedHash`: picks, the reader's place in each list of slices (`_sw_slice_step:*` in `UserDefaults`), and the mixes (inserted, never replacing).
+- `SellwildHouseCars`: an empty card ad slot shows a car from the lane's 2 extra files (web house ads).
+- `SellwildListingLinks`: the link a tap opens. `SellwildFeedEvents`: `view`, `click` / `clickLotlinx`, `feedView`. `SellwildViewableTracker`: 50% on screen for 1 s.
+- `SellwildFailureReporter`: `clientFailure` events on the events queue; never thrown or printed.
+
 To build your own listings UI, call `SellwildAPIClient.fetchListings` (iOS/Android) or `useSellwildListings` (RN) and render with `SellwildListingCard`.
 
 ---

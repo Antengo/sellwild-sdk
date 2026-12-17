@@ -10,7 +10,7 @@ Integration guide for the Sellwild native ad SDK. The SDK runs server-side heade
 2. [Installation](#installation)
 3. [Native banner path (1.3.0+)](#native-banner-path-1-3-0)
 4. [Native Marketplace Feed (1.3.5+)](#native-marketplace-feed-1-3-5)
-5. [Localized (geo) listings](#localized-geo-listings)
+5. [Feed listings: slices, sports and local cars](#feed-listings-slices-sports-and-local-cars)
 6. [Info.plist Configuration](#infoplist-configuration)
 7. [UIKit Integration](#uikit-integration)
 8. [SwiftUI Integration](#swiftui-integration)
@@ -220,8 +220,8 @@ class FeedViewController: UIViewController, SellwildFeedViewDelegate {
 
 The `didTapListing` delegate method returns a `Bool`:
 
-- **Return `false`** (recommended): The SDK opens the listing URL in `SFSafariViewController`.
-- **Return `true`**: You handle navigation yourself. The SDK does nothing.
+- **Return `false`** (recommended): The SDK opens the listing's link in `SFSafariViewController` and sends a `click` event (`clickLotlinx` for a dealer listing). The link is built as the web widget builds it: a dealer link carries your partner code as `tag`, a sellwild.com link carries the reader id as `sw_wuid` and the feed tag as `sw`. A link that is not `http(s)` is refused and the listing's sellwild.com page opens instead.
+- **Return `true`**: You handle navigation yourself. The SDK sends no click event.
 
 ### Embedding in a Scroll View (1.4.0+)
 
@@ -264,26 +264,40 @@ The feed respects these CDN config keys:
 
 ---
 
-## Localized (geo) listings
+## Feed listings: slices, sports and local cars
 
-When enabled, `SellwildFeedView` loads a **second** listings cache keyed by the user's US state and disperses those listings into the primary marketplace feed at a configured frequency (every Nth slot). First use case: SportServer sports merch. It is controlled entirely from the CMS via a single remote-config field, `LOCALIZED_LISTINGS` — no app release to enable or disable. An optional local `localizedListings` override on `SellwildConfig` uses the same shape and wins over the remote object.
+`SellwildFeedView` shows the same listings as the web widget, in the same order, for the same reader. Every part below is switched on in the CMS (remote config), needs no app change, and falls back to the normal feed when it cannot load. The contract, with test vectors every platform checks, is [`spec/FEED-PARITY.md`](https://github.com/Antengo/sellwild-sdk/blob/main/spec/FEED-PARITY.md).
+
+| Remote key | What it does |
+|---|---|
+| `SLICES` | `true`: each reader sees their next unseen slices of the shared slice library instead of the feed file. |
+| `SLICE_COUNT` | With `SLICES`: slices joined per feed load, 1 to 4 (default 1). |
+| `LOCAL_CAR_LANES` | `[{"lane": "...", "percent": 10}]`: local cars for the reader's state, one lane per feed load picked by percent, at the lanes' total percent. |
+| `LOCALIZED_LISTINGS` | A second listings file for the reader's state (sports listings), see below. |
+| `TRADEDOUBLER` | `{"siteId": "123"}`: the affiliate site credited for sports shop clicks. |
+
+How it works:
+
+1. **Reader id.** `_sw_uid` in `UserDefaults`, a lower-case UUID. An id an older SDK stored upper-case is lower-cased and written back.
+2. **Slices.** Each reader starts at a place set by their id and moves one slice on each time they see a slice's card, so they walk the whole library. Manifest and slice files time out after 1.5 s; any miss shows the feed file.
+3. **Sports and cars** read their state's slice first (1 s each), then a numbered file, then the state file. They are **inserted** at every Nth place (25% is every 4th), each once, never in place of a feed listing and never twice. Sports go in shuffled; cars in their file's order. A car card shows its place ("Dublin, OH") on the price line.
+4. **House cards.** With a car lane on, an ad slot that gets no ad (and has no house image) shows a car from the lane's next 2 files, one no card shows yet. It waits for them 1.5 s at most, else shows a feed listing as before.
+5. **State:** `forceState` in `LOCALIZED_LISTINGS`, else the reader's state from partner geo (`config.geo.state` / `setGeo`) or the CloudFront `CloudFront-Viewer-Country-Region` header captured off the feed fetch. No state: no sports or cars.
+6. **Retry.** A failed feed fetch is tried once more after 1 s.
+7. **Events.** `view` when the first card is drawn, `click` / `clickLotlinx` on each tap the SDK opens, and `feedView` once per feed load (when the app goes to the background or the feed leaves the screen) with the feed, slice and local-file counts. A card counts as seen once at least half of it is on screen for one second.
+8. **Failures** go to the events queue as `clientFailure` events. The SDK never throws or prints them, and a failure never stops the feed or its ads.
 
 ```json
 LOCALIZED_LISTINGS = {
-  "enabled": true,                                                 // absent = on, false = off
-  "source": "sportserver",                                         // optional label
-  "baseUrl": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/", // required
-  "urlTemplate": "sports-img-data-sm-{state}.json",               // required; {state} lowercased at fill time
-  "frequency": 25,                                                 // percent; 25 = every 4th slot
-  "forceState": "AL"                                               // optional 2-letter code that overrides geo
+  "enabled": true,                                   // absent = on, false = off
+  "baseUrl": "https://cache.sellwild.com/",          // required
+  "urlTemplate": "sports-img-data-sm-{state}.json",  // required; {state} lower-cased at fill time
+  "frequency": 25,                                   // percent; 25 = every 4th place
+  "forceState": "AL"                                 // optional 2-letter code that overrides geo
 }
 ```
 
-- **State resolution order:** (1) `forceState` from the CMS (e.g. a known-Alabama news site), (2) the user's geo state — from partner-supplied geo (`config.geo.state` / `setGeo`) **or** the CloudFront `CloudFront-Viewer-Country-Region` header captured off the primary listings fetch automatically, (3) none → the localized cache is skipped and the primary feed renders unchanged.
-- **Dispersion:** deterministic every-Nth **replacement** (not insertion). At `frequency` 25 every 4th feed slot is replaced by a randomly-picked localized listing; total count is unchanged and secondary listings are de-duped by `id` against the primary. The localized response is the same `{result:{rs:[...]}}` shape as the primary cache (it reuses the existing listing parser); a `404` (a state with no data) is a normal skip.
-- **Image format:** pick the `urlTemplate` variant that matches your primary cache's image format. The standard caches are base64 (`listings-img-data-sm-*`), so the SportServer default is the base64 variant above. A lighter webp-URL variant (`sports-img-data-sm-webp-{state}.json`) also exists; all card renderers handle both base64 data-URIs and image URLs, but matching the primary is the current default.
-
-Requires SDK 1.6+. Available on `SellwildFeedView` (native feed).
+The sports template above reads the state's slices first. Any other template reads only the state file. An optional local `localizedListings` override on `SellwildConfig` uses the same shape and wins over the remote object.
 
 ---
 
@@ -764,6 +778,7 @@ func fetchListings() async {
 | `photos` | `[SellwildPhoto]?` | Array of photo objects with `url` and `thumbUrl` |
 | `primaryPhoto` | `SellwildPhoto?` | First photo (computed convenience accessor) |
 | `url` | `String?` | Deep link to the listing detail page |
+| `locationText` | `String?` | A local car's place, e.g. "Dublin, OH" |
 | `user` | `SellwildUser?` | Seller information |
 | `distance` | `Double?` | Distance from the user, if available |
 | `createdDate` | `String?` | ISO 8601 creation timestamp |
