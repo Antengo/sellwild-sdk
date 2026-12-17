@@ -74,6 +74,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+        // The feed parity tests read the shared golden vectors made by the web
+        // widget's own functions (spec/FEED-PARITY.md).
+        unitTests.all {
+            it.systemProperty("sellwild.feedVectors", file("../spec/feed-vectors.json").absolutePath)
+        }
         targetSdk = 35
     }
 }
