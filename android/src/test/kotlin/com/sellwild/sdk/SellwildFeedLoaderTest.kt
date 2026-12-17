@@ -105,6 +105,17 @@ class SellwildFeedLoaderTest {
     }
 
     @Test
+    fun `a 4xx feed answer is settled, not retried (spec 8_1)`() = runTest {
+        for (status in listOf(400, 403, 404, 429)) {
+            val f = FakeFetcher(feedUrl to listOf(status, feed("1")))
+            val rig = Rig(f)
+            assertTrue(rig.loader.load(config()).isFailure)
+            assertEquals(1, f.asked(feedUrl))
+            assertTrue(rig.delays.isEmpty())
+        }
+    }
+
+    @Test
     fun `a feed that fails twice is an error`() = runTest {
         val f = FakeFetcher(feedUrl to 500)
         val result = Rig(f).loader.load(config())
@@ -275,6 +286,21 @@ class SellwildFeedLoaderTest {
         assertEquals("tx-84", load.localTagOf(load.listings[1])?.file)
         assertEquals("m404", load.sliceReads[SellwildLocalKind.LOCAL])
         assertTrue(rig.sink.sent.isEmpty())
+    }
+
+    @Test
+    fun `a numbered file that fails is tried once more fresh, a 404 is not (spec 8_1)`() = runTest {
+        val numbered = "${sportsBase}sports-img-data-sm-tx-84.json"
+        for (first in listOf<Any>(503, SellwildFetch.Network, SellwildFetch.Timeout, "cut off")) {
+            val f = FakeFetcher(feedUrl to feed("1", "2"), numbered to listOf(first, feed("n1")))
+            val rig = Rig(f, readerId = uid, state = "TX")
+            assertEquals(listOf("1", "n1", "2"), ids(rig.loader.load(config(sportsRemote())).getOrThrow()))
+            assertEquals(listOf(false, true), f.calls.filter { it.url == numbered }.map { it.noCache })
+            assertTrue(rig.sink.sent.none { it.action?.startsWith("localized.fetch") == true })
+        }
+        val f = FakeFetcher(feedUrl to feed("1", "2"), numbered to listOf(404, feed("n1")))
+        Rig(f, readerId = uid, state = "TX").loader.load(config(sportsRemote())).getOrThrow()
+        assertEquals(1, f.asked(numbered))
     }
 
     @Test

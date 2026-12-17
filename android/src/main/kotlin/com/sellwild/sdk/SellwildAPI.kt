@@ -156,12 +156,26 @@ class SellwildAPIClient(private val context: Context) {
                         SellwildListingParser.parse(fetched.text)?.let { return Result.success(it) }
                         failure = "Listings from $url are not JSON"
                     }
-                    is SellwildFetch.Http -> failure = "HTTP ${fetched.status} from $url"
+                    is SellwildFetch.Http -> {
+                        failure = "HTTP ${fetched.status} from $url"
+                        // A 4xx is a settled answer: the web retries only no answer, a 5xx or a body that is not JSON.
+                        if (!isRetryableStatus(fetched.status)) break
+                    }
                     is SellwildFetch.Timeout -> failure = "Timed out loading $url"
                     is SellwildFetch.Network -> failure = "No answer from $url"
                 }
             }
             return Result.failure(SellwildException(failure))
+        }
+
+        /** Whether an HTTP error is worth the one retry (spec 8.1, web isServerTrouble): a 5xx only. */
+        fun isRetryableStatus(status: Int): Boolean = status in 500..599
+
+        /** Whether a fetch is worth the one retry (spec 8.1, web isRetryableFeedMiss). */
+        fun isRetryable(fetched: SellwildFetch): Boolean = when (fetched) {
+            is SellwildFetch.Body -> SellwildListingParser.parse(fetched.text) == null
+            is SellwildFetch.Http -> isRetryableStatus(fetched.status)
+            SellwildFetch.Network, SellwildFetch.Timeout -> true
         }
 
         /** Seed the geo store from the CloudFront viewer headers of a listings answer. */

@@ -317,11 +317,18 @@ internal class SellwildFeedLoader(
      * A numbered or state file's listings, or null. A 403 / 404 (a state with
      * no file) or a slow answer is a normal skip; no answer, another HTTP
      * error, a body that is not JSON or JSON with no listings list is
-     * reported, as the web's readLocalizedListings (spec 9).
+     * reported, as the web's readLocalizedListings (spec 9). No answer, a 5xx
+     * or a body that is not JSON is tried once more first, as the web's
+     * fetchFeed (spec 8.1).
      */
     private suspend fun listingsAt(url: String): List<SellwildListing>? {
         val file = mapOf("file" to SellwildFeedSlices.urlFileName(url))
-        return when (val f = fetcher.fetch(url, LOCAL_FILE_MS, false)) {
+        var first = fetcher.fetch(url, LOCAL_FILE_MS, false)
+        if (SellwildAPIClient.isRetryable(first)) {
+            delayMs(SellwildAPIClient.RETRY_DELAY_MS)
+            first = fetcher.fetch(url, LOCAL_FILE_MS, true)
+        }
+        return when (val f = first) {
             is SellwildFetch.Body -> {
                 val root = runCatching { org.json.JSONObject(f.text) }.getOrNull()
                 if (root == null) {
