@@ -49,18 +49,18 @@ Web source: `src/core/utils/localizedListings.ts`, `src/core/utils/localizedMix.
 
 1. Slices first: manifest `<baseUrl>/sports-slices/states/<st>.json`, slice `<baseUrl>/sports-slices/s/<id>.json` (`baseUrl` from `LOCALIZED_LISTINGS`), step key `sports:<st>`, same rules as cars (1 slice, no extras).
 2. Fallback: the numbered file over 100 files (`pickNumberedFile`: `1 + (sliceStart(100, uid) + step) % 100`, same step key), then the state file from `urlTemplate` (numbered by `rotationSlice` only when `LOCALIZED_LISTINGS.slices` is above 1).
-4. With cars on too: sports go in first, then cars with `insertEveryNth`.
 3. Mix with `insertShuffled`: shuffle the sports listings, then `insertEveryNth`. Never replace a feed listing, never show one twice.
+4. With cars on too: sports go in first, then cars with `insertEveryNth`.
 
 ## 5. Links
 
 The URL a tap opens. Vectors: `listingUrl`, `lotlinxTaggedUrl`, `tradedoublerClickUrl`, `withWidgetUid`.
 
-1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]+$` after lower-casing leaves the link alone. A listing's `remote_url` is used only for data source `31` and only when it is a LotLinx link.
+1. A LotLinx link (host `lotlinx.com` or a subdomain) gets `tag=<partner code>` (replacing any tag). A partner code that is not `^[a-z0-9_-]{1,40}$` after trimming and lower-casing leaves the link alone. A listing with no `url` of its own opens its `remote_url` only for data source `31`: tagged when it is a LotLinx link, as it is otherwise.
 2. A SportServer link goes through Tradedoubler: `https://clk.tradedoubler.com/click?p=405617&a=<site>&url=<link>`, site from remote config `TRADEDOUBLER` (default `3505126`). The link's `utm_*` parameters are dropped first. A product page of a data source `35` listing also gets `&tda=<site>` when `TRADEDOUBLER` sets the widget's own site.
 3. A listing with no link opens `https://sellwild.com/product/<id>?p=<code>&utm_source=<code>&sw=<feedTag(swx or "base", swr or "control", swv)>`. Any https sellwild.com link also gets `sw_wuid=<uid>` (replacing one already there).
-5. A link that is not a LotLinx, SportServer or sellwild.com link gets `tag=<bhTag>` when the theme sets one (replacing any tag).
 4. A link that is not http or https is refused: open the sellwild.com product page instead, and report `listings.item_url.invalid`.
+5. A listing's own link that is not a LotLinx or SportServer link gets `tag=<bhTag>` when the theme sets one (replacing any tag). A relative link cannot take the tag: it opens as it is, and reports `listings.item_url.invalid`.
 
 Web source: `src/core/customizations/urls.ts`.
 
@@ -87,7 +87,7 @@ The events Lambda reads `feedView` the way it reads `blockerCheck` for these fie
 
 ## 8. Network
 
-1. A failed feed fetch (network error, non-2xx, body not JSON) is retried once after 1000 ms, ignoring caches.
+1. A feed fetch (the listings feed, a localized or numbered car file) that got no answer (or none in time), a 5xx, or a body that is not JSON is retried once after 1000 ms, skipping caches. A 4xx is a settled answer and is not retried. Web source: `src/Widget.tsx` `fetchFeed`, `src/core/surfaces/listingsFeed.ts` `isRetryableFeedMiss`.
 2. Every fetch above has its own timeout; none blocks the ads.
 
 ## 9. Failures
