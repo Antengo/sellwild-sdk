@@ -52,6 +52,11 @@ data class SellwildListing(
     val distance: Double? = null,
     /** Off-platform destination ("remote_url" on the cache payload). */
     val remoteUrl: String? = null,
+    /**
+     * A place as "City, ST" (`locationText` on local car and slice files).
+     * Feed cards show it on the price line for local cars.
+     */
+    val locationText: String? = null,
 ) {
     val displayPrice: String?
         get() {
@@ -63,37 +68,24 @@ data class SellwildListing(
         get() = photos.firstOrNull()?.url
 
     /**
-     * The URL a listing card should open when tapped. Mirrors the web widget's
-     * `getListingUrl()` from `widget.sellwild.com/partner.js` so native feeds
-     * route to the same destination:
+     * The URL a listing card should open when tapped, the same as the web
+     * widget's `listingUrl()` (spec/FEED-PARITY.md section 5) for a feed with
+     * no test:
      *
-     * 1. [url] (optionally rewritten with `?tag={bhTag}` for Bargain Hunter)
+     * 1. [url]: a car dealer link tagged with [partnerCode], a sports shop
+     *    link through the click tracker, any other link with `?tag={bhTag}`
+     *    when [bhTag] is set
      * 2. [remoteUrl] when `dataSourceId == "31"` (off-platform partner link)
-     * 3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}` fallback
+     * 3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw=...` fallback
+     *
+     * A link that is not http(s) gives the product page instead. Null only
+     * for a listing with no id and no link. [SellwildFeedView] adds the
+     * feed's own tag and the reader id; see [SellwildFeedView.urlFor].
      */
     fun tapUrl(partnerCode: String?, bhTag: String? = null): String? {
-        // 1. Direct URL on the listing.
-        url?.takeIf { it.isNotEmpty() }?.let { direct ->
-            if (!bhTag.isNullOrEmpty()) {
-                val u = android.net.Uri.parse(direct)
-                val builder = u.buildUpon().clearQuery()
-                u.queryParameterNames.filter { it != "tag" }.forEach { k ->
-                    builder.appendQueryParameter(k, u.getQueryParameter(k))
-                }
-                builder.appendQueryParameter("tag", bhTag)
-                return builder.build().toString()
-            }
-            return direct
-        }
-        // 2. Off-platform remote_url only when dataSourceId == "31".
-        if (dataSourceId == "31" && !remoteUrl.isNullOrEmpty()) {
-            return remoteUrl
-        }
-        // 3. Canonical Sellwild product URL.
-        if (id.isEmpty()) return null
-        val partner = (if (!partnerCode.isNullOrEmpty()) partnerCode else "sellwild")
-        val encoded = android.net.Uri.encode(partner)
-        return "https://sellwild.com/product/$id?p=$encoded&utm_source=$encoded"
+        if (id.isEmpty() && url.isNullOrEmpty() && !(dataSourceId == "31" && !remoteUrl.isNullOrEmpty())) return null
+        val partner = if (!partnerCode.isNullOrEmpty()) partnerCode else "sellwild"
+        return SellwildListingLinks.listingUrl(SellwildListingLinks.inputOf(this), null, partner, bhTag, null).url
     }
 }
 
@@ -109,37 +101,18 @@ class SellwildAPIClient(private val context: Context) {
 
     private val listingCache = java.util.concurrent.ConcurrentHashMap<String, SellwildListingsResponse>()
 
-    suspend fun fetchListings(config: SellwildConfig): Result<SellwildListingsResponse> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val listingsUrl = config.effectiveListingsUrl
-                listingCache[listingsUrl]?.let { return@withContext Result.success(it) }
-
-                val connection = URL(listingsUrl).openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 15_000
-
-                val responseCode = connection.responseCode
-                if (responseCode != HttpURLConnection.HTTP_OK) {
-                    throw SellwildException("HTTP $responseCode from $listingsUrl")
-                }
-
-                // Seed the geo state from CloudFront's viewer-country-region
-                // header when the partner hasn't supplied one, so the
-                // localized-listings path can key a per-state cache. Mirrors the
-                // web widget's appendViewerHeaders seeding userLocation.state.
-                seedGeoFromCloudFrontIfEmpty(
-                    connection.getHeaderField("CloudFront-Viewer-Country-Region"),
-                    connection.getHeaderField("CloudFront-Viewer-Country"),
-                )
-
-                val body = connection.inputStream.bufferedReader().readText()
-                val response = parseListingsResponse(body)
-                listingCache[listingsUrl] = response
-                response
-            }
+    /**
+     * GET the listings feed. A failed fetch (no answer, a non-2xx status, or
+     * a body that is not JSON) is tried once more after 1 s, asking every
+     * cache for a fresh copy (spec/FEED-PARITY.md section 8).
+     */
+    suspend fun fetchListings(config: SellwildConfig): Result<SellwildListingsResponse> {
+        val listingsUrl = config.effectiveListingsUrl
+        listingCache[listingsUrl]?.let { return Result.success(it) }
+        return fetchPrimaryListings(SellwildHttpFetcher, listingsUrl, ::seedGeoFromHeaders).onSuccess {
+            listingCache[listingsUrl] = it
         }
+    }
 
     /**
      * GET a state-keyed secondary listings cache and reuse the primary listing
@@ -149,74 +122,112 @@ class SellwildAPIClient(private val context: Context) {
      * renders the primary feed unchanged.
      */
     suspend fun fetchCacheListings(url: String): Result<List<SellwildListing>> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 15_000
-                connection.setRequestProperty("Accept", "application/json")
-
-                val responseCode = connection.responseCode
-                if (responseCode != HttpURLConnection.HTTP_OK) {
-                    throw SellwildException("HTTP $responseCode from $url")
-                }
-
-                val body = connection.inputStream.bufferedReader().readText()
-                parseListingsResponse(body).listings
-            }
+        when (val fetched = SellwildHttpFetcher.fetch(url, CACHE_TIMEOUT_MS, false)) {
+            is SellwildFetch.Body -> SellwildListingParser.parse(fetched.text)?.let { Result.success(it.listings) }
+                ?: Result.failure(SellwildException("Listings from $url are not JSON"))
+            is SellwildFetch.Http -> Result.failure(SellwildException("HTTP ${fetched.status} from $url"))
+            else -> Result.failure(SellwildException("No answer from $url"))
         }
-
-    /**
-     * Seed [SellwildGeoStore] region + country from the CloudFront viewer
-     * headers when not already set, then re-emit so `device.geo` reaches the
-     * auction. `applyGlobalOrtb()` runs only at bootstrap + [SellwildPrebidMobile.setGeo]
-     * (not per-auction), so a bare store write would never make it into a
-     * request — setGeo persists AND re-emits. Never overwrites a partner-supplied
-     * or previously-seeded value. Country is restricted to a North America
-     * alpha-2 → alpha-3 map (oRTB wants alpha-3); anything outside NA is skipped.
-     */
-    private fun seedGeoFromCloudFrontIfEmpty(region: String?, countryAlpha2: String?) {
-        var geo = SellwildGeoStore.current ?: SellwildGeo()
-        var changed = false
-
-        val r = region?.trim()?.takeIf { it.isNotEmpty() }
-        if (geo.state.isNullOrEmpty() && r != null) {
-            geo = geo.copy(state = r)
-            changed = true
-        }
-
-        val alpha3 = countryAlpha2?.trim()?.takeIf { it.isNotEmpty() }
-            ?.let { SellwildGeo.northAmericaAlpha3(it) }
-        if (geo.country.isNullOrEmpty() && alpha3 != null) {
-            geo = geo.copy(country = alpha3)
-            changed = true
-        }
-
-        if (!changed) return
-        SellwildPrebidMobile.setGeo(geo)
-    }
 
     fun clearCache() = listingCache.clear()
 
-    private fun parseListingsResponse(json: String): SellwildListingsResponse {
-        val root = JSONObject(json)
+    internal companion object {
+        const val PRIMARY_TIMEOUT_MS = 15_000L
+        const val CACHE_TIMEOUT_MS = 10_000L
+        const val RETRY_DELAY_MS = 1_000L
+
+        /**
+         * The primary feed fetch with its one retry. Pure apart from [fetcher]
+         * and [delayMs], so it is unit-tested. [onHeaders] gets the answered
+         * fetch's headers (the CloudFront viewer geo).
+         */
+        suspend fun fetchPrimaryListings(
+            fetcher: SellwildFetcher,
+            url: String,
+            onHeaders: (Map<String, String>) -> Unit = {},
+            delayMs: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+        ): Result<SellwildListingsResponse> {
+            var failure = "No answer from $url"
+            for (attempt in 0..1) {
+                if (attempt == 1) delayMs(RETRY_DELAY_MS)
+                when (val fetched = fetcher.fetch(url, PRIMARY_TIMEOUT_MS, attempt == 1)) {
+                    is SellwildFetch.Body -> {
+                        runCatching { onHeaders(fetched.headers) }
+                        SellwildListingParser.parse(fetched.text)?.let { return Result.success(it) }
+                        failure = "Listings from $url are not JSON"
+                    }
+                    is SellwildFetch.Http -> failure = "HTTP ${fetched.status} from $url"
+                    is SellwildFetch.Timeout -> failure = "Timed out loading $url"
+                    is SellwildFetch.Network -> failure = "No answer from $url"
+                }
+            }
+            return Result.failure(SellwildException(failure))
+        }
+
+        /** Seed the geo store from the CloudFront viewer headers of a listings answer. */
+        fun seedGeoFromHeaders(headers: Map<String, String>) {
+            seedGeoFromCloudFrontIfEmpty(
+                headers["cloudfront-viewer-country-region"],
+                headers["cloudfront-viewer-country"],
+            )
+        }
+
+        /**
+         * Seed [SellwildGeoStore] region + country from the CloudFront viewer
+         * headers when not already set, then re-emit so `device.geo` reaches the
+         * auction. `applyGlobalOrtb()` runs only at bootstrap + [SellwildPrebidMobile.setGeo]
+         * (not per-auction), so a bare store write would never make it into a
+         * request — setGeo persists AND re-emits. Never overwrites a partner-supplied
+         * or previously-seeded value. Country is restricted to a North America
+         * alpha-2 → alpha-3 map (oRTB wants alpha-3); anything outside NA is skipped.
+         */
+        private fun seedGeoFromCloudFrontIfEmpty(region: String?, countryAlpha2: String?) {
+            var geo = SellwildGeoStore.current ?: SellwildGeo()
+            var changed = false
+
+            val r = region?.trim()?.takeIf { it.isNotEmpty() }
+            if (geo.state.isNullOrEmpty() && r != null) {
+                geo = geo.copy(state = r)
+                changed = true
+            }
+
+            val alpha3 = countryAlpha2?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { SellwildGeo.northAmericaAlpha3(it) }
+            if (geo.country.isNullOrEmpty() && alpha3 != null) {
+                geo = geo.copy(country = alpha3)
+                changed = true
+            }
+
+            if (!changed) return
+            SellwildPrebidMobile.setGeo(geo)
+        }
+    }
+}
+
+/** The listings feed's JSON (`{result: {rs, config}}`, or `{rs}`) as listings. Pure. */
+internal object SellwildListingParser {
+
+    /** The response, or null when [json] is not a JSON object. A listing that is not an object is skipped. */
+    fun parse(json: String): SellwildListingsResponse? {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        return parse(root)
+    }
+
+    fun parse(root: JSONObject): SellwildListingsResponse {
         val result = root.optJSONObject("result") ?: root
         val rs = result.optJSONArray("rs") ?: JSONArray()
         val config = result.optJSONObject("config")?.toMap() ?: emptyMap()
         val versionId = result.optString("widgetCacheVersionId").ifEmpty { null }
-
-        val listings = (0 until rs.length()).map { i ->
-            parseListing(rs.getJSONObject(i))
-        }
-
-        return SellwildListingsResponse(listings, config, versionId)
+        return SellwildListingsResponse(listings(rs), config, versionId)
     }
 
-    private fun parseListing(json: JSONObject): SellwildListing {
+    fun listings(rs: JSONArray): List<SellwildListing> =
+        (0 until rs.length()).mapNotNull { i -> rs.optJSONObject(i)?.let { parseListing(it) } }
+
+    fun parseListing(json: JSONObject): SellwildListing {
         val photosArray = json.optJSONArray("photos") ?: JSONArray()
-        val photos = (0 until photosArray.length()).map { i ->
-            val p = photosArray.getJSONObject(i)
+        val photos = (0 until photosArray.length()).mapNotNull { i ->
+            val p = photosArray.optJSONObject(i) ?: return@mapNotNull null
             SellwildPhoto(
                 url = p.optString("url"),
                 thumbUrl = p.optString("thumbUrl"),
@@ -253,6 +264,7 @@ class SellwildAPIClient(private val context: Context) {
             dataSourceId = json.optString("dataSourceId").ifEmpty { null },
             user = user,
             remoteUrl = json.optString("remote_url").ifEmpty { null },
+            locationText = (json.opt("locationText") as? String)?.trim()?.ifEmpty { null },
         )
     }
 
@@ -304,18 +316,41 @@ class SellwildEventQueue(context: Context) {
     @Volatile
     var partnerCode: String? = null
 
-    val uid: String by lazy {
-        prefs.getString("_sw_uid", null) ?: UUID.randomUUID().toString().also { id ->
-            prefs.edit().putString("_sw_uid", id).apply()
-        }
+    /**
+     * The reader id (`_sw_uid`): a lower-case UUID v4 kept in app storage for
+     * good. An id stored upper-case by an older SDK is lower-cased and written
+     * back, so the feed's slice picks and the web widget hash the same id
+     * (spec/FEED-PARITY.md words 1). Storage that cannot be read or written
+     * gives an id for this run only ([storedUid] is then null).
+     */
+    val uid: String by lazy { readUid() ?: UUID.randomUUID().toString() }
+
+    /** [uid] when it is kept in storage, else null: the slices keep no place for a reader with none. */
+    @Volatile
+    internal var storedUid: String? = null
+        private set
+
+    private fun readUid(): String? = try {
+        val stored = prefs.getString(UID_KEY, null)
+        val id = normalizeUid(stored) ?: UUID.randomUUID().toString()
+        if (id != stored) prefs.edit().putString(UID_KEY, id).apply()
+        storedUid = id
+        id
+    } catch (_: Throwable) {
+        null
     }
 
-    fun push(event: String, action: String? = null, label: String? = null) {
+    fun push(event: String, action: String? = null, label: String? = null) =
+        push(event, action, label, null)
+
+    /** Queue one event with an attributes bag (string values; empty ones are left out). */
+    fun push(event: String, action: String?, label: String?, attributes: Map<String, String>?) {
+        val attrs = attributes?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
         // track() pushes on the caller (main) thread while flush() drains on an
         // IO coroutine — guard the shared list so concurrent ad callbacks can't
         // trigger a ConcurrentModificationException / drop events.
         synchronized(queue) {
-            queue.add(SellwildEvent(event = event, action = action, label = label, uid = uid))
+            queue.add(SellwildEvent(event = event, action = action, label = label, attributes = attrs, uid = uid))
             trimLocked()
         }
     }
@@ -430,13 +465,22 @@ class SellwildEventQueue(context: Context) {
      * Fire-and-forget: queue one event and flush immediately. Mirrors iOS
      * `SellwildAPIClient.sendEvent` — call sites don't need their own scope.
      */
-    fun track(event: String, action: String? = null, label: String? = null) {
+    fun track(event: String, action: String? = null, label: String? = null) =
+        track(event, action, label, null)
+
+    /**
+     * [track] with an attributes bag: string values, sent under `attributes`
+     * next to the `type` / `sdkVersion` / `code` the queue stamps (empty
+     * values are left out).
+     */
+    fun track(event: String, action: String?, label: String?, attributes: Map<String, String>?) {
         if (!enabled) return
-        push(event, action, label)
+        push(event, action, label, attributes)
         scope.launch { flush() }
     }
 
     companion object {
+        private const val UID_KEY = "_sw_uid"
         private const val MAX_QUEUE = 1000
         private const val MAX_BATCH = 100 // matches iOS maxEventBatch
         private const val RETRY_DELAY_MS = 10_000L
@@ -448,6 +492,10 @@ class SellwildEventQueue(context: Context) {
          */
         internal fun isRetryableStatus(code: Int): Boolean =
             code !in 200..299 && (code !in 400..499 || code == 408 || code == 429)
+
+        /** A stored reader id as kept: trimmed and lower-cased, or null when there is none. */
+        internal fun normalizeUid(stored: String?): String? =
+            stored?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
         @Volatile private var instance: SellwildEventQueue? = null
 
