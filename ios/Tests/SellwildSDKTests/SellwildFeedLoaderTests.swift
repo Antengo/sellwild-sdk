@@ -146,18 +146,18 @@ final class SellwildFeedLoaderTests: XCTestCase {
 
     // MARK: Local cars
 
-    private let cars: [String: Any] = ["LOCAL_CAR_LANES": [["lane": "gcc", "percent": 50]]]
-    private var carManifest: String { cdn + "vehicles/gcc/states/tx.json" }
+    private let cars: [String: Any] = ["LOCAL_CAR_LANES": [["lane": "examplecars", "percent": 50]]]
+    private var carManifest: String { cdn + "vehicles/examplecars/states/tx.json" }
 
     func testCarsFromTheStatesSliceInsertedEveryNth() {
-        fetcher[carManifest] = .json(["v": 1, "lane": "gcc", "state": "TX", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1", "c2", "3"], extra: ["locationText": "Dublin, OH"]))
+        fetcher[carManifest] = .json(["v": 1, "lane": "examplecars", "state": "TX", "slices": ["examplecars-tx-1", "examplecars-tx-2", "examplecars-tx-3"]])
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .json(feedFile(["c1", "c2", "3"], extra: ["locationText": "Dublin, OH"]))
         let load = run(cars)
         XCTAssertEqual(ids(load.listings), ["1", "c1", "2", "c2", "3", "4", "5", "6"], "inserted, never in place of a feed listing")
-        XCTAssertEqual(load.origins["c1"], .local(.cars, "gcc-tx-1"))
+        XCTAssertEqual(load.origins["c1"], .local(.cars, "examplecars-tx-1"))
         XCTAssertNil(load.origins["3"], "a car already in the feed is the feed's")
         XCTAssertEqual(load.sliceReads, [.cars: "ok"])
-        XCTAssertEqual(load.steps.picked, ["gcc-tx-1": "gcc:tx", "gcc-tx-2": "gcc:tx", "gcc-tx-3": "gcc:tx"])
+        XCTAssertEqual(load.steps.picked, ["examplecars-tx-1": "examplecars:tx", "examplecars-tx-2": "examplecars:tx", "examplecars-tx-3": "examplecars:tx"])
         XCTAssertEqual(load.listings[1].locationText, "Dublin, OH")
         XCTAssertTrue(reporter.failures.isEmpty)
         XCTAssertEqual(fetcher.timeouts, [1.0, 1.0])
@@ -165,10 +165,10 @@ final class SellwildFeedLoaderTests: XCTestCase {
 
     func testCarsFallBackToThisHoursNumberedFile() {
         // rotationSlice(80, the reader, 0) is 15 (vectors).
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c9"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c9"]))
         let load = run(cars)
         XCTAssertEqual(ids(load.listings), ["1", "c9", "2", "3", "4", "5", "6"])
-        XCTAssertEqual(load.origins["c9"], .local(.cars, "gcc-tx-15"))
+        XCTAssertEqual(load.origins["c9"], .local(.cars, "examplecars-tx-15"))
         XCTAssertEqual(load.sliceReads, [.cars: "m404"])
         XCTAssertTrue(reporter.failures.isEmpty, "a missing manifest is a normal skip")
     }
@@ -188,39 +188,39 @@ final class SellwildFeedLoaderTests: XCTestCase {
     }
 
     func testCarManifestForAnotherStateReadsNone() {
-        fetcher[carManifest] = .json(["v": 1, "lane": "gcc", "state": "OR", "slices": ["gcc-or-1"]])
+        fetcher[carManifest] = .json(["v": 1, "lane": "examplecars", "state": "OR", "slices": ["examplecars-or-1"]])
         XCTAssertEqual(run(cars).sliceReads, [.cars: "mnone"])
     }
 
     func testCarSliceMissingOrEmpty() {
-        fetcher[carManifest] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1"]])
+        fetcher[carManifest] = .json(["v": 1, "lane": "examplecars", "state": "tx", "slices": ["examplecars-tx-1"]])
         XCTAssertEqual(run(cars).sliceReads, [.cars: "s404"])
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile([]))
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .json(feedFile([]))
         XCTAssertEqual(run(cars).sliceReads, [.cars: "sempty"])
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .network
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .network
         XCTAssertEqual(run(cars).sliceReads, [.cars: "snet"])
         XCTAssertTrue(reporter.failures.isEmpty)
     }
 
     func testBrokenNumberedFileIsReportedAndTheFeedShown() {
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .http(500)
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .http(500)
         XCTAssertEqual(ids(run(cars).listings), ["1", "2", "3", "4", "5", "6"])
         XCTAssertEqual(reporter.codes, ["localized.fetch.http"])
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .bad
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .bad
         _ = run(cars)
         XCTAssertEqual(reporter.codes, ["localized.fetch.http", "localized.fetch.parse"])
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .network
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .network
         _ = run(cars)
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .json(["result": ["nope": 1]])
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(["result": ["nope": 1]])
         _ = run(cars)
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .timeout
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .timeout
         XCTAssertEqual(ids(run(cars).listings), ["1", "2", "3", "4", "5", "6"])
         XCTAssertEqual(reporter.codes, ["localized.fetch.http", "localized.fetch.parse", "localized.fetch.network", "localized.parse.invalid"],
                        "a slow file is a normal skip")
     }
 
     func testANumberedFileThatFailsIsTriedOnceMoreFresh() {
-        let numbered = cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"
+        let numbered = cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"
         for first: SellwildFetchOutcome in [.http(503), .network, .timeout, .bad] {
             setUp()
             fetcher.queue(numbered, [first])
@@ -232,7 +232,7 @@ final class SellwildFeedLoaderTests: XCTestCase {
     }
 
     func testANumberedFile4xxIsNotRetried() {
-        let numbered = cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"
+        let numbered = cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"
         fetcher.queue(numbered, [.http(410)])
         fetcher[numbered] = .json(feedFile(["c9"]))
         XCTAssertEqual(ids(run(cars).listings), ["1", "2", "3", "4", "5", "6"])
@@ -249,7 +249,7 @@ final class SellwildFeedLoaderTests: XCTestCase {
     func testAStateThatNamesNoManifestReadsNone() {
         let load = run(cars, geo: "XX1")
         XCTAssertEqual(load.sliceReads, [.cars: "mnone"])
-        XCTAssertEqual(fetcher.requested, [cdn + "vehicles/gcc/vehicles-img-data-sm-xx1-15.json"])
+        XCTAssertEqual(fetcher.requested, [cdn + "vehicles/examplecars/vehicles-img-data-sm-xx1-15.json"])
     }
 
     // MARK: Sports
@@ -322,14 +322,14 @@ final class SellwildFeedLoaderTests: XCTestCase {
         fetcher[manifestUrl] = .json(["slices": ["s-a1"]])
         fetcher[cdn + "slices/s-a1-avif"] = .json(feedFile(["a", "b", "c", "d"]))
         fetcher[cdn + "sports-img-data-sm-tx-84.json"] = .json(feedFile(["p1"]))
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c1"]))
         var remote = sports.merging(cars) { $1 }
         remote["SLICES"] = true
         let load = run(remote)
         XCTAssertEqual(ids(load.listings), ["a", "c1", "p1", "b", "c", "d"])
         XCTAssertEqual(load.origins["a"], .slice("s-a1"))
         XCTAssertEqual(load.origins["p1"], .local(.local, "tx-84"))
-        XCTAssertEqual(load.origins["c1"], .local(.cars, "gcc-tx-15"))
+        XCTAssertEqual(load.origins["c1"], .local(.cars, "examplecars-tx-15"))
         XCTAssertEqual(load.sliceReads, [.cars: "m404", .local: "m404"])
     }
 }

@@ -110,7 +110,7 @@ enum SellwildStateSlices {
         return SellwildJSValue.matches(id, fileIdPattern) ? id : nil
     }
 
-    /// A car file's id: the lane, then the state file's id (`gcc-tx-7`).
+    /// A car file's id: the lane, then the state file's id (`examplecars-tx-7`).
     static func localCarsFileId(lane: String, state: String, slice: Int?) -> String? {
         guard let id = localFileId(state: state, slice: slice), isLane(lane) else { return nil }
         let full = "\(lane)-\(id)"

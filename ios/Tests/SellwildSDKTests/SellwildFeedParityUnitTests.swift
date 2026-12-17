@@ -86,8 +86,8 @@ final class SellwildFeedParityUnitTests: XCTestCase {
 
     func testStateSliceUrls() {
         XCTAssertNil(SellwildStateSlices.carManifestUrl(lane: "Bad Lane", state: "TX"))
-        XCTAssertNil(SellwildStateSlices.carManifestUrl(lane: "gcc", state: "TEX"))
-        XCTAssertNil(SellwildStateSlices.carSliceUrl(lane: "gcc", id: "Bad Id"))
+        XCTAssertNil(SellwildStateSlices.carManifestUrl(lane: "examplecars", state: "TEX"))
+        XCTAssertNil(SellwildStateSlices.carSliceUrl(lane: "examplecars", id: "Bad Id"))
         let base = "https://cache.sellwild.com"
         XCTAssertEqual(SellwildStateSlices.sportsManifestUrl(baseUrl: base, urlTemplate: SellwildStateSlices.sportsTemplate, state: "OR"),
                        "https://cache.sellwild.com/sports-slices/states/or.json")
@@ -122,8 +122,8 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertEqual(SellwildStateSlices.localCarLanes([["lane": "a", "percent": 80], ["lane": "a", "percent": 80], "x"]),
                        [SellwildCarLane(lane: "a", percent: 100)])
         XCTAssertNil(SellwildStateSlices.localCarsIntegration([], rng: { 0 }))
-        let one = SellwildStateSlices.localCarsIntegration([["lane": "gcc", "percent": 20]], rng: { XCTFail("one lane: no draw"); return 0 })
-        XCTAssertEqual(one?.lane, "gcc")
+        let one = SellwildStateSlices.localCarsIntegration([["lane": "examplecars", "percent": 20]], rng: { XCTFail("one lane: no draw"); return 0 })
+        XCTAssertEqual(one?.lane, "examplecars")
         XCTAssertEqual(one?.frequency, 20)
     }
 

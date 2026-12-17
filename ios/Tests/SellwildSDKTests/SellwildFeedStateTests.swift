@@ -240,9 +240,9 @@ final class SellwildFeedStateTests: XCTestCase {
     func testLocalCardsCountForTheirFile() {
         let store = MemoryStore()
         let load = exposureLoad(tag: .base(rv: nil),
-                                origins: ["c1": .local(.cars, "gcc-tx-1"), "c2": .local(.cars, "gcc-tx-1"), "s1": .local(.local, "tx-4")],
+                                origins: ["c1": .local(.cars, "examplecars-tx-1"), "c2": .local(.cars, "examplecars-tx-1"), "s1": .local(.local, "tx-4")],
                                 reads: [.cars: "ok", .local: "m404"], store: store)
-        _ = load.steps.pickSlices(key: "gcc:tx", ids: ["gcc-tx-1"], readerId: "u", n: 1, rng: { 0 })
+        _ = load.steps.pickSlices(key: "examplecars:tx", ids: ["examplecars-tx-1"], readerId: "u", n: 1, rng: { 0 })
         let exposure = SellwildFeedExposure(load: load)
         XCTAssertEqual(exposure.fields, ["pf_cr": "ok", "pf_lr": "m404"], "reads go even with no card drawn")
 
@@ -253,9 +253,9 @@ final class SellwildFeedStateTests: XCTestCase {
         exposure.noteClick("c1", url: "https://dealer.example/car")
         exposure.noteClick("s1", url: "https://sellwild.com/product/s1")   // its file drew no card: counted nowhere
         exposure.noteClick("plain", url: "https://sellwild.com/product/plain")
-        XCTAssertEqual(store.values["_sw_slice_step:gcc:tx"], "1")
+        XCTAssertEqual(store.values["_sw_slice_step:examplecars:tx"], "1")
         let f = exposure.fields
-        XCTAssertEqual(f["pf_cf"], "gcc-tx-1")
+        XCTAssertEqual(f["pf_cf"], "examplecars-tx-1")
         XCTAssertEqual(f["pf_cs"], "2")
         XCTAssertEqual(f["pf_ck"], "1")
         XCTAssertEqual(f["pf_co"], "1")

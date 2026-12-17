@@ -69,7 +69,7 @@ final class SellwildHouseCarsTests: XCTestCase {
         var fetches = 0
         let house = SellwildHouseCars(wait: 5) { done in
             fetches += 1
-            done([([self.car("x1", "a"), self.car("x2", "b")], "gcc-tx-2"), ([self.car("x2", "b"), self.car("y1", "c")], "gcc-tx-3")])
+            done([([self.car("x1", "a"), self.car("x2", "b")], "examplecars-tx-2"), ([self.car("x2", "b"), self.car("y1", "c")], "examplecars-tx-3")])
         }
         let first = expectation(description: "first")
         let second = expectation(description: "second")
@@ -80,8 +80,8 @@ final class SellwildHouseCarsTests: XCTestCase {
         house.whenReady { _ in second.fulfill() }
         wait(for: [first, second], timeout: 2)
         XCTAssertEqual(fetches, 1)
-        XCTAssertEqual(house.origins["x2"], .local(.cars, "gcc-tx-2"))
-        XCTAssertEqual(house.origins["y1"], .local(.cars, "gcc-tx-3"))
+        XCTAssertEqual(house.origins["x2"], .local(.cars, "examplecars-tx-2"))
+        XCTAssertEqual(house.origins["y1"], .local(.cars, "examplecars-tx-3"))
         var later: [SellwildListing]?
         house.whenReady { later = $0 }
         XCTAssertEqual(later.map(ids), ["x1", "x2", "y1"], "once loaded, answered at once")
@@ -97,7 +97,7 @@ final class SellwildHouseCarsTests: XCTestCase {
             timedOut.fulfill()
         }
         wait(for: [timedOut], timeout: 2)
-        answer?([([car("late", "2024 Kia Soul")], "gcc-tx-2")])
+        answer?([([car("late", "2024 Kia Soul")], "examplecars-tx-2")])
         let late = expectation(description: "late")
         DispatchQueue.main.async {
             house.whenReady { cars in
@@ -112,7 +112,7 @@ final class SellwildHouseCarsTests: XCTestCase {
 
     private let uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
     private let cdn = "https://cache.sellwild.com/"
-    private let lanes: [String: Any] = ["LOCAL_CAR_LANES": [["lane": "gcc", "percent": 50]]]
+    private let lanes: [String: Any] = ["LOCAL_CAR_LANES": [["lane": "examplecars", "percent": 50]]]
 
     private func load(_ fetcher: StubFetcher, reporter: CollectingReporter = CollectingReporter()) -> SellwildFeedLoad {
         let loader = SellwildFeedLoader(fetcher: fetcher, store: MemoryStore(), reporter: reporter, uid: uid, rng: { 0 },
@@ -142,37 +142,37 @@ final class SellwildHouseCarsTests: XCTestCase {
 
     func testExtrasAreTheTwoSlicesPickedAfterTheFirst() {
         let fetcher = StubFetcher()
-        fetcher[cdn + "vehicles/gcc/states/tx.json"] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1"]))
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-2.json"] = .json(feedFile(["c2"]))
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-3.json"] = .json(feedFile(["c3"]))
+        fetcher[cdn + "vehicles/examplecars/states/tx.json"] = .json(["v": 1, "lane": "examplecars", "state": "tx", "slices": ["examplecars-tx-1", "examplecars-tx-2", "examplecars-tx-3"]])
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-2.json"] = .json(feedFile(["c2"]))
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-3.json"] = .json(feedFile(["c3"]))
         let l = load(fetcher)
         XCTAssertEqual(fetcher.requested.count, 2, "no extra file until a house card asks")
         XCTAssertEqual(ids(extras(l)), ["c2", "c3"])
-        XCTAssertEqual(l.houseCars?.origins["c3"], .local(.cars, "gcc-tx-3"))
+        XCTAssertEqual(l.houseCars?.origins["c3"], .local(.cars, "examplecars-tx-3"))
         XCTAssertEqual(l.sliceReads, [.cars: "ok"], "extras never change the load's read")
     }
 
     func testAMissingExtraSliceFallsToTheNextNumberedFileUnreported() {
         let fetcher = StubFetcher()
         let reporter = CollectingReporter()
-        fetcher[cdn + "vehicles/gcc/states/tx.json"] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1"]))
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-3.json"] = .json(feedFile([]))
+        fetcher[cdn + "vehicles/examplecars/states/tx.json"] = .json(["v": 1, "lane": "examplecars", "state": "tx", "slices": ["examplecars-tx-1", "examplecars-tx-2", "examplecars-tx-3"]])
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-3.json"] = .json(feedFile([]))
         // This hour's file is 15 (vectors): the extras' numbered files are 16 and 17.
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-16.json"] = .json(feedFile(["n16"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-16.json"] = .json(feedFile(["n16"]))
         let l = load(fetcher, reporter: reporter)
         XCTAssertEqual(ids(extras(l)), ["n16"], "slice 2 missing: file 16; slice 3 empty: file 17 missing too")
-        XCTAssertEqual(l.houseCars?.origins["n16"], .local(.cars, "gcc-tx-16"))
+        XCTAssertEqual(l.houseCars?.origins["n16"], .local(.cars, "examplecars-tx-16"))
         XCTAssertTrue(reporter.failures.isEmpty)
     }
 
     func testBrokenExtraSliceIsReported() {
         let fetcher = StubFetcher()
         let reporter = CollectingReporter()
-        fetcher[cdn + "vehicles/gcc/states/tx.json"] = .json(["v": 1, "lane": "gcc", "state": "tx", "slices": ["gcc-tx-1", "gcc-tx-2", "gcc-tx-3"]])
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-1.json"] = .json(feedFile(["c1"]))
-        fetcher[cdn + "vehicles/gcc/s/gcc-tx-2.json"] = .http(500)
+        fetcher[cdn + "vehicles/examplecars/states/tx.json"] = .json(["v": 1, "lane": "examplecars", "state": "tx", "slices": ["examplecars-tx-1", "examplecars-tx-2", "examplecars-tx-3"]])
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-2.json"] = .http(500)
         let l = load(fetcher, reporter: reporter)
         XCTAssertTrue(extras(l).isEmpty)
         XCTAssertEqual(reporter.codes, ["localized.slice.http"])
@@ -180,9 +180,9 @@ final class SellwildHouseCarsTests: XCTestCase {
 
     func testWithNoManifestTheExtrasAreTheNextNumberedFiles() {
         let fetcher = StubFetcher()
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["n15"]))
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-16.json"] = .json(feedFile(["n16"]))
-        fetcher[cdn + "vehicles/gcc/vehicles-img-data-sm-tx-17.json"] = .json(feedFile(["n17"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["n15"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-16.json"] = .json(feedFile(["n16"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-17.json"] = .json(feedFile(["n17"]))
         let l = load(fetcher)
         XCTAssertEqual(ids(l.listings), ["1", "n15", "2"])
         XCTAssertEqual(ids(extras(l)), ["n16", "n17"])
@@ -204,14 +204,14 @@ final class SellwildHouseCarsTests: XCTestCase {
     func testExtraFilesCountInPfCx() {
         let store = MemoryStore()
         let l = SellwildFeedLoad(listings: [], tag: .base(rv: nil), feedUrl: cdn + "listings-img-data-sm-examplepub",
-                                 origins: ["c1": .local(.cars, "gcc-tx-1")], sliceReads: [.cars: "ok"],
+                                 origins: ["c1": .local(.cars, "examplecars-tx-1")], sliceReads: [.cars: "ok"],
                                  steps: SellwildSliceSteps(store: store, reporter: nil))
         let exposure = SellwildFeedExposure(load: l)
-        var extra: [String: SellwildListingOrigin] = ["x1": .local(.cars, "gcc-tx-2"), "x2": .local(.cars, "gcc-tx-3")]
-        for n in 4...8 { extra["z\(n)"] = .local(.cars, "gcc-tx-\(n)") }
+        var extra: [String: SellwildListingOrigin] = ["x1": .local(.cars, "examplecars-tx-2"), "x2": .local(.cars, "examplecars-tx-3")]
+        for n in 4...8 { extra["z\(n)"] = .local(.cars, "examplecars-tx-\(n)") }
         exposure.addOrigins(extra)
         exposure.addOrigins(["c1": .local(.cars, "other")])
-        XCTAssertEqual(exposure.origin(of: "c1"), .local(.cars, "gcc-tx-1"), "the load's own origin stays")
+        XCTAssertEqual(exposure.origin(of: "c1"), .local(.cars, "examplecars-tx-1"), "the load's own origin stays")
 
         exposure.notePainted("c1")
         exposure.notePainted("x1")
@@ -220,9 +220,9 @@ final class SellwildHouseCarsTests: XCTestCase {
         exposure.noteClick("x1", url: "https://dealer.example/x1")
         exposure.noteClick("x2", url: "https://sellwild.com/product/x2")
         var f = exposure.fields
-        XCTAssertEqual(f["pf_cf"], "gcc-tx-1")
+        XCTAssertEqual(f["pf_cf"], "examplecars-tx-1")
         XCTAssertEqual(f["pf_cs"], "0")
-        XCTAssertEqual(f["pf_cx"], "gcc-tx-2:1:1:1,gcc-tx-3:0:1:0")
+        XCTAssertEqual(f["pf_cx"], "examplecars-tx-2:1:1:1,examplecars-tx-3:0:1:0")
         XCTAssertEqual(f["pf_fk"], "0", "a house car's click is its file's")
 
         // At most 4 files past the first.
@@ -232,6 +232,6 @@ final class SellwildHouseCarsTests: XCTestCase {
         }
         f = exposure.fields
         XCTAssertEqual(f["pf_cx"]?.split(separator: ",").count, 4)
-        XCTAssertFalse(f["pf_cx"]!.contains("gcc-tx-7"))
+        XCTAssertFalse(f["pf_cx"]!.contains("examplecars-tx-7"))
     }
 }
