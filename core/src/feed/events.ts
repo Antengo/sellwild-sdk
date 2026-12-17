@@ -4,7 +4,7 @@
 
 import { SDK_VERSION } from '../config'
 import type { SdkEvent } from '../types'
-import { CAR_DEALER_DATA_SOURCE } from './links'
+import { dataSourceOf, type DealerLinkRule } from './link-rules'
 import { MAX_EXTRA_LOCAL_FILES, listingIdOf, type LocalKind } from './local'
 import { baseTag, feedCode, type FeedArmTag } from './slices'
 import { scalarText } from './text'
@@ -27,12 +27,21 @@ function clean (pairs: Array<[string, unknown]>): Record<string, string> {
   return out
 }
 
-/** A tap on a listing card: `clickLotlinx` for a car dealer listing (data source 31), else `click`. Null without an id. */
-export function clickEvent (listing: { id?: unknown, dataSourceId?: unknown }, slug: string, partnerCode: string, tag: Partial<FeedArmTag> | null | undefined): SdkEvent | null {
+/**
+ * A tap on a listing card: the dealer rule's `clickEvent` for a listing of its
+ * data source (the car dealer feed), else `click`. Null without an id.
+ */
+export function clickEvent (
+  listing: { id?: unknown, dataSourceId?: unknown },
+  slug: string,
+  partnerCode: string,
+  tag: Partial<FeedArmTag> | null | undefined,
+  dealer: DealerLinkRule | null = null,
+): SdkEvent | null {
   const id = listingIdOf(listing)
   if (!id) return null
   return {
-    event: String(listing.dataSourceId) === CAR_DEALER_DATA_SOURCE ? 'clickLotlinx' : 'click',
+    event: dealer && dataSourceOf(listing.dataSourceId) === dealer.dataSource ? dealer.clickEvent : 'click',
     label: id,
     attributes: clean([
       ['widgetType', FEED_WIDGET_TYPE],

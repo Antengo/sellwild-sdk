@@ -7,6 +7,7 @@
 import type { SellwildConfig, SellwildListing } from '../types'
 import { logFailure } from '../failures'
 import { clickEvent, feedViewEvent, viewEvent, FeedExposure, type FeedEventSink } from './events'
+import { linkRulesOf, type LinkRules } from './link-rules'
 import { PRODUCT_URL, isOffsite, listingUrl, withWidgetUid, type ResolvedLink } from './links'
 import { listingIdOf } from './local'
 import { feedPartnerCode, type FeedLoad } from './loader'
@@ -35,6 +36,8 @@ export class FeedSession {
   readonly viewability = new ViewabilityTracker()
   private readonly config: SellwildConfig
   private readonly code: string
+  /** The remote config's linkRules (spec 5): none means links open as given and taps send `click`. */
+  private readonly rules: LinkRules
   private readonly byId = new Map<string, SellwildListing>()
   private readonly drawn = new Set<string>()
   private readonly now: () => number
@@ -45,6 +48,7 @@ export class FeedSession {
     this.load = deps.load
     this.config = deps.config
     this.code = feedPartnerCode(deps.config)
+    this.rules = linkRulesOf(deps.config.remote)
     this.now = deps.now || Date.now
     this.exposure = new FeedExposure(deps.load.tag, deps.load.feedUrl)
     const reads = deps.load.sliceReads
@@ -148,21 +152,20 @@ export class FeedSession {
     const listing = this.listingOf(card)
     const id = listing ? listingIdOf(listing) : typeof card === 'string' ? card : ''
     if (!listing) return { url: withWidgetUid(`${PRODUCT_URL}/${id || ''}`, this.deps.uid), failures: [] }
-    const tracker = this.config.remote ? this.config.remote.TRADEDOUBLER : undefined
     const r = listingUrl(
       { id: id || '', url: listing.url, dataSourceId: listing.dataSourceId, remote_url: listing.remote_url },
       this.load.tag,
       this.code,
       this.config.bhTag,
-      tracker,
+      this.rules,
     )
     return { url: withWidgetUid(r.url, this.deps.uid), failures: r.failures }
   }
 
   /**
    * A tap on `card`: reports a refused link, counts the click (a local
-   * card's for its file, any other for the feed) and sends `click` or
-   * `clickLotlinx`. Returns the URL to open.
+   * card's for its file, any other for the feed) and sends `click`, or the
+   * dealer rule's click event for a dealer listing. Returns the URL to open.
    */
   tap (card: SellwildListing | string): string {
     const r = this.resolve(card)
@@ -173,7 +176,7 @@ export class FeedSession {
       const local = this.load.localTagOf(listing)
       if (local) this.exposure.noteLocalClick(local.kind, local.file, offsite)
       else this.exposure.noteFeedClick(offsite)
-      this.send(clickEvent(listing, this.config.slug || '', this.code, this.load.tag))
+      this.send(clickEvent(listing, this.config.slug || '', this.code, this.load.tag, this.rules.dealer))
     }
     return r.url
   }

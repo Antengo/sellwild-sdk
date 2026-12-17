@@ -394,12 +394,12 @@ export interface GrowthCodeConfig {
  * loads a SECOND listings cache keyed by the user's state and disperses those
  * listings into the primary feed at `frequency` (every Nth slot). Designed to
  * generalize beyond geo later (more template tokens / factors). First use case:
- * SportServer. Local config wins over the remote `LOCALIZED_LISTINGS` object.
+ * a sports shop feed. Local config wins over the remote `LOCALIZED_LISTINGS` object.
  */
 export interface LocalizedListingsConfig {
   /** Master on/off. Absent-but-present-object counts as on; `false` disables. */
   enabled?: boolean
-  /** Optional label for the source, e.g. "sportserver". */
+  /** Optional label for the source, e.g. "exampleshop". */
   source?: string
   /** Cache base URL, e.g. "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/". */
   baseUrl?: string

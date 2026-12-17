@@ -105,6 +105,16 @@ export function feedFailures (code?: string): ClientFailureEvent[] {
   return takeFailureEvents().filter((e) => code === undefined || e.action === code)
 }
 
+/** The app config's `linkRules` (spec 5) with example hosts and ids, the shape spec/feed-vectors.json uses. */
+export const EXAMPLE_LINK_RULES = {
+  dealer: { hosts: ['dealer.example'], dataSource: '31', tagParam: 'tag', clickEvent: 'clickDealer' },
+  shop: { hosts: ['shop.example'], dataSource: '35', clickUrl: 'https://clicks.example/click?p=100001&a=2000002&url=', productQuery: '' },
+}
+
+/** EXAMPLE_LINK_RULES as parsed, for the pure link helpers. */
+export const exampleRules = (productQuery = ''): sdk.LinkRules =>
+  sdk.parseLinkRules({ ...EXAMPLE_LINK_RULES, shop: { ...EXAMPLE_LINK_RULES.shop, productQuery } })
+
 /** A config as configure() gives it, with remote config values. */
 export function config (remote: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): SellwildConfig {
   return { partnerCode: 'examplepub', slug: 'examplepub-app', listingsUrl: FEED, eventsEnabled: true, remote, ...extra } as unknown as SellwildConfig

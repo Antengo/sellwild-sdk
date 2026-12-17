@@ -3,32 +3,20 @@
 // written by hand, not with `new URL`: React Native's URL lacks most of
 // searchParams.
 
-import { logFailure, type FailureCode } from '../failures'
-import { parseErrorName } from '../json-kind'
+import type { FailureCode } from '../failures'
 import { feedTag } from './hash'
+import { NO_LINK_RULES, dataSourceOf, matchesHosts, type DealerLinkRule, type LinkRules } from './link-rules'
 import { FEED_BASE, FEED_CONTROL, type FeedArmTag } from './slices'
-import { scalarText } from './text'
 
 export const PRODUCT_URL = 'https://sellwild.com/product'
-/** The car dealer feed's data source: its listings link to the dealer, tagged with the partner code. */
-export const CAR_DEALER_DATA_SOURCE = '31'
-/** The sports shop's data source: its links go out through the click tracker. */
-export const SPORTS_SHOP_DATA_SOURCE = '35'
-export const CLICK_TRACKER_URL = 'https://clk.tradedoubler.com/click'
-export const CLICK_TRACKER_PROGRAM = '405617'
-/** Sellwild's own click tracker site: used when the widget sets none (remote TRADEDOUBLER). */
-export const DEFAULT_TRACKER_SITE = '3505126'
 /** The failure a refused or untaggable link reports. */
 export const INVALID_LINK: FailureCode = 'listings.item_url.invalid'
 
-const CAR_DEALER_LINK = /^https?:\/\/([a-z0-9-]+\.)*lotlinx\.com(?=[/?#]|$)/i
-const SPORTS_SHOP_LINK = /^https?:\/\/([a-z0-9-]+\.)*sportserver\.com(?=[/?#]|$)/i
 const SELLWILD_LINK = /^https:\/\/(www\.)?sellwild\.com(?=[/?#]|$)/i
 const SELLWILD_HOST = /(^|\.)sellwild\.com$/i
 const DEALER_TAG = /^[a-z0-9_-]{1,40}$/i
 const SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
 const HTTP_URL = /^(https?):\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/i
-const SITE_ID = /^\d{1,12}$/
 
 /** What a listing link needs. */
 export interface ListingLinkInput {
@@ -58,14 +46,6 @@ export function isWebLink (url: string): boolean {
   return name === 'http' || name === 'https'
 }
 
-export function isCarDealerUrl (url: string): boolean {
-  return CAR_DEALER_LINK.test(url)
-}
-
-export function isSportsShopUrl (url: string): boolean {
-  return SPORTS_SHOP_LINK.test(url)
-}
-
 /** Whether a tapped link leaves sellwild.com (pf_fo / pf_co / pf_lo). */
 export function isOffsite (url: string): boolean {
   const m = HTTP_URL.exec(url.trim())
@@ -75,47 +55,17 @@ export function isOffsite (url: string): boolean {
   return !SELLWILD_HOST.test(host)
 }
 
-/** A car dealer link with the partner code as `tag` (replacing any tag). A code that is not plain text leaves the link as it is. */
-export function dealerTaggedUrl (url: string, partnerCode: string | null | undefined): string {
+/** A dealer link with the partner code as `tagParam` (replacing any). A code that is not plain text leaves the link as it is. */
+export function dealerTaggedUrl (url: string, partnerCode: string | null | undefined, tagParam: string): string {
   const code = String(partnerCode ?? '').trim().toLowerCase()
   if (!DEALER_TAG.test(code)) return url
-  return setSearchParam(url, 'tag', code) ?? url
+  return setSearchParam(url, tagParam, code) ?? url
 }
 
-function flag (raw: unknown): boolean {
-  if (raw === undefined || raw === null || raw === '') return false
-  if (typeof raw === 'boolean') return raw
-  if (typeof raw === 'number') return raw !== 0
-  return ['1', 'true', 'yes', 'on'].indexOf(scalarText(raw).trim().toLowerCase()) >= 0
-}
-
-function ownTrackerSite (setting: unknown): string {
-  let obj: unknown = setting
-  if (typeof setting === 'string') {
-    try {
-      obj = JSON.parse(setting)
-    } catch (error) {
-      // Only the error's name: its message quotes the config text.
-      logFailure({ code: 'config.field.invalid', component: 'remoteConfig', severity: 'warn', message: "TRADEDOUBLER is not JSON; the click tracker uses Sellwild's site", error: parseErrorName(error) })
-      return ''
-    }
-  }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return ''
-  const td = obj as { disabled?: unknown, siteId?: unknown }
-  if (flag(td.disabled)) return ''
-  const site = scalarText(td.siteId).trim()
-  return SITE_ID.test(site) ? site : ''
-}
-
-/** The click tracker's site for the sports shop: the widget's own (remote TRADEDOUBLER), else Sellwild's. */
-export function trackerSite (setting: unknown): string {
-  return ownTrackerSite(setting) || DEFAULT_TRACKER_SITE
-}
-
-/** The click tracker deep-linking to a sports shop product, its `utm_*` parameters dropped. */
-export function trackerClickUrl (url: string, site: string): string {
+/** The shop's click tracker `clickUrl` deep-linking to a product, its `utm_*` parameters (any case) dropped. */
+export function shopClickUrl (url: string, clickUrl: string): string {
   const product = removeSearchParams(url, (k) => k.toLowerCase().startsWith('utm_')) ?? url
-  return `${CLICK_TRACKER_URL}?p=${CLICK_TRACKER_PROGRAM}&a=${site}&url=${encodeURIComponent(product)}`
+  return clickUrl + encodeURIComponent(product)
 }
 
 /** The `&sw=<feedTag>` part of a sellwild.com product link; no tag reads as base, control, ''. */
@@ -125,26 +75,35 @@ export function armQuery (tag: Partial<FeedArmTag> | null | undefined): string {
 }
 
 /**
- * A listing's tap URL:
- * 1. its own url: a car dealer link tagged with the partner code, a sports
- *    shop link through the click tracker, any other with the theme's
- *    `bhTag` as `tag` when set;
- * 2. a car dealer listing's (data source 31) `remote_url`, tagged;
- * 3. else the sellwild.com product page with the partner and `sw=`.
+ * A listing's tap URL, under the app config's link rules:
+ * 1. its own url: a dealer link tagged with the partner code, a shop link
+ *    through the click tracker, any other with the theme's `bhTag` as `tag`
+ *    when set;
+ * 2. a dealer data source listing's `remote_url`, tagged when it is a dealer link;
+ * 3. else the sellwild.com product page with the partner and `sw=` (and the
+ *    shop's product query for a shop data source listing).
  * A link that is not http(s) is refused: the product page instead, and a
- * `listings.item_url.invalid` failure.
+ * `listings.item_url.invalid` failure. With no rules, links open as they are.
  */
 export function listingUrl (
   listing: ListingLinkInput,
   tag: Partial<FeedArmTag> | null | undefined,
   partnerCode: string,
   bhTag?: string | null,
-  tracker?: unknown,
+  rules: LinkRules = NO_LINK_RULES,
 ): ResolvedLink {
-  const resolved = resolve(listing, tag, partnerCode, bhTag, tracker)
+  const resolved = resolve(listing, tag, partnerCode, bhTag, rules)
   if (isWebLink(resolved.url)) return resolved
-  const product = resolve({ ...listing, url: '', remote_url: undefined }, tag, partnerCode, bhTag, tracker)
+  const product = resolve({ ...listing, url: '', remote_url: undefined }, tag, partnerCode, bhTag, rules)
   return { url: product.url, failures: [{ code: INVALID_LINK, message: 'listing url refused: not an http(s) link' }] }
+}
+
+/** The dealer rule when `listing` is of its data source and has a `remote_url` to open; else null. */
+function dealerRemote (listing: ListingLinkInput, rules: LinkRules): { rule: DealerLinkRule, url: string } | null {
+  const rule = rules.dealer
+  const remote = typeof listing.remote_url === 'string' ? listing.remote_url : ''
+  if (!rule || !remote || dataSourceOf(listing.dataSourceId) !== rule.dataSource) return null
+  return { rule, url: remote }
 }
 
 function resolve (
@@ -152,23 +111,25 @@ function resolve (
   tag: Partial<FeedArmTag> | null | undefined,
   partnerCode: string,
   bhTag: string | null | undefined,
-  tracker: unknown,
+  rules: LinkRules,
 ): ResolvedLink {
+  const { dealer, shop } = rules
   const url = typeof listing.url === 'string' ? listing.url : ''
-  if (url && isCarDealerUrl(url)) return { url: dealerTaggedUrl(url, partnerCode), failures: [] }
-  if (url && isSportsShopUrl(url)) return { url: trackerClickUrl(url, trackerSite(tracker)), failures: [] }
+  if (url && dealer && matchesHosts(url, dealer.hosts)) return { url: dealerTaggedUrl(url, partnerCode, dealer.tagParam), failures: [] }
+  if (url && shop && matchesHosts(url, shop.hosts)) return { url: shopClickUrl(url, shop.clickUrl), failures: [] }
   if (url) {
     if (!bhTag) return { url, failures: [] }
     const tagged = setSearchParam(url, 'tag', bhTag)
     if (tagged === null) return { url, failures: [{ code: INVALID_LINK, message: 'listing url cannot be tagged: not an absolute url' }] }
     return { url: tagged, failures: [] }
   }
-  const remote = typeof listing.remote_url === 'string' ? listing.remote_url : ''
-  if (String(listing.dataSourceId) === CAR_DEALER_DATA_SOURCE && remote) {
-    return { url: isCarDealerUrl(remote) ? dealerTaggedUrl(remote, partnerCode) : remote, failures: [] }
+  const remote = dealerRemote(listing, rules)
+  if (remote) {
+    const { rule, url: link } = remote
+    return { url: matchesHosts(link, rule.hosts) ? dealerTaggedUrl(link, partnerCode, rule.tagParam) : link, failures: [] }
   }
-  const site = String(listing.dataSourceId) === SPORTS_SHOP_DATA_SOURCE ? ownTrackerSite(tracker) : ''
-  return { url: `${PRODUCT_URL}/${listing.id}?p=${partnerCode}&utm_source=${partnerCode}${armQuery(tag)}${site ? `&tda=${site}` : ''}`, failures: [] }
+  const productQuery = shop && dataSourceOf(listing.dataSourceId) === shop.dataSource ? shop.productQuery : ''
+  return { url: `${PRODUCT_URL}/${listing.id}?p=${partnerCode}&utm_source=${partnerCode}${armQuery(tag)}${productQuery}`, failures: [] }
 }
 
 /**

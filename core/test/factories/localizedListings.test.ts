@@ -15,7 +15,7 @@ describe('localizedListingsConfig factory', () => {
   it('defaults to the full fixture, which core resolves', () => {
     const config = localizedListingsConfig()
     expectValid('localized-listings-config', config, 'default')
-    expect(resolveLocalizedListings({ localizedListings: config as never })).toMatchObject({ source: 'sportserver', forceState: 'AL', frequency: 25 })
+    expect(resolveLocalizedListings({ localizedListings: config as never })).toMatchObject({ source: 'exampleshop', forceState: 'AL', frequency: 25 })
   })
 
   it('builds every fixture variant as a valid config', () => {

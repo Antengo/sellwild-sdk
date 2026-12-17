@@ -67,7 +67,7 @@ describe('normState', () => {
 describe('resolveLocalizedListings', () => {
   it('resolves the full local config, with no report', () => {
     expect(resolveLocalizedListings(local(localizedListingsConfig()))).toEqual({
-      source: 'sportserver',
+      source: 'exampleshop',
       baseUrl: BASE,
       urlTemplate: TEMPLATE,
       frequency: 25,

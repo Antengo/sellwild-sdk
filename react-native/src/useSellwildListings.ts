@@ -35,9 +35,10 @@ export interface UseSellwildListingsResult {
   error: Error | null
   refresh: () => void
   /**
-   * Call on every listing tap. Sends the click event (`click`, or
-   * `clickLotlinx` for car dealer listings) and returns the URL to open, the
-   * same link the web widget opens.
+   * Call on every listing tap. Sends the click event (`click`, or the remote
+   * config's `linkRules.dealer.clickEvent` for a dealer listing) and returns
+   * the URL to open, the same link the web widget opens. Dealer and shop links
+   * follow the remote config's `linkRules`; with none they open as given.
    */
   onListingTap: (listing: SellwildListing) => string
   /** The URL a tap on `listing` opens, without counting a click. */

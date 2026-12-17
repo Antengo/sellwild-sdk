@@ -5,7 +5,7 @@ import * as core from '@sellwild/sdk-core'
 import type { SdkEvent, SellwildConfig, SellwildListing } from '@sellwild/sdk-core'
 import { useSellwildListings, type UseSellwildListingsOptions, type UseSellwildListingsResult } from '../src/useSellwildListings'
 import { emitAppState } from './stubs/react-native'
-import { listingsResponse, sellwildConfig } from './factories'
+import { appConfig, listingsResponse, sellwildConfig } from './factories'
 import { expectValid } from './support/schemas'
 import { recordFailures, takeFailureEvents } from './support/failures'
 
@@ -245,6 +245,19 @@ describe('useSellwildListings: taps, links and views', () => {
     expect(r.onListingTap(card)).toBe(r.session!.urlFor(card))
     expect(r.cardLook(card)).toEqual(r.session!.look(card))
     expect(events().filter((e) => e.startsWith('click'))).toHaveLength(1)
+    act(() => probe.tree.unmount())
+  })
+
+  it('the remote config\'s linkRules reach the taps: a dealer listing opens its tagged link and sends the rule\'s click event', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(okResponse())))
+    const sink = vi.fn()
+    const config = sellwildConfig({ listingsUrl: `https://cache.sellwild.com/listings-hook-${++urls}` }, appConfig({}, 'link-rules'))
+    const probe = await mount(config, { sink })
+    await flush()
+    const r = probe.current()
+    const dealer = r.listings.find((l) => String(l.dataSourceId) === '31')!
+    expect(r.onListingTap(dealer)).toMatch(/^https:\/\/autos\.dealer\.example\/\?ad=[^&]+&.*&tag=fixture$/)
+    expect(sink.mock.calls.map(([e]) => (e as SdkEvent).event)).toContain('clickDealer')
     act(() => probe.tree.unmount())
   })
 

@@ -19,6 +19,7 @@ import {
   sameExtra,
   scriptedFetcher,
   testStorage,
+  EXAMPLE_LINK_RULES,
   type TestOptions,
 } from './support/feed'
 
@@ -28,8 +29,11 @@ const SLICES = ['s-a1', 's-b2', 's-c3', 's-d4', 's-e5']
 const LANE = 'examplecars'
 const CAR_MANIFEST = `${BASE}/vehicles/${LANE}/states/tx.json`
 
-async function loaded (remote: Record<string, unknown> = {}, routes: Record<string, ReturnType<typeof body>> = {}, extra: Partial<TestOptions> = {}, cfg: Record<string, unknown> = {}) {
-  const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2, 3], { rv: 'r1' }, { 2: { url: 'https://shop.example/item/2' }, 3: { dataSourceId: '31', remote_url: 'https://www.lotlinx.com/?ad=3' } })), ...routes })
+/** Remote config with the example link rules (spec 5). */
+const RULES = { linkRules: EXAMPLE_LINK_RULES }
+
+async function loaded (remote: Record<string, unknown> = RULES, routes: Record<string, ReturnType<typeof body>> = {}, extra: Partial<TestOptions> = {}, cfg: Record<string, unknown> = {}) {
+  const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2, 3], { rv: 'r1' }, { 2: { url: 'https://other.example/item/2' }, 3: { dataSourceId: '31', remote_url: 'https://www.dealer.example/?ad=3' } })), ...routes })
   const o = options(f, extra)
   o.storage.items.set('_sw_uid', UID)
   const r = loadedOk(await sdk.loadSellwildFeed(config(remote, cfg), o))
@@ -113,17 +117,31 @@ describe('taps and links', () => {
     })
   })
 
-  it('tap: the car dealer listing sends clickLotlinx and opens its tagged link', async () => {
+  it('tap: the dealer listing sends the rule\'s click event and opens its tagged link', async () => {
     const { s, r, sink } = await loaded()
-    expect(s.tap(r.listings[2])).toBe('https://www.lotlinx.com/?ad=3&tag=examplepub')
-    expect(sink.named('clickLotlinx').length).toBe(1)
-    expect(sink.named('clickLotlinx')[0].label).toBe('3')
+    expect(s.tap(r.listings[2])).toBe('https://www.dealer.example/?ad=3&tag=examplepub')
+    expect(sink.named('clickDealer').length).toBe(1)
+    expect(sink.named('clickDealer')[0].label).toBe('3')
+  })
+
+  it('tap: with no linkRules the dealer listing opens its product page and sends click', async () => {
+    const { s, r, sink } = await loaded({})
+    expect(s.tap(r.listings[2])).toMatch(/^https:\/\/sellwild\.com\/product\/3\?p=examplepub/)
+    expect(sink.named('click').length).toBe(1)
+    expect(feedFailures()).toEqual([])
+  })
+
+  it('tap: a malformed linkRules is the same as none, and not a failure', async () => {
+    const { s, r, sink } = await loaded({ linkRules: { dealer: { ...EXAMPLE_LINK_RULES.dealer, hosts: [] } } })
+    expect(s.tap(r.listings[2])).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+    expect(sink.named('click').length).toBe(1)
+    expect(feedFailures()).toEqual([])
   })
 
   it('tap: by id works the same as by listing', async () => {
     const { s } = await loaded()
-    expect(s.urlFor('2')).toBe('https://shop.example/item/2')
-    expect(s.tap('2')).toBe('https://shop.example/item/2')
+    expect(s.urlFor('2')).toBe('https://other.example/item/2')
+    expect(s.tap('2')).toBe('https://other.example/item/2')
   })
 
   it('tap: an id the load does not know opens its product page and sends no click', async () => {
@@ -133,11 +151,12 @@ describe('taps and links', () => {
     expect(s.urlFor({ title: 'x' } as unknown as SellwildListing)).toMatch(/^https:\/\/sellwild\.com\/product\/\?/)
   })
 
-  it('tap: bhTag tags other links; the sports shop goes through the click tracker with the widget\'s site', async () => {
-    const routes = { [FEED]: body(feedFile([5, 6, 7], {}, { 5: { url: 'https://shop.example/a?tag=x' }, 6: { url: 'https://www.sportserver.com/p/6?utm_source=a&k=1' }, 7: { dataSourceId: '35' } })) }
-    const { s, r } = await loaded({ TRADEDOUBLER: { siteId: 42 } }, routes, {}, { bhTag: 'bh-1' })
-    expect(s.urlFor(r.listings[0])).toBe('https://shop.example/a?tag=bh-1')
-    expect(s.urlFor(r.listings[1])).toBe('https://clk.tradedoubler.com/click?p=405617&a=42&url=https%3A%2F%2Fwww.sportserver.com%2Fp%2F6%3Fk%3D1')
+  it('tap: bhTag tags other links; a shop link goes through the click tracker; a shop product page gets the product query', async () => {
+    const routes = { [FEED]: body(feedFile([5, 6, 7], {}, { 5: { url: 'https://other.example/a?tag=x' }, 6: { url: 'https://www.shop.example/p/6?utm_source=a&k=1' }, 7: { dataSourceId: '35' } })) }
+    const remote = { linkRules: { ...EXAMPLE_LINK_RULES, shop: { ...EXAMPLE_LINK_RULES.shop, clickUrl: 'https://clicks.example/click?p=100001&a=42&url=', productQuery: '&tda=42' } } }
+    const { s, r } = await loaded(remote, routes, {}, { bhTag: 'bh-1' })
+    expect(s.urlFor(r.listings[0])).toBe('https://other.example/a?tag=bh-1')
+    expect(s.urlFor(r.listings[1])).toBe('https://clicks.example/click?p=100001&a=42&url=https%3A%2F%2Fwww.shop.example%2Fp%2F6%3Fk%3D1')
     expect(s.urlFor(r.listings[2])).toMatch(/^https:\/\/sellwild\.com\/product\/7\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}&tda=42&sw_wuid=/)
   })
 
@@ -177,23 +196,9 @@ describe('taps and links', () => {
     expect(sdk.setSearchParam('relative/path', 'tag', 'x')).toBeNull()
     expect(sdk.removeSearchParams('https://a.example/p?a=1', () => false)).toBe('https://a.example/p?a=1')
     expect(sdk.removeSearchParams('https://a.example/p?utm_a=1', (k) => k.startsWith('utm_'))).toBe('https://a.example/p')
-    expect(sdk.isCarDealerUrl('https://lotlinx.com.evil.example/x')).toBe(false)
-    expect(sdk.isCarDealerUrl('https://a.b.lotlinx.com')).toBe(true)
     expect(sdk.isWebLink('java\tscript:x')).toBe(false)
     expect(sdk.isWebLink('//cdn.example/x')).toBe(true)
-    expect(sdk.trackerSite('{"siteId":"77","disabled":true}')).toBe('3505126')
-    expect(sdk.trackerSite({ siteId: 'abc' })).toBe('3505126')
-    expect(sdk.trackerSite('{"siteId":"77"}')).toBe('77')
-    expect(sdk.trackerSite([77])).toBe('3505126')
     expect(feedFailures()).toEqual([])
-  })
-
-  it('links: a TRADEDOUBLER that is not JSON uses Sellwild\'s site and is reported with the parse error\'s name only', () => {
-    expect(sdk.trackerSite('{bad json siteId')).toBe('3505126')
-    const [failure] = feedFailures('config.field.invalid')
-    expect(failure.label).toBe('remoteConfig')
-    expect(failure.attributes.errName).toBe('SyntaxError')
-    expect(JSON.stringify(failure)).not.toContain('siteId')
   })
 })
 
@@ -245,7 +250,7 @@ describe('view and feedView', () => {
   it('feedView: car cards count under pf_c*, with the read result, extras in pf_cx, and their clicks are not feed clicks', async () => {
     const carFile = (p: string, n: number) => {
       const carIds = Array.from({ length: n }, (_, i) => `${p}${i}`)
-      return feedFile(carIds, {}, sameExtra(carIds, { url: 'https://www.lotlinx.com/?car=1', dataSourceId: '31' }))
+      return feedFile(carIds, {}, sameExtra(carIds, { url: 'https://www.dealer.example/?car=1', dataSourceId: '31' }))
     }
     const routes = {
       [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: ['examplecars-tx-a', 'examplecars-tx-b', 'examplecars-tx-c', 'examplecars-tx-d', 'examplecars-tx-e'] }),
@@ -253,7 +258,7 @@ describe('view and feedView', () => {
       [`${BASE}/vehicles/${LANE}/s/examplecars-tx-e.json`]: body(carFile('e', 1)),
       [`${BASE}/vehicles/${LANE}/s/examplecars-tx-a.json`]: body(carFile('a', 1)),
     }
-    const { s, r, sink, o } = await loaded({ LOCAL_CAR_LANES: [{ lane: LANE, percent: 50 }] }, routes, {}, { geo: { state: 'TX' } })
+    const { s, r, sink, o } = await loaded({ ...RULES, LOCAL_CAR_LANES: [{ lane: LANE, percent: 50 }] }, routes, {}, { geo: { state: 'TX' } })
     const cars = r.listings.filter((l) => String(l.id).startsWith('c'))
     s.cardViewable(r.listings[0])
     s.cardViewable(cars[0])
@@ -280,7 +285,7 @@ describe('view and feedView', () => {
     // Both car slices moved the reader on once each (one count per lane and state).
     await new Promise((resolve) => { setTimeout(resolve, 0) })
     expect(o.storage.items.get('_sw_slice_step:examplecars:tx')).toBe('2')
-    expect(sink.named('clickLotlinx').length).toBe(2)
+    expect(sink.named('clickDealer').length).toBe(2)
   })
 
   it('feedView: pf_cr is sent even when no car card was drawn', async () => {

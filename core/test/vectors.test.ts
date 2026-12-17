@@ -18,6 +18,12 @@ const noRng = () => {
   throw new Error('rng with an id')
 }
 
+/** The `linkRules` a link case was made under (spec 5); every link case carries them. */
+function rulesOf (c: Case): sdk.LinkRules {
+  expect(c.linkRules, 'a link case carries its linkRules').toBeTypeOf('object')
+  return sdk.parseLinkRules(c.linkRules)
+}
+
 const checks: Record<string, (c: Case) => void> = {
   fnv1a32: (c) => expect(sdk.fnv1a32(str(c.in))).toBe(c.out),
   hashKey: (c) => expect(sdk.hashKey(str(c.in))).toBe(c.out),
@@ -32,12 +38,20 @@ const checks: Record<string, (c: Case) => void> = {
   normState: (c) => expect(sdk.normState(c.in) ?? null).toBe(c.out),
   feedTag: (c) => expect(sdk.feedTag(str(c.experiment), str(c.arm), str(c.rv))).toBe(c.out),
   feedCode: (c) => expect(sdk.feedCode(str(c.in))).toBe(c.out),
-  lotlinxTaggedUrl: (c) => expect(sdk.dealerTaggedUrl(str(c.url), str(c.partnerCode))).toBe(c.out),
-  tradedoublerClickUrl: (c) => expect(sdk.trackerClickUrl(str(c.url), str(c.site))).toBe(c.out),
+  dealerTaggedUrl: (c) => {
+    const dealer = rulesOf(c).dealer
+    expect(dealer, 'a dealerTaggedUrl case carries a dealer rule').not.toBeNull()
+    expect(sdk.dealerTaggedUrl(str(c.url), str(c.partnerCode), (dealer as sdk.DealerLinkRule).tagParam)).toBe(c.out)
+  },
+  shopClickUrl: (c) => {
+    const shop = rulesOf(c).shop
+    expect(shop, 'a shopClickUrl case carries a shop rule').not.toBeNull()
+    expect(sdk.shopClickUrl(str(c.url), (shop as sdk.ShopLinkRule).clickUrl)).toBe(c.out)
+  },
   withWidgetUid: (c) => expect(sdk.withWidgetUid(str(c.url), c.uid as string | null)).toBe(c.out),
   listingUrl: (c) => {
     const theme = c.theme as { partnerCode: string, bhTag?: string }
-    const r = sdk.listingUrl(c.listing as sdk.ListingLinkInput, c.config as Partial<FeedArmTag>, theme.partnerCode, theme.bhTag, undefined)
+    const r = sdk.listingUrl(c.listing as sdk.ListingLinkInput, c.config as Partial<FeedArmTag>, theme.partnerCode, theme.bhTag, rulesOf(c))
     expect(r.url).toBe(c.out)
   },
   insertEveryNth: (c) => expect(sdk.insertEveryNth(strs(c.primary), strs(c.secondary), num(c.everyN), (s) => s)).toEqual(c.out),

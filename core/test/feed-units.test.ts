@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FeedLoad, FetchResult, SellwildListing } from '../src'
 import { scalarText } from '../src/feed/text'
-import { FEED, UID, config, eventList, feedFailures, feedFile, scriptedFetcher, sdk, testStorage } from './support/feed'
+import { FEED, UID, config, eventList, exampleRules, feedFailures, feedFile, scriptedFetcher, sdk, testStorage } from './support/feed'
 
 const listing = (fields: Record<string, unknown>) => fields as unknown as SellwildListing
 
@@ -99,26 +99,18 @@ describe('setSearchParam and removeSearchParams match WHATWG URL', () => {
 
 describe('links', () => {
   it('dealerTaggedUrl: no code or a code that is not plain text leaves the link', () => {
-    expect(sdk.dealerTaggedUrl('https://www.lotlinx.com/?a=1', null)).toBe('https://www.lotlinx.com/?a=1')
-    expect(sdk.dealerTaggedUrl('https://www.lotlinx.com/?a=1', 'two words')).toBe('https://www.lotlinx.com/?a=1')
-    expect(sdk.dealerTaggedUrl('lotlinx:/x', 'examplepub')).toBe('lotlinx:/x?tag=examplepub')
-    expect(sdk.dealerTaggedUrl('/rel', 'examplepub')).toBe('/rel')
+    expect(sdk.dealerTaggedUrl('https://www.dealer.example/?a=1', null, 'tag')).toBe('https://www.dealer.example/?a=1')
+    expect(sdk.dealerTaggedUrl('https://www.dealer.example/?a=1', 'two words', 'tag')).toBe('https://www.dealer.example/?a=1')
+    expect(sdk.dealerTaggedUrl('dealer:/x', 'examplepub', 'tag')).toBe('dealer:/x?tag=examplepub')
+    expect(sdk.dealerTaggedUrl('/rel', 'examplepub', 'tag')).toBe('/rel')
   })
 
-  it('trackerSite reads TRADEDOUBLER disabled as a flag', () => {
-    expect(sdk.trackerSite({ siteId: '77', disabled: 1 })).toBe('3505126')
-    expect(sdk.trackerSite({ siteId: '77', disabled: 0 })).toBe('77')
-    expect(sdk.trackerSite({ siteId: '77', disabled: 'off' })).toBe('77')
-    expect(sdk.trackerSite({ siteId: '77', disabled: ' Yes ' })).toBe('3505126')
-    expect(sdk.trackerSite({ siteId: '77', disabled: '' })).toBe('77')
-    expect(sdk.trackerSite({ siteId: '77', disabled: null })).toBe('77')
-    expect(sdk.trackerSite({ siteId: '77', disabled: false })).toBe('77')
-    expect(sdk.trackerSite({ siteId: '77', disabled: {} })).toBe('77')
-    expect(sdk.trackerSite(null)).toBe('3505126')
+  it('dealerTaggedUrl: the code goes in the rule\'s tagParam', () => {
+    expect(sdk.dealerTaggedUrl('https://dealer.example/?ref=old&a=1', 'ExamplePub', 'ref')).toBe('https://dealer.example/?ref=examplepub&a=1')
   })
 
-  it('trackerClickUrl keeps a link it cannot read as it is', () => {
-    expect(sdk.trackerClickUrl('/p/6?utm_a=1', '9')).toBe(`https://clk.tradedoubler.com/click?p=405617&a=9&url=${encodeURIComponent('/p/6?utm_a=1')}`)
+  it('shopClickUrl keeps a link it cannot read as it is', () => {
+    expect(sdk.shopClickUrl('/p/6?utm_a=1', 'https://clicks.example/c?url=')).toBe(`https://clicks.example/c?url=${encodeURIComponent('/p/6?utm_a=1')}`)
   })
 
   it('armQuery: no tag reads as base, control and no rv', () => {
@@ -126,9 +118,22 @@ describe('links', () => {
     expect(sdk.armQuery({ swx: 'slices', swr: 's-a1', swv: 7 as unknown as string })).toBe(`&sw=${sdk.feedTag('slices', 's-a1', '')}`)
   })
 
-  it('listingUrl: a car dealer listing with a remote_url elsewhere opens it as it is', () => {
-    expect(sdk.listingUrl({ id: 1, dataSourceId: 31, remote_url: 'https://dealer.example/car' }, null, 'examplepub').url).toBe('https://dealer.example/car')
-    expect(sdk.listingUrl({ id: 2, url: null, dataSourceId: 35 }, null, 'examplepub').url).toMatch(/^https:\/\/sellwild\.com\/product\/2\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}$/)
+  it('listingUrl: a dealer listing with a remote_url elsewhere opens it as it is', () => {
+    expect(sdk.listingUrl({ id: 1, dataSourceId: 31, remote_url: 'https://cars.example/car' }, null, 'examplepub', null, exampleRules()).url).toBe('https://cars.example/car')
+    expect(sdk.listingUrl({ id: 2, url: null, dataSourceId: 35 }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/2\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}$/)
+  })
+
+  it('listingUrl: with no rules, dealer and shop links open as given and a remote_url is not used', () => {
+    expect(sdk.listingUrl({ id: 1, url: 'https://www.dealer.example/?a=1' }, null, 'examplepub').url).toBe('https://www.dealer.example/?a=1')
+    expect(sdk.listingUrl({ id: 2, url: 'https://shop.example/p?utm_a=1' }, null, 'examplepub').url).toBe('https://shop.example/p?utm_a=1')
+    expect(sdk.listingUrl({ id: 3, dataSourceId: '31', remote_url: 'https://dealer.example/car' }, null, 'examplepub').url).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+    expect(sdk.listingUrl({ id: 4, dataSourceId: '35' }, null, 'examplepub').url).toMatch(/^https:\/\/sellwild\.com\/product\/4\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}$/)
+  })
+
+  it('listingUrl: a shop data source product page gets the product query; a dealer listing with no remote_url opens its product page', () => {
+    expect(sdk.listingUrl({ id: 5, dataSourceId: 35 }, null, 'examplepub', null, exampleRules('&tda=9')).url).toMatch(/&sw=[0-9a-z]{6}&tda=9$/)
+    expect(sdk.listingUrl({ id: 6, dataSourceId: '31', remote_url: '' }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/6\?/)
+    expect(sdk.listingUrl({ id: 7, remote_url: 'https://dealer.example/car' }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/7\?/)
   })
 
   it('withWidgetUid replaces an old sw_wuid and keeps the fragment', () => {
@@ -262,6 +267,14 @@ describe('events', () => {
       label: '5',
       attributes: { widgetType: 'app', code: 'examplepub', version: sdk.SDK_VERSION, release: sdk.SDK_VERSION },
     })
+  })
+
+  it('clickEvent: the dealer rule\'s event for a listing of its data source only', () => {
+    const dealer = exampleRules().dealer
+    expect(sdk.clickEvent({ id: 5, dataSourceId: 31 }, '', 'examplepub', null, dealer)?.event).toBe('clickDealer')
+    expect(sdk.clickEvent({ id: 5, dataSourceId: '35' }, '', 'examplepub', null, dealer)?.event).toBe('click')
+    expect(sdk.clickEvent({ id: 5 }, '', 'examplepub', null, dealer)?.event).toBe('click')
+    expect(sdk.clickEvent({ id: 5, dataSourceId: 31 }, '', 'examplepub', null, null)?.event).toBe('click')
   })
 
   it('exposure: local clicks on a file never drawn are not counted; on-site local clicks count as not off-site', () => {
