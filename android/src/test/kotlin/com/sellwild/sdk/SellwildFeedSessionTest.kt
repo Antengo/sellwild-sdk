@@ -23,14 +23,14 @@ class SellwildFeedSessionTest {
         )
 
     private val feed1 = listing("1")
-    private val car1 = listing("c1", url = "https://www.lotlinx.com/v?id=1", place = "Austin, TX", source = "31")
-    private val sports1 = listing("s1", url = "https://sportserver.com/p?utm_x=1")
+    private val car1 = listing("c1", url = "https://www.dealer.example/v?id=1", place = "Austin, TX", source = "31")
+    private val sports1 = listing("s1", url = "https://shop.example/p?utm_x=1")
     private val slice1 = listing("10")
 
     private inner class Rig(
         tag: SellwildFeedTag = SellwildFeedTag("slices", "s-a1", "r1", "examplepub"),
         hasCarLanes: Boolean = true,
-        remote: String = """{"TRADEDOUBLER":{"siteId":"77"}}""",
+        remote: String = ExampleLinkRules.remote(),
     ) {
         val store = MapStore()
         val sink = ListSink()
@@ -104,12 +104,9 @@ class SellwildFeedSessionTest {
             )}&sw_wuid=$uid",
             r.session.tap(feed1),
         )
-        assertEquals("https://www.lotlinx.com/v?id=1&tag=examplepub", r.session.tap(car1))
-        assertEquals(
-            "https://clk.tradedoubler.com/click?p=405617&a=77&url=https%3A%2F%2Fsportserver.com%2Fp",
-            r.session.tap(sports1)
-        )
-        assertEquals(listOf("view", "click", "clickLotlinx", "click"), r.sink.sent.map { it.event })
+        assertEquals("https://www.dealer.example/v?id=1&tag=examplepub", r.session.tap(car1))
+        assertEquals("${ExampleLinkRules.CLICK_URL}https%3A%2F%2Fshop.example%2Fp", r.session.tap(sports1))
+        assertEquals(listOf("view", "click", "clickDealer", "click"), r.sink.sent.map { it.event })
         assertEquals("s-a1", r.sink.sent[1].attributes["swr"])
         r.session.cardViewable(feed1)
         val a = r.session.exposure.attributes()
@@ -119,6 +116,15 @@ class SellwildFeedSessionTest {
         assertEquals("1", a["pf_co"])
         assertEquals("1", a["pf_lk"])
         assertEquals("1", a["pf_lo"])
+    }
+
+    @Test
+    fun `with no link rules taps open links as they are and send click`() {
+        val r = Rig(remote = "{}")
+        assertEquals(SellwildLinkRules.NONE, r.session.linkRules)
+        assertEquals("https://www.dealer.example/v?id=1", r.session.tap(car1))
+        assertEquals("https://shop.example/p?utm_x=1", r.session.tap(sports1))
+        assertEquals(listOf("click", "click"), r.sink.sent.map { it.event })
     }
 
     @Test

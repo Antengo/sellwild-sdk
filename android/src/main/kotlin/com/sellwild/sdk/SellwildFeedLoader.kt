@@ -9,7 +9,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.IdentityHashMap
@@ -51,7 +50,10 @@ internal class SellwildFeedLoad(
     fun sliceOf(listing: SellwildListing): String? = listing.id.takeIf { it.isNotEmpty() }?.let { sliceOfListing[it] }
 
     /** The slice or local file whose step a viewable card of [listing] moves on, or null. */
-    fun stepFileOf(listing: SellwildListing): String? = localTagOf(listing)?.file ?: sliceOf(listing)
+    fun stepFileOf(listing: SellwildListing): String? {
+        val local = localTagOf(listing)
+        return if (local != null) local.file else sliceOf(listing)
+    }
 }
 
 /**
@@ -68,9 +70,9 @@ internal class SellwildFeedLoader(
     private val steps: SellwildSliceSteps,
     private val readerId: String?,
     private val geoState: () -> String?,
-    private val rng: () -> Double = { Math.random() },
+    private val rng: () -> Double = Math::random,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    private val delayMs: suspend (Long) -> Unit = { delay(it) },
+    private val delayMs: suspend (Long) -> Unit,
     private val onPrimaryHeaders: (Map<String, String>) -> Unit = {},
 ) {
 
@@ -86,7 +88,8 @@ internal class SellwildFeedLoader(
         val lane: String,
         val state: String,
         val manifestUrl: String?,
-        val sliceUrl: (String) -> String?,
+        /** The file of an id from the manifest (checked there), in a lane or sports files already checked. */
+        val sliceUrl: (String) -> String,
     )
 
     private val sliceReads = HashMap<SellwildLocalKind, String>()
@@ -118,20 +121,19 @@ internal class SellwildFeedLoader(
             // No async inside a stdlib lambda here or below: Android lint's compose detector
             // cannot read the stdlib's metadata there and fails the lint run.
             val carsMain = if (carSide != null) async { carSide.first() } else null
+            val carsEveryN = if (cars != null) everyNth(cars.frequency) else 0
 
-            val sliced = slices?.await() ?: SliceResult(primary.listings, baseTag, emptyMap())
+            val sliced = if (slices != null) slices.await() else SliceResult(primary.listings, baseTag, emptyMap())
             var listings = sliced.listings
-            if (sports != null && localized != null) {
+            if (sports != null) {
                 val ip = sports.await()
                 tags.tag(ip.list, SellwildLocalKind.LOCAL, ip.arm)
                 ip.list?.let { listings = SellwildLocalFeeds.insertShuffled(listings, it, localEveryN, rng, ::idOf) }
             }
-            if (carsMain != null && cars != null) {
+            if (carsMain != null) {
                 val c = carsMain.await()
                 tags.tag(c.list, SellwildLocalKind.CARS, c.arm)
-                c.list?.let {
-                    listings = SellwildLocalFeeds.insertEveryNth(listings, it, everyNth(cars.frequency), ::idOf)
-                }
+                c.list?.let { listings = SellwildLocalFeeds.insertEveryNth(listings, it, carsEveryN, ::idOf) }
             }
             val more: (suspend () -> List<SellwildListing>)? = carSide?.let { side ->
                 suspend {
@@ -262,7 +264,8 @@ internal class SellwildFeedLoader(
                 }
                 add(first.listings, id)
                 more.forEachIndexed { k, list -> add(list?.listings, ids[k + 1]) }
-                val manifestRv = (manifest as? JSONObject)?.opt("rv") as? String
+                // An object: only an object's `slices` gives ids (manifestSliceIds).
+                val manifestRv = (manifest as JSONObject).opt("rv") as? String
                 val rv = manifestRv ?: first.rv.orEmpty()
                 SliceResult(rs, SellwildFeedTag(SellwildFeedSlices.EXPERIMENT, id, rv, pubCode), sliceOf)
             }
@@ -297,8 +300,8 @@ internal class SellwildFeedLoader(
 
     // ── State slices: sports (section 4) and cars (section 3) ────────────────
 
-    private fun note(kind: SellwildLocalKind, why: String?) {
-        if (why != null) synchronized(sliceReads) { sliceReads[kind] = why }
+    private fun note(kind: SellwildLocalKind, why: String) {
+        synchronized(sliceReads) { sliceReads[kind] = why }
     }
 
     /** A manifest's or slice file's JSON, or why it is not used; a file of ours that answered wrong is reported. */
@@ -321,8 +324,11 @@ internal class SellwildFeedLoader(
         return r
     }
 
-    /** The state's manifest ids, or why there are none (`mnone` for no slice or no manifest URL). */
-    private suspend fun slicePicks(src: SliceSource, n: Int): Pair<List<String>, String?> {
+    /**
+     * The state's manifest ids, or none and why (`mnone` for no slice or no manifest URL).
+     * Picked ids are never empty (a manifest lists at least one), and their why is "".
+     */
+    private suspend fun slicePicks(src: SliceSource, n: Int): Pair<List<String>, String> {
         val url = src.manifestUrl ?: return emptyList<String>() to "mnone"
         return when (val r = readSliceJson(url, 'm', src)) {
             is SellwildLocalFeeds.SliceRead.Miss -> emptyList<String>() to r.why
@@ -331,10 +337,27 @@ internal class SellwildFeedLoader(
                 if (ids == null) {
                     emptyList<String>() to "mnone"
                 } else {
-                    steps.pickSlices(src.key, ids, readerId, n, rng) to null
+                    steps.pickSlices(src.key, ids, readerId, n, rng) to ""
                 }
             }
         }
+    }
+
+    /**
+     * The load's own slice, the first of [picks]: its file, or with none picked, why
+     * (pf_cr / pf_lr) and [fallback].
+     */
+    private suspend fun mainSlice(
+        src: SliceSource,
+        picks: Pair<List<String>, String>,
+        fallback: suspend () -> LocalFile
+    ): LocalFile {
+        val id = picks.first.firstOrNull()
+        if (id == null) {
+            note(src.kind, picks.second)
+            return fallback()
+        }
+        return sliceFileOr(src, id, true, fallback)
     }
 
     /**
@@ -343,17 +366,11 @@ internal class SellwildFeedLoader(
      */
     private suspend fun sliceFileOr(
         src: SliceSource,
-        id: String?,
+        id: String,
         main: Boolean,
-        manifestMiss: String?,
         fallback: suspend () -> LocalFile
     ): LocalFile {
-        val url = id?.let { src.sliceUrl(it) }
-        if (id == null || url == null) {
-            if (main) note(src.kind, manifestMiss)
-            return fallback()
-        }
-        val r = readSliceJson(url, 's', src)
+        val r = readSliceJson(src.sliceUrl(id), 's', src)
         val list = (r as? SellwildLocalFeeds.SliceRead.Ok)?.let { sliceListings(it.value) }
         if (main) {
             val why = when {
@@ -495,7 +512,7 @@ internal class SellwildFeedLoader(
                 SellwildLocalFeeds.SPORTS_LANE,
                 state,
                 SellwildLocalFeeds.sportsManifestUrl(localized, state),
-            ) { SellwildLocalFeeds.sportsSliceUrl(localized, it) }
+            ) { SellwildLocalFeeds.sportsSlicePath(localized, it) }
             val numbered: suspend () -> LocalFile = {
                 val n = steps.pickNumberedFile(
                     src.key,
@@ -511,8 +528,7 @@ internal class SellwildFeedLoader(
                 if (!list.isNullOrEmpty()) LocalFile(list, SellwildLocalFeeds.localFileId(state, n)) else file()
             }
             try {
-                val (ids, why) = slicePicks(src, 1)
-                sliceFileOr(src, ids.firstOrNull(), true, why, numbered)
+                mainSlice(src, slicePicks(src, 1), numbered)
             } catch (t: Throwable) {
                 sliceThrew(src, t, file)
             }
@@ -540,7 +556,7 @@ internal class SellwildFeedLoader(
             cars.lane,
             state,
             SellwildLocalFeeds.carManifestUrl(cars.lane, state),
-        ) { SellwildLocalFeeds.carSliceUrl(cars.lane, it) }
+        ) { SellwildLocalFeeds.carSlicePath(cars.lane, it) }
         fun numbered(n: Int?): suspend () -> LocalFile = {
             if (n == null) {
                 noFile
@@ -553,16 +569,14 @@ internal class SellwildFeedLoader(
         }
         var picks: List<String>? = null
         val pickLock = Any()
-        suspend fun picked(): Pair<List<String>, String?> {
-            synchronized(pickLock) { picks?.let { return it to null } }
-            val (ids, why) = slicePicks(src, 1 + SellwildLocalFeeds.EXTRA_CAR_SLICES)
-            synchronized(pickLock) { picks = ids }
-            return ids to why
+        suspend fun picked(): Pair<List<String>, String> {
+            val r = slicePicks(src, 1 + SellwildLocalFeeds.EXTRA_CAR_SLICES)
+            synchronized(pickLock) { picks = r.first }
+            return r
         }
         val first: suspend () -> LocalFile = {
             try {
-                val (ids, why) = picked()
-                sliceFileOr(src, ids.firstOrNull(), true, why, numbered(slice))
+                mainSlice(src, picked(), numbered(slice))
             } catch (t: Throwable) {
                 sliceThrew(src, t, numbered(slice))
             }
@@ -575,7 +589,7 @@ internal class SellwildFeedLoader(
                     val files = ArrayList<Deferred<LocalFile>>()
                     if (ids.isNotEmpty()) {
                         for ((i, id) in ids.drop(1).withIndex()) {
-                            files.add(async { sliceFileOr(src, id, false, null, numbered(next.getOrNull(i))) })
+                            files.add(async { sliceFileOr(src, id, false, numbered(next.getOrNull(i))) })
                         }
                     } else {
                         for (n in next) files.add(async { numbered(n)() })

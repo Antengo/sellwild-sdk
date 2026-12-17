@@ -77,7 +77,7 @@ internal object ListingsParser {
             dataSourceId = json.optString("dataSourceId").ifEmpty { null },
             user = user,
             remoteUrl = optTextOrNull(json, "remote_url"),
-            locationText = (json.opt("locationText") as? String)?.trim()?.ifEmpty { null },
+            locationText = (json.opt("locationText") as? String)?.let { t -> t.trim().ifEmpty { null } },
         )
     }
 

@@ -59,8 +59,8 @@ class SellwildListingsParserDeviceJsonTest {
         assertEquals("31", listing.dataSourceId)
         assertNull(listing.remoteUrl)
         assertEquals(
-            "https://sellwild.com/product/105140231?p=weatherbug&utm_source=weatherbug&sw=0lfjdj",
-            listing.tapUrl("weatherbug", readerId = ""),
+            "https://sellwild.com/product/105140231?p=examplepub&utm_source=examplepub&sw=0lfjdj",
+            listing.tapUrl("examplepub", readerId = "", remoteJson = ExampleLinkRules.remote()),
         )
     }
 
@@ -70,11 +70,14 @@ class SellwildListingsParserDeviceJsonTest {
 
         val listing = fetch(body).listings.single()
 
-        assertEquals("https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&pubId=234000&url=1", listing.remoteUrl)
-        // A LotLinx link is tagged with the partner code (spec/FEED-PARITY.md 5.1).
+        val remote = ListingFactory.build().getString("remote_url")
+        assertEquals(remote, listing.remoteUrl)
+        // A dealer link is tagged with the partner code (spec/FEED-PARITY.md 5.1); the
+        // rule's host is the fixture's own.
+        val host = ExampleLinkRules.hostOf(remote)
         assertEquals(
-            "https://autos.lotlinx.com/?ad=JTHP3JBH8M2044125&pubId=234000&url=1&tag=weatherbug",
-            listing.tapUrl("weatherbug"),
+            "https://$host/?${remote.substringAfter('?')}&tag=examplepub",
+            listing.tapUrl("examplepub", remoteJson = ExampleLinkRules.remote(dealerHosts = listOf(host))),
         )
     }
 

@@ -295,7 +295,8 @@ class SellwildFeedStateTest {
             SellwildListing(id = "9", status = "1", title = "t"),
             "examplepub-app",
             "examplepub",
-            tag
+            tag,
+            ExampleLinkRules.rules(),
         )!!
         assertEquals("click", click.event)
         assertEquals("9", click.label)
@@ -311,15 +312,17 @@ class SellwildFeedStateTest {
             ),
             click.attributes,
         )
-        val dealer = SellwildFeedEvents.click(
-            SellwildListing(id = "9", status = "1", title = "t", dataSourceId = "31"),
-            "",
-            "examplepub",
-            null
-        )!!
-        assertEquals("clickLotlinx", dealer.event)
+        val dealerListing = SellwildListing(id = "9", status = "1", title = "t", dataSourceId = "31")
+        val dealer = SellwildFeedEvents.click(dealerListing, "", "examplepub", null, ExampleLinkRules.rules())!!
+        assertEquals("clickDealer", dealer.event)
+        // No dealer rule: a dealer data source tap is a plain click.
+        assertEquals(
+            "click",
+            SellwildFeedEvents.click(dealerListing, "", "examplepub", null, SellwildLinkRules.NONE)!!.event,
+        )
         assertFalse(dealer.attributes.containsKey("widgetName"))
-        assertNull(SellwildFeedEvents.click(SellwildListing(id = "", status = "1", title = "t"), "", "p", null))
+        val noId = SellwildListing(id = "", status = "1", title = "t")
+        assertNull(SellwildFeedEvents.click(noId, "", "p", null, SellwildLinkRules.NONE))
         assertEquals(
             SellwildFeedEvent(
                 "view",

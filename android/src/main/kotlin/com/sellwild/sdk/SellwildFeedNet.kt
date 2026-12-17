@@ -61,7 +61,14 @@ internal open class HttpFetcher(dispatcher: CoroutineDispatcher) : SellwildFetch
         }
         val status = connection.responseCode
         if (status in HTTP_OK) {
-            SellwildFetch.Body(connection.inputStream.bufferedReader().use { it.readText() }, headersOf(connection))
+            val stream = connection.inputStream
+            // try/finally, not use(): the same close, with no branch that a read failure alone reaches.
+            val text = try {
+                String(stream.readBytes(), Charsets.UTF_8)
+            } finally {
+                stream.close()
+            }
+            SellwildFetch.Body(text, headersOf(connection))
         } else {
             // Drain the error body so the socket goes back to the pool. The answer is the
             // status either way, and the caller reports it; a drain that fails changes nothing.
@@ -81,9 +88,11 @@ internal open class HttpFetcher(dispatcher: CoroutineDispatcher) : SellwildFetch
         HEADERS.mapNotNull { name -> connection.getHeaderField(name)?.let { name.lowercase() to it } }.toMap()
 
     private companion object {
+        @JvmField
         val HTTP_OK = 200..299
 
         /** The response headers the feed reads (the CloudFront viewer geo). */
+        @JvmField
         val HEADERS = listOf("CloudFront-Viewer-Country-Region", "CloudFront-Viewer-Country")
     }
 }

@@ -25,7 +25,8 @@ internal class SellwildFeedSession(
         for ((kind, why) in load.sliceReads) e.noteSliceRead(kind, why)
     }
 
-    private val tracker = SellwildJs.remoteValue(config.remoteJson, "TRADEDOUBLER")
+    /** The app config's link rules (spec 5): read once per load. */
+    val linkRules = SellwildLinkRules.of(config.remoteJson)
     private var viewSent = false
     private var feedViewSent = false
 
@@ -65,36 +66,24 @@ internal class SellwildFeedSession(
             load.tag,
             config.partnerCode,
             config.bhTag,
-            tracker,
+            linkRules,
         )
         return r.copy(url = SellwildListingLinks.withWidgetUid(r.url, uid))
     }
 
     /**
      * A tap on [listing]: reports a refused link, counts the click (a local
-     * card's for its file, any other for the feed) and sends `click` or
-     * `clickLotlinx`. Returns the URL to open.
+     * card's for its file, any other for the feed) and sends `click` or the
+     * dealer rule's click event. Returns the URL to open.
      */
     fun tap(listing: SellwildListing): String {
-        val r = try {
-            resolve(listing)
-        } catch (e: RuntimeException) {
-            // A link the rules could not build: the product page, reported with the error.
-            logFeedWarning(
-                SellwildListingLinks.INVALID,
-                SellwildFailureComponent.LISTINGS,
-                "listing url could not be built",
-                error = e,
-            )
-            SellwildListingLinks.Resolved(
-                SellwildListingLinks.withWidgetUid("${SellwildListingLinks.PRODUCT_URL}/${listing.id}", uid),
-            )
-        }
+        // Pure string work over parsed values: it does not throw.
+        val r = resolve(listing)
         for ((code, msg) in r.failures) logFeedWarning(code, SellwildFailureComponent.LISTINGS, msg)
         val offsite = SellwildListingLinks.isOffsite(r.url)
         val local = load.localTagOf(listing)
         if (local != null) exposure.noteLocalClick(local.kind, local.file, offsite) else exposure.noteFeedClick(offsite)
-        send(SellwildFeedEvents.click(listing, config.slug, config.partnerCode, load.tag))
+        send(SellwildFeedEvents.click(listing, config.slug, config.partnerCode, load.tag, linkRules))
         return r.url
     }
 
@@ -107,7 +96,7 @@ internal class SellwildFeedSession(
 
     /** How a card draws [listing]. */
     fun look(listing: SellwildListing): SellwildCardLook {
-        val place = listing.locationText?.trim()?.ifEmpty { null }
+        val place = listing.locationText?.let { it.trim().ifEmpty { null } }
         val car = load.localTagOf(listing)?.kind == SellwildLocalKind.CARS && place != null
         val carLook = car || (load.hasCarLanes && load.sliceOf(listing) != null)
         return SellwildCardLook(carLook, if (carLook) place else null)

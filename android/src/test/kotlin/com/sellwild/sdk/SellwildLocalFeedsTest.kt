@@ -185,4 +185,42 @@ class SellwildLocalFeedsTest {
         assertEquals("6", feeds.pickExtraCar(cars + car("6", "2024 Subaru Outback"), page)?.id)
         assertNull(feeds.pickExtraCar(listOf(cars[2]), page))
     }
+
+    @Test
+    fun `every lane, url, manifest and file id guard`() {
+        assertEquals(emptyList<SellwildCarLane>(), feeds.carLanes(JSONArray("""[{"lane":5,"percent":5}]""")))
+        // A draw past every lane's share keeps the last lane.
+        val two = JSONArray("""[{"lane":"a","percent":50},{"lane":"b","percent":50}]""")
+        assertEquals("b", feeds.carsIntegration(two) { 1.0 }?.lane)
+        assertEquals("a", feeds.carsIntegration(two) { 0.0 }?.lane)
+        assertNull(feeds.carSliceUrl("Bad", "s-1"))
+        assertEquals(
+            "https://cache.sellwild.com/vehicles/examplecars/s/s-1.json",
+            feeds.carSliceUrl("examplecars", "s-1")
+        )
+        assertNull(feeds.sportsSliceUrl(sports("other-{state}.json"), "s-1"))
+        assertNull(feeds.manifestSlices(JSONObject("""{"v":1,"lane":"x","state":"ca","slices":["a"]}"""), "x", "tx"))
+        assertEquals(
+            listOf("a"),
+            feeds.manifestSlices(JSONObject("""{"v":1,"lane":"x","state":"tx","slices":[5,"a","a"]}"""), "x", "tx")
+        )
+        assertEquals("tx", feeds.localFileId("tx", 0))
+        assertEquals("tx-3", feeds.localFileId("TX", 3))
+        assertEquals("examplecars-tx", feeds.localCarsFileId("examplecars", "tx"))
+        assertNull(feeds.localCarsFileId("a".repeat(25), "t".repeat(40)))
+        assertEquals(emptyList<String>(), feeds.insertEveryNth(emptyList(), listOf("a"), 2) { it })
+        assertEquals("", feeds.titleKey(null))
+    }
+
+    @Test
+    fun `the first beside-ok car wins over a later one`() {
+        val page = SellwildLocalFeeds.PageCars(
+            ids = emptySet(),
+            titles = emptySet(),
+            kinds = setOf("honda fit", "ford focus"),
+            neighborKinds = emptySet(),
+        )
+        val cars = listOf(car("4", "2019 Honda Fit"), car("7", "2018 Ford Focus ST"))
+        assertEquals("4", feeds.pickExtraCar(cars, page)?.id)
+    }
 }

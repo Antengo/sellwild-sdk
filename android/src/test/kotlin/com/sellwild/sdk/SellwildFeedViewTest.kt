@@ -117,12 +117,23 @@ class SellwildFeedViewTest {
         SellwildHouseAd.decode = { pixel() }
     }
 
-    private fun listing(id: String, vararg overrides: Pair<String, Any?>): JSONObject = ListingFactory.checked(mapOf("id" to id, *overrides))
+    /** A dealer listing on the example dealer host (spec 5.1), its seller a made-up name. */
+    private fun listing(id: String, vararg overrides: Pair<String, Any?>): JSONObject =
+        ListingFactory.checked(mapOf("id" to id, "remote_url" to DEALER_LINK, "user" to dealerUser(), *overrides))
+
+    private fun dealerUser(): JSONObject = ListingFactory.build().getJSONObject("user").put("firstName", "Dealer")
 
     private fun body(vararg items: JSONObject): String = ListingsResponseFactory.withItems(*items).toString()
 
     private fun config(vararg overrides: Pair<String, Any?>): SellwildConfig =
-        configWith("LISTINGS" to listingsUrl, "GAM" to "/1234/fixture", "AD_STACK" to "gamOnly", "COL1" to "L", *overrides)
+        configWith(
+            "LISTINGS" to listingsUrl,
+            "GAM" to "/1234/fixture",
+            "AD_STACK" to "gamOnly",
+            "COL1" to "L",
+            SellwildLinkRules.KEY to ExampleLinkRules.json(),
+            *overrides,
+        )
 
     private fun feed(config: SellwildConfig? = config(), ctx: android.content.Context = activity, scroll: Boolean = false): SellwildFeedView =
         SellwildFeedView(ctx).apply {
@@ -190,7 +201,7 @@ class SellwildFeedViewTest {
         val header = feed.rows().first()
         assertEquals(listOf("Deals", "Powered by Sellwild"), header.texts())
         val card = feed.rows()[1]
-        assertEquals(listOf("2021 Lexus UX UX 200", "$19315", "LOTLINX A.  |  sellwild.com"), card.texts())
+        assertEquals(listOf("2021 Lexus UX UX 200", "$19315", "DEALER A.  |  sellwild.com"), card.texts())
         assertTrue(card.images().single().drawable is BitmapDrawable)
         // G is an MREC row, B a 320x50 banner row.
         assertEquals(listOf(300 to 250, 320 to 50), feed.rows().flatMap { it.adViews() }.map { it.gam().adSize!!.let { s -> s.width to s.height } })
@@ -346,7 +357,7 @@ class SellwildFeedViewTest {
         calls.consumeTaps = false
         card.performClick()
 
-        assertEquals(LOTLINX_TAGGED, shadowOf(activity).nextStartedActivity.data.toString())
+        assertEquals(DEALER_TAGGED, shadowOf(activity).nextStartedActivity.data.toString())
         assertEquals(listOf("tap:l1", "tap:l1"), calls.calls.filter { it.startsWith("tap") })
     }
 
@@ -426,7 +437,7 @@ class SellwildFeedViewTest {
         assertEquals("error:Failed to open URL: No Activity found to handle Intent", calls.calls.last())
         val attributes = events.attributes(SellwildFailureCode.FEED_OPEN_URL_EXCEPTION)
         assertEquals("ActivityNotFoundException", attributes.getString("errName"))
-        assertEquals("autos.lotlinx.com", attributes.getString("host"))
+        assertEquals("www.dealer.example", attributes.getString("host"))
     }
 
     // ── Listing photos ───────────────────────────────────────────────────────
@@ -849,7 +860,7 @@ class SellwildFeedViewTest {
         adListener.onAdClicked(ad)
         adListener.onHouseAdImpression(ad, "z1")
         feed.rows()[1].performClick()
-        assertEquals(LOTLINX_TAGGED, shadowOf(activity).nextStartedActivity.data.toString())
+        assertEquals(DEALER_TAGGED, shadowOf(activity).nextStartedActivity.data.toString())
         (feed.rows().first() as ViewGroup).getChildAt(0).performClick()
 
         assertTrue(feed.contentHeightDp > 0)
@@ -906,7 +917,7 @@ class SellwildFeedViewTest {
         (feed.rows().first() as ViewGroup).getChildAt(0).performClick()
 
         // The default onListingTap does not take the tap, so the SDK opens the listing.
-        assertEquals(LOTLINX_TAGGED, shadowOf(activity).nextStartedActivity.data.toString())
+        assertEquals(DEALER_TAGGED, shadowOf(activity).nextStartedActivity.data.toString())
         assertEquals(listOf(SellwildFailureCode.FEED_OPEN_URL_INVALID), events.codes)
     }
 
@@ -977,7 +988,10 @@ class SellwildFeedViewTest {
     }
 
     private companion object {
-        /** The fixture's LotLinx link, tagged with the partner code (spec/FEED-PARITY.md 5.1). */
-        const val LOTLINX_TAGGED = "https://autos.lotlinx.com/?ad=JTHP3JBH8M2044125&pubId=234000&url=1&tag=minimal"
+        /** The test listings' dealer link, on the example dealer host. */
+        const val DEALER_LINK = "https://www.dealer.example?ad=1&url=1"
+
+        /** [DEALER_LINK] tagged with the partner code (spec/FEED-PARITY.md 5.1). */
+        const val DEALER_TAGGED = "https://www.dealer.example/?ad=1&url=1&tag=minimal"
     }
 }

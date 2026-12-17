@@ -1,7 +1,5 @@
 package com.sellwild.sdk
 
-import org.json.JSONObject
-
 /**
  * The URL a listing tap opens, the same as the web widget's `listingUrl` +
  * `withWidgetUid` (`src/core/customizations/urls.ts`; spec/FEED-PARITY.md
@@ -13,25 +11,15 @@ import org.json.JSONObject
 internal object SellwildListingLinks {
 
     const val PRODUCT_URL = "https://sellwild.com/product"
-    const val CAR_DEALER_DATA_SOURCE = "31"
-    const val SPORTS_SHOP_DATA_SOURCE = "35"
-    const val CLICK_TRACKER_URL = "https://clk.tradedoubler.com/click"
-    const val CLICK_TRACKER_PROGRAM = "405617"
-    const val DEFAULT_TRACKER_SITE = "3505126"
 
     /** Codes of the failures a link reports (spec section 9). */
     const val INVALID = com.sellwild.sdk.failures.SellwildFailureCode.LISTINGS_ITEM_URL_INVALID
 
-    private val CAR_DEALER_LINK =
-        Regex("^https?://([a-z0-9-]+\\.)*lotlinx\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
-    private val SPORTS_SHOP_LINK =
-        Regex("^https?://([a-z0-9-]+\\.)*sportserver\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
     private val SELLWILD_LINK = Regex("^https://(www\\.)?sellwild\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
     private val SELLWILD_HOST = Regex("(^|\\.)sellwild\\.com$", RegexOption.IGNORE_CASE)
     private val DEALER_TAG = Regex("^[a-z0-9_-]{1,40}$", RegexOption.IGNORE_CASE)
     private val SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
     private val HTTP_URL = Regex("^(https?)://([^/?#]*)([^?#]*)(\\?[^#]*)?(#.*)?$", RegexOption.IGNORE_CASE)
-    private val SITE_ID = Regex("^\\d{1,12}$")
 
     /** What a listing link needs. */
     data class Input(
@@ -58,10 +46,6 @@ internal object SellwildListingLinks {
         return name == "http" || name == "https"
     }
 
-    fun isCarDealerUrl(url: String): Boolean = CAR_DEALER_LINK.containsMatchIn(url)
-
-    fun isSportsShopUrl(url: String): Boolean = SPORTS_SHOP_LINK.containsMatchIn(url)
-
     /** Whether a tapped link leaves sellwild.com (pf_fo / pf_co / pf_lo). */
     fun isOffsite(url: String): Boolean {
         val m = HTTP_URL.find(url.trim()) ?: return false
@@ -70,63 +54,62 @@ internal object SellwildListingLinks {
     }
 
     /**
-     * A car dealer link with the partner code as `tag` (replacing any tag). A
-     * code that is not plain text leaves the link as it is.
+     * A dealer link with the partner code as [tagParam] (replacing any). A code
+     * that is not plain text leaves the link as it is.
      */
-    fun dealerTaggedUrl(url: String, partnerCode: String?): String {
+    fun dealerTaggedUrl(url: String, partnerCode: String?, tagParam: String): String {
         val code = partnerCode.orEmpty().trim().lowercase()
         if (!DEALER_TAG.matches(code)) return url
-        return setSearchParam(url, "tag", code) ?: url
+        return setSearchParam(url, tagParam, code) ?: url
     }
 
-    /** The click tracker's site for the sports shop: the widget's own (remote `TRADEDOUBLER`), else Sellwild's. */
-    fun trackerSite(setting: Any?): String = ownTrackerSite(setting) ?: DEFAULT_TRACKER_SITE
-
-    @Suppress("ReturnCount") // guard clauses: no setting, turned off
-    private fun ownTrackerSite(setting: Any?): String? {
-        val obj = (if (setting is String) SellwildJs.parse(setting) else setting) as? JSONObject ?: return null
-        if (SellwildJs.flag(obj.opt("disabled"), false)) return null
-        val site = obj.opt("siteId")?.takeUnless { SellwildJs.isNull(it) }?.let {
-            if (it is Number && it.toDouble() == Math.floor(it.toDouble())) it.toLong().toString() else it.toString()
-        }?.trim().orEmpty()
-        return site.takeIf { SITE_ID.matches(it) }
-    }
-
-    /** The click tracker deep-linking to a sports shop product, its `utm_*` parameters dropped. */
-    fun trackerClickUrl(url: String, site: String): String {
+    /** The shop's click tracker [clickUrl] deep-linking to a product, its `utm_*` parameters dropped. */
+    fun shopClickUrl(url: String, clickUrl: String): String {
         val product = removeSearchParams(url) { it.lowercase().startsWith("utm_") } ?: url
-        return "$CLICK_TRACKER_URL?p=$CLICK_TRACKER_PROGRAM&a=$site&url=${encodeURIComponent(product)}"
+        return clickUrl + encodeURIComponent(product)
     }
 
     /** The `sw=<feedTag>` part of a sellwild.com product link; no tag reads as base, control, ''. */
     fun armQuery(tag: SellwildFeedTag?): String =
         "&sw=${SellwildFeedHash.feedTag(
-            tag?.swx?.ifEmpty { null } ?: SellwildFeedTag.BASE,
-            tag?.swr?.ifEmpty { null } ?: SellwildFeedTag.CONTROL,
+            tag?.swx.orEmpty().ifEmpty { SellwildFeedTag.BASE },
+            tag?.swr.orEmpty().ifEmpty { SellwildFeedTag.CONTROL },
             tag?.swv.orEmpty()
         )}"
 
     /**
-     * A listing's tap URL:
-     * 1. its own url: a car dealer link tagged with the partner code, a
-     *    sports shop link through the click tracker, any other with the
-     *    `tag` setting (`BH_TAG`) when set;
-     * 2. a car dealer listing's (data source 31) `remote_url`, tagged;
-     * 3. else the sellwild.com product page with the partner and `sw=`.
+     * A listing's tap URL, under the app config's [rules]:
+     * 1. its own url: a dealer link tagged with the partner code, a shop link
+     *    through the click tracker, any other with the `tag` setting
+     *    (`BH_TAG`) when set;
+     * 2. a dealer data source listing's `remote_url`, tagged when it is a dealer link;
+     * 3. else the sellwild.com product page with the partner and `sw=` (and the
+     *    shop's product query for a shop data source listing).
      * A link that is not http(s) is refused: the product page instead, and a
-     * `listings.item_url.invalid` failure.
+     * `listings.item_url.invalid` failure. With no rules, links open as they are.
      */
     fun listingUrl(
         listing: Input,
         tag: SellwildFeedTag?,
         partnerCode: String,
         bhTag: String?,
-        tracker: Any?
+        rules: SellwildLinkRules,
     ): Resolved {
-        val resolved = resolve(listing, tag, partnerCode, bhTag, tracker)
+        val resolved = resolve(listing, tag, partnerCode, bhTag, rules)
         if (isWebLink(resolved.url)) return resolved
-        val product = resolve(listing.copy(url = null, remoteUrl = null), tag, partnerCode, bhTag, tracker)
+        val product = resolve(listing.copy(url = null, remoteUrl = null), tag, partnerCode, bhTag, rules)
         return Resolved(product.url, listOf(INVALID to "listing url refused: not an http(s) link"))
+    }
+
+    /** Whether a tap on [listing] has a link to open: an id, its own url, or a dealer `remote_url`. */
+    fun canOpen(listing: Input, rules: SellwildLinkRules): Boolean =
+        listing.id.isNotEmpty() || !listing.url.isNullOrEmpty() || dealerRemote(listing, rules) != null
+
+    /** The dealer rule and the `remote_url` a listing of its data source opens; null for any other listing. */
+    private fun dealerRemote(listing: Input, rules: SellwildLinkRules): Pair<SellwildLinkRules.Dealer, String>? {
+        val dealer = rules.dealer?.takeIf { it.dataSource == listing.dataSourceId } ?: return null
+        val remote = listing.remoteUrl
+        return if (remote.isNullOrEmpty()) null else dealer to remote
     }
 
     @Suppress("ReturnCount") // spec 5: one return per link rule, in the web's order
@@ -135,27 +118,30 @@ internal object SellwildListingLinks {
         tag: SellwildFeedTag?,
         partnerCode: String,
         bhTag: String?,
-        tracker: Any?,
+        rules: SellwildLinkRules,
     ): Resolved {
+        val dealer = rules.dealer
+        val shop = rules.shop
         val url = listing.url?.takeIf { it.isNotEmpty() }
-        if (url != null && isCarDealerUrl(url)) return Resolved(dealerTaggedUrl(url, partnerCode))
-        if (url != null && isSportsShopUrl(url)) return Resolved(trackerClickUrl(url, trackerSite(tracker)))
+        if (url != null && dealer != null && dealer.matches(url)) {
+            return Resolved(dealerTaggedUrl(url, partnerCode, dealer.tagParam))
+        }
+        if (url != null && shop != null && shop.matches(url)) return Resolved(shopClickUrl(url, shop.clickUrl))
         if (url != null) {
             if (bhTag.isNullOrEmpty()) return Resolved(url)
             val tagged = setSearchParam(url, "tag", bhTag)
                 ?: return Resolved(url, listOf(INVALID to "listing url cannot be tagged: not an absolute url"))
             return Resolved(tagged)
         }
-        val remote = listing.remoteUrl?.takeIf { it.isNotEmpty() }
-        if (listing.dataSourceId == CAR_DEALER_DATA_SOURCE && remote != null) {
-            return Resolved(if (isCarDealerUrl(remote)) dealerTaggedUrl(remote, partnerCode) else remote)
+        val remote = dealerRemote(listing, rules)
+        if (remote != null) {
+            val (rule, link) = remote
+            val opened = if (rule.matches(link)) dealerTaggedUrl(link, partnerCode, rule.tagParam) else link
+            return Resolved(opened)
         }
-        val tda = if (listing.dataSourceId == SPORTS_SHOP_DATA_SOURCE) {
-            ownTrackerSite(tracker)?.let { "&tda=$it" }.orEmpty()
-        } else {
-            ""
-        }
-        return Resolved("$PRODUCT_URL/${listing.id}?p=$partnerCode&utm_source=$partnerCode${armQuery(tag)}$tda")
+        val productQuery = shop?.takeIf { it.dataSource == listing.dataSourceId }?.productQuery.orEmpty()
+        val partner = "p=$partnerCode&utm_source=$partnerCode"
+        return Resolved("$PRODUCT_URL/${listing.id}?$partner${armQuery(tag)}$productQuery")
     }
 
     /**
@@ -196,7 +182,7 @@ internal object SellwildListingLinks {
             authority.substring(0, at + 1) + authority.substring(at + 1).lowercase()
         }
         val path = m.groupValues[3].ifEmpty { "/" }
-        val query = m.groups[4]?.value?.substring(1)
+        val query = m.groups[4]?.let { it.value.substring(1) }
         val fragment = m.groups[5]?.value
         return HttpUrl("$scheme://$host", path, query, fragment)
     }

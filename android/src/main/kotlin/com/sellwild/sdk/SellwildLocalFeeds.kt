@@ -138,7 +138,10 @@ internal object SellwildLocalFeeds {
         }
 
     fun carSliceUrl(lane: String, id: String): String? =
-        if (CAR_LANE.matches(lane) && SLICE_ID.matches(id)) "${CARS_BASE_URL}vehicles/$lane/s/$id.json" else null
+        if (CAR_LANE.matches(lane) && SLICE_ID.matches(id)) carSlicePath(lane, id) else null
+
+    /** [carSliceUrl] for a lane that has a manifest URL and an id from [manifestSlices]: both already checked. */
+    fun carSlicePath(lane: String, id: String): String = "${CARS_BASE_URL}vehicles/$lane/s/$id.json"
 
     /** The step store key of a lane's (or the sports') slices in a state. */
     fun stepKey(lane: String, state: String): String = "$lane:${state.lowercase()}"
@@ -162,14 +165,11 @@ internal object SellwildLocalFeeds {
         }
 
     fun sportsSliceUrl(integration: SellwildLocalizedListings.Integration, id: String): String? =
-        if (hasSportsSlices(integration) && SLICE_ID.matches(id)) {
-            under(
-                integration.baseUrl,
-                "sports-slices/s/$id.json"
-            )
-        } else {
-            null
-        }
+        if (hasSportsSlices(integration) && SLICE_ID.matches(id)) sportsSlicePath(integration, id) else null
+
+    /** [sportsSliceUrl] for sports files and an id from [manifestSlices]: both already checked. */
+    fun sportsSlicePath(integration: SellwildLocalizedListings.Integration, id: String): String =
+        under(integration.baseUrl, "sports-slices/s/$id.json")
 
     // ── State manifests ──────────────────────────────────────────────────────
 

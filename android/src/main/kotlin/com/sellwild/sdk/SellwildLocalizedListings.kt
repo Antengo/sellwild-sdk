@@ -36,7 +36,7 @@ object SellwildLocalizedListings {
 
     /** A fully-resolved localized-listings integration (config validated). */
     data class Integration(
-        /** Optional label for the source, e.g. "sportserver". */
+        /** Optional label for the source, e.g. "sports". */
         val source: String?,
         /** Cache base URL (required). */
         val baseUrl: String,
@@ -104,7 +104,13 @@ object SellwildLocalizedListings {
 
     // An enabled integration without its URL parts stays off, and says so.
     private fun complete(integration: Integration?, from: String): Resolved<Integration?> =
-        if (integration != null) Resolved(integration) else Resolved(null, listOf(invalid("$from lacks baseUrl or urlTemplate")))
+        if (integration != null) {
+            Resolved(
+                integration
+            )
+        } else {
+            Resolved(null, listOf(invalid("$from lacks baseUrl or urlTemplate")))
+        }
 
     private fun invalid(message: String, error: Throwable? = null) = Issue(
         SellwildFailureCode.LOCALIZED_CONFIG_INVALID,

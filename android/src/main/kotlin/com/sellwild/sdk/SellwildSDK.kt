@@ -239,7 +239,7 @@ object SellwildSDK {
         slug: String,
         fetchedBody: String?,
         cacheDir: File?,
-        gone: Boolean = false,
+        gone: Boolean,
     ): RemoteResolution {
         val base = SellwildConfig(partnerCode = partnerCode)
         if (gone) {

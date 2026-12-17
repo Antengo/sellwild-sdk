@@ -23,12 +23,19 @@ internal object SellwildFeedEvents {
     }
 
     /**
-     * A tap on a listing card: `clickLotlinx` for a car dealer listing (data source 31),
-     * else `click`. Null without an id.
+     * A tap on a listing card: the dealer rule's click event for a listing of its
+     * data source (the car dealer feed), else `click`. Null without an id.
      */
-    fun click(listing: SellwildListing, slug: String, partnerCode: String, tag: SellwildFeedTag?): SellwildFeedEvent? {
+    fun click(
+        listing: SellwildListing,
+        slug: String,
+        partnerCode: String,
+        tag: SellwildFeedTag?,
+        rules: SellwildLinkRules,
+    ): SellwildFeedEvent? {
         if (listing.id.isEmpty()) return null
-        val event = if (listing.dataSourceId == SellwildListingLinks.CAR_DEALER_DATA_SOURCE) "clickLotlinx" else "click"
+        val dealer = rules.dealer
+        val event = if (dealer != null && dealer.dataSource == listing.dataSourceId) dealer.clickEvent else "click"
         return SellwildFeedEvent(
             event,
             listing.id,
@@ -108,7 +115,7 @@ internal class SellwildFeedExposure(private val tag: SellwildFeedTag?, private v
     }
 
     @Synchronized fun noteLocalSeen(kind: SellwildLocalKind, file: String, listingId: String) {
-        counts(kind, file)?.seen?.add(listingId)
+        counts(kind, file)?.let { it.seen.add(listingId) }
     }
 
     @Synchronized fun noteLocalClick(kind: SellwildLocalKind, file: String, offsite: Boolean) {

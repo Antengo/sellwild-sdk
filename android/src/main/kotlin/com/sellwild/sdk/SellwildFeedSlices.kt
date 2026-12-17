@@ -125,7 +125,8 @@ internal object SellwildFeedSlices {
      * the main feed `_main`; any other URL its last path part, `.json` dropped.
      */
     fun feedCode(url: String): String {
-        FEED_CODE.find(url)?.let { m -> return m.groups[1]?.value?.takeIf { it.isNotEmpty() } ?: "_main" }
+        // The code group, when there, is never empty ([^/?#]+).
+        FEED_CODE.find(url)?.let { m -> return m.groups[1].let { g -> if (g == null) "_main" else g.value } }
         val path = SCHEME_AND_HOST.replaceFirst(url.split('?', '#')[0], "")
         val last = path.split('/').lastOrNull { it.isNotEmpty() }.orEmpty()
         return last.replace(Regex("\\.json$", RegexOption.IGNORE_CASE), "")

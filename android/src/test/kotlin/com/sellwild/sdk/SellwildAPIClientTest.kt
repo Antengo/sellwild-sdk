@@ -306,6 +306,19 @@ class SellwildAPIClientTest {
     }
 
     @Test
+    fun `a state cache that does not answer in time is localized fetch timeout`() {
+        val client = SellwildAPIClient(context).apply { fetcher = SellwildFetcher { _, _, _ -> SellwildFetch.Timeout } }
+
+        val result = runBlocking { client.fetchCacheListings(stateUrl) }
+
+        assertEquals("Timed out loading $stateUrl", result.exceptionOrNull()?.message)
+        assertEquals(
+            "no answer in 10000 ms",
+            events.attributes(SellwildFailureCode.LOCALIZED_FETCH_TIMEOUT).getString("msg")
+        )
+    }
+
+    @Test
     fun `the listing tap URL follows the feed's link rules (spec 5), and has the reader id`() {
         val bargain = ListingsParserFor.listing(ListingFactory.variant("bargainhunter"))
         val remote = ListingsParserFor.listing(ListingFactory.build())
@@ -313,20 +326,35 @@ class SellwildAPIClientTest {
 
         val localized = ListingsParserFor.listing(ListingFactory.variant("localized-item"))
 
-        assertEquals("https://o.bttn.io/19BIp9F5cLj?tag=sw-bh", bargain.tapUrl("weatherbug", "sw-bh", reader))
+        // The fixtures' own dealer and shop hosts, read from them: the rules come from the app config.
+        val rules = ExampleLinkRules.remote(
+            dealerHosts = listOf(ExampleLinkRules.hostOf(remote.remoteUrl!!)),
+            shopHosts = listOf(ExampleLinkRules.hostOf(localized.url!!)),
+        )
+        val shopHost = ExampleLinkRules.hostOf(localized.url!!)
+        val remoteUrl = checkNotNull(remote.remoteUrl)
+        val dealerTagged = "https://${ExampleLinkRules.hostOf(remoteUrl)}/?${remoteUrl.substringAfter('?')}"
+
+        assertEquals("https://o.bttn.io/19BIp9F5cLj?tag=sw-bh", bargain.tapUrl("examplepub", "sw-bh", reader, rules))
         assertEquals(
-            "a sports shop link goes through the click tracker",
-            "https://clk.tradedoubler.com/click?p=405617&a=3505126" +
-                "&url=https%3A%2F%2Fsportserver.com%2Fproducts%2Fncaa-tee",
-            localized.tapUrl("weatherbug", "sw-bh", reader),
+            "a shop link goes through the click tracker",
+            "${ExampleLinkRules.CLICK_URL}https%3A%2F%2F$shopHost%2Fproducts%2Fncaa-tee",
+            localized.tapUrl("examplepub", "sw-bh", reader, rules),
+        )
+        assertEquals(
+            "with no link rules a shop link opens as it is, with the tag setting",
+            "https://$shopHost/products/ncaa-tee?utm_source=sellwild&tag=sw-bh",
+            localized.tapUrl("examplepub", "sw-bh", reader),
         )
         assertEquals(
             "https://o.bttn.io/19BIp9F5cLj?tag=marketplace-usw-20",
-            bargain.tapUrl("weatherbug", readerId = reader),
+            bargain.tapUrl("examplepub", readerId = reader),
         )
+        assertEquals("$dealerTagged&tag=examplepub", remote.tapUrl("examplepub", "", reader, rules))
         assertEquals(
-            "https://autos.lotlinx.com/?ad=JTHP3JBH8M2044125&pubId=234000&url=1&tag=weatherbug",
-            remote.tapUrl("weatherbug", "", reader),
+            "with no dealer rule remote_url is not opened",
+            "https://sellwild.com/product/105140231?p=examplepub&utm_source=examplepub&sw=$baseTag&sw_wuid=$reader",
+            remote.tapUrl("examplepub", "", reader),
         )
         assertEquals(
             "https://sellwild.com/product/105140231?p=a b&utm_source=a b&sw=$baseTag&sw_wuid=$reader",
@@ -336,7 +364,7 @@ class SellwildAPIClientTest {
             "https://sellwild.com/product/105140231?p=sellwild&utm_source=sellwild&sw=$baseTag&sw_wuid=$reader",
             product.tapUrl(null, readerId = reader),
         )
-        assertNull(product.copy(id = "").tapUrl("weatherbug", readerId = reader))
+        assertNull(product.copy(id = "").tapUrl("examplepub", readerId = reader))
         assertEquals(
             "https://sellwild.com/product/105140231?p=sellwild&utm_source=sellwild&sw=$baseTag&sw_wuid=$reader",
             product.copy(url = "").tapUrl("", readerId = reader),
@@ -350,9 +378,9 @@ class SellwildAPIClientTest {
         val bargain = ListingsParserFor.listing(ListingFactory.variant("bargainhunter"))
 
         assertEquals(
-            "the weatherbug fallback gets the id",
-            "https://sellwild.com/product/105140231?p=weatherbug&utm_source=weatherbug&sw=$baseTag&sw_wuid=$reader",
-            product.tapUrl("weatherbug", readerId = reader),
+            "the product page fallback gets the id",
+            "https://sellwild.com/product/105140231?p=examplepub&utm_source=examplepub&sw=$baseTag&sw_wuid=$reader",
+            product.tapUrl("examplepub", readerId = reader),
         )
         assertEquals(
             "a www.sellwild.com direct url gets it, the tag still set",
@@ -366,9 +394,11 @@ class SellwildAPIClientTest {
                 .tapUrl("p", readerId = reader),
         )
         assertEquals("https://o.bttn.io/19BIp9F5cLj?tag=marketplace-usw-20", bargain.tapUrl("p", readerId = reader))
+        val rules = ExampleLinkRules.remote(dealerHosts = listOf(ExampleLinkRules.hostOf(remote.remoteUrl!!)))
         assertEquals(
-            "https://autos.lotlinx.com/?ad=JTHP3JBH8M2044125&pubId=234000&url=1&tag=p",
-            remote.tapUrl("p", readerId = reader),
+            "a dealer link is not on sellwild.com: no reader id",
+            "https://${ExampleLinkRules.hostOf(remote.remoteUrl!!)}/?${remote.remoteUrl!!.substringAfter('?')}&tag=p",
+            remote.tapUrl("p", readerId = reader, remoteJson = rules),
         )
         val noId = "https://sellwild.com/product/105140231?p=p&utm_source=p&sw=$baseTag"
         assertEquals(noId, product.tapUrl("p", readerId = ""))

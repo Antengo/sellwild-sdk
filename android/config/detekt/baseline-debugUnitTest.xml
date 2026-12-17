@@ -293,7 +293,7 @@
     <ID>ArgumentListWrapping:SellwildConfigTest.kt$SellwildConfigTest$(partnerCode = "p", listingsUrl = "")</ID>
     <ID>ArgumentListWrapping:SellwildConfigTest.kt$SellwildConfigTest$(partnerCode = "p", listingsUrl = "https://c.invalid/x")</ID>
     <ID>ArgumentListWrapping:SellwildConfigTest.kt$SellwildConfigTest$(partnerCode = "test_partner", listingsUrl = "https://cache.sellwild.com/listings-img-data-sm")</ID>
-    <ID>ArgumentListWrapping:SellwildConfigTest.kt$SellwildConfigTest$(true, "sportserver", "https://c.invalid/", "x-{state}.json", 25, "AL")</ID>
+    <ID>ArgumentListWrapping:SellwildConfigTest.kt$SellwildConfigTest$(true, "sports", "https://c.invalid/", "x-{state}.json", 25, "AL")</ID>
     <ID>ArgumentListWrapping:SellwildEventQueueTest.kt$SellwildEventQueueTest$("a clientFailure without a code still gets the partner", "queue-partner", events.getJSONObject(1).getJSONObject("attributes").getString("code"))</ID>
     <ID>ArgumentListWrapping:SellwildEventQueueTest.kt$SellwildEventQueueTest$("adError", action = "Request Error", label = "43", attributes = mapOf("reason" to "timeout", "tries" to 2))</ID>
     <ID>ArgumentListWrapping:SellwildEventQueueTest.kt$SellwildEventQueueTest$("attributes")</ID>
@@ -335,7 +335,6 @@
     <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("COL1" to "LLLL", "LOCALIZED_LISTINGS" to LocalizedListingsConfigFactory.build(mapOf("frequency" to 50)))</ID>
     <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("LISTINGS" to listingsUrl, "GAM" to "/1234/fixture", "AD_STACK" to "gamOnly", "COL1" to "L", *overrides)</ID>
     <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("data URI is not base64: bad base-64", "image over 8 MiB", "image could not be decoded", "data URI without a comma", "not an http(s) URL")</ID>
-    <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&amp;pubId=234000&amp;url=1", shadowOf(activity).nextStartedActivity.data.toString())</ID>
     <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/sports-img-data-sm-webp-ga.json", asked.single())</ID>
     <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("id" to id, *overrides)</ID>
     <ID>ArgumentListWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$("image could not be decoded", events.attributes(SellwildFailureCode.FEED_IMAGE_INVALID).getString("msg"))</ID>
@@ -800,7 +799,7 @@
     <ID>MaxLineLength:SellwildConfigTest.kt$SellwildConfigTest$assertEquals("https://c.invalid/x", SellwildConfig(partnerCode = "p", listingsUrl = "https://c.invalid/x").effectiveListingsUrl)</ID>
     <ID>MaxLineLength:SellwildConfigTest.kt$SellwildConfigTest$assertEquals(SellwildConfig.DEFAULT_LISTINGS_URL, SellwildConfig(partnerCode = "p", listingsUrl = "").effectiveListingsUrl)</ID>
     <ID>MaxLineLength:SellwildConfigTest.kt$SellwildConfigTest$val config = SellwildConfig(partnerCode = "test_partner", listingsUrl = "https://cache.sellwild.com/listings-img-data-sm")</ID>
-    <ID>MaxLineLength:SellwildConfigTest.kt$SellwildConfigTest$val localized = SellwildLocalizedListingsConfig(true, "sportserver", "https://c.invalid/", "x-{state}.json", 25, "AL")</ID>
+    <ID>MaxLineLength:SellwildConfigTest.kt$SellwildConfigTest$val localized = SellwildLocalizedListingsConfig(true, "sports", "https://c.invalid/", "x-{state}.json", 25, "AL")</ID>
     <ID>MaxLineLength:SellwildConfigTest.kt$SellwildConfigTest$val server = PrebidServerConfig("acct", "https://pbs.invalid/openrtb2/auction", listOf("appnexus"), 900, "https://pbs.invalid/cookie_sync")</ID>
     <ID>MaxLineLength:SellwildEventQueueTest.kt$SellwildEventQueueTest$SellwildEvent(event = "e", attributes = mapOf("type" to "ios", "code" to "caller", "keep" to true), uid = "u", createdTime = now)</ID>
     <ID>MaxLineLength:SellwildEventQueueTest.kt$SellwildEventQueueTest$assertEquals("a clientFailure without a code still gets the partner", "queue-partner", events.getJSONObject(1).getJSONObject("attributes").getString("code"))</ID>
@@ -818,7 +817,6 @@
     <ID>MaxLineLength:SellwildFailuresTest.kt$SellwildFailuresTest$SellwildFailures.log(code = "listings.fetch.network", component = "listings", error = error, message = "fetch failed")</ID>
     <ID>MaxLineLength:SellwildFailuresTest.kt$SellwildFailuresTest$assertEquals((1..FailuresCore.SESSION_EMITS).map { "$it" }.toSet(), sink.pushed.map { it.attributes["seq"] }.toSet())</ID>
     <ID>MaxLineLength:SellwildFeedComposeTest.kt$SellwildFeedComposeTest$SellwildFeed(config, androidx.compose.ui.Modifier, onListingTap, onAdImpression, onAdClicked, onLoad, onError)</ID>
-    <ID>MaxLineLength:SellwildFeedViewTest.kt$SellwildFeedViewTest$assertEquals("https://autos.lotlinx.com?ad=JTHP3JBH8M2044125&amp;pubId=234000&amp;url=1", shadowOf(activity).nextStartedActivity.data.toString())</ID>
     <ID>MaxLineLength:SellwildFeedViewTest.kt$SellwildFeedViewTest$assertEquals("https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/sports-img-data-sm-webp-ga.json", asked.single())</ID>
     <ID>MaxLineLength:SellwildFeedViewTest.kt$SellwildFeedViewTest$assertEquals("image could not be decoded", events.attributes(SellwildFailureCode.FEED_IMAGE_INVALID).getString("msg"))</ID>
     <ID>MaxLineLength:SellwildFeedViewTest.kt$SellwildFeedViewTest$assertEquals("image could not be decoded: Failed to allocate a &lt;n&gt; byte allocation", attributes.getString("msg"))</ID>
@@ -1039,7 +1037,7 @@
     <ID>PropertyWrapping:SellwildAdViewTest.kt$SellwildAdViewTest$val view = adView(configWith(*gam, "MOBILE_HOUSE_AD_IMAGE" to IMAGE, "MOBILE_HOUSE_AD_URL" to "https://sellwild.com/house"), ctx = activity)</ID>
     <ID>PropertyWrapping:SellwildAdViewTest.kt$SellwildAdViewTest$val view = adView(configWith(*gam, "MOBILE_HOUSE_AD_IMAGE" to IMAGE, "MOBILE_HOUSE_AD_URL" to "market://details?id=com.x"), ctx = activity)</ID>
     <ID>PropertyWrapping:SellwildConfigTest.kt$SellwildConfigTest$val config = SellwildConfig(partnerCode = "test_partner", listingsUrl = "https://cache.sellwild.com/listings-img-data-sm")</ID>
-    <ID>PropertyWrapping:SellwildConfigTest.kt$SellwildConfigTest$val localized = SellwildLocalizedListingsConfig(true, "sportserver", "https://c.invalid/", "x-{state}.json", 25, "AL")</ID>
+    <ID>PropertyWrapping:SellwildConfigTest.kt$SellwildConfigTest$val localized = SellwildLocalizedListingsConfig(true, "sports", "https://c.invalid/", "x-{state}.json", 25, "AL")</ID>
     <ID>PropertyWrapping:SellwildConfigTest.kt$SellwildConfigTest$val server = PrebidServerConfig("acct", "https://pbs.invalid/openrtb2/auction", listOf("appnexus"), 900, "https://pbs.invalid/cookie_sync")</ID>
     <ID>PropertyWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$val feed = feed(config("COL1" to "LGLB", "MOBILE_ZID" to jsonArrayOf("z1"), "MOBILE_BANNER_ZID" to "b1", "TITLE" to "Deals"))</ID>
     <ID>PropertyWrapping:SellwildFeedViewTest.kt$SellwildFeedViewTest$val feed = feed(config("COL1" to "LLLL", "LOCALIZED_LISTINGS" to LocalizedListingsConfigFactory.build(mapOf("forceState" to null, "frequency" to 50))))</ID>

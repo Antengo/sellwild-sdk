@@ -105,7 +105,7 @@ internal object SellwildJs {
             val t = v.trim()
             when {
                 t.isEmpty() -> 0.0
-                NUMERIC.matches(t) -> t.toDoubleOrNull() ?: Double.NaN
+                NUMERIC.matches(t) -> t.toDouble()
                 else -> Double.NaN
             }
         }

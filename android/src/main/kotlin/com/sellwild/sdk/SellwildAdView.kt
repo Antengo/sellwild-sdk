@@ -525,7 +525,7 @@ open class SellwildAdView @JvmOverloads constructor(
             is AdDecisions.House.Listing -> showHouse().apply {
                 onTap = {
                     val readerId = SellwildEventQueue.shared(context).uid
-                    openHouseUrl(content.listing.tapUrl(config.partnerCode, config.bhTag, readerId))
+                    openHouseUrl(content.listing.tapUrl(config.partnerCode, config.bhTag, readerId, config.remoteJson))
                 }
                 showListing(content.listing, config)
             }

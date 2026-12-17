@@ -45,8 +45,9 @@ class SellwildLocalizedListingsTest {
         val full = SellwildLocalizedListings.resolve(remote(LocalizedListingsConfigFactory.checked()))
         val text = SellwildLocalizedListings.resolve(remote(LocalizedListingsConfigFactory.variant("no-force-state")))
 
-        assertEquals(Integration("sportserver", base, template, 25, "AL"), full)
-        assertEquals(Integration("sportserver", base, template, 10, null), text)
+        val source = LocalizedListingsConfigFactory.checked().getString("source")
+        assertEquals(Integration(source, base, template, 25, "AL"), full)
+        assertEquals(Integration(source, base, template, 10, null), text)
         assertEquals(
             "no frequency is 0 (off)",
             Integration(null, base, template, 0, null),

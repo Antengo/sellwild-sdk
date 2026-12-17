@@ -1,6 +1,7 @@
 package com.sellwild.sdk
 
 import com.sellwild.sdk.core.ListingsParser
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +21,9 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
     private val answers = HashMap<String, MutableList<SellwildFetch>>()
     val calls = mutableListOf<Call>()
     var throwFor: Set<String> = emptySet()
+
+    /** URLs whose fetch never answers: it waits until the load is cancelled. */
+    var hangFor: Set<String> = emptySet()
 
     init {
         for ((url, a) in routes) set(url, a)
@@ -42,6 +46,7 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
     override suspend fun fetch(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch {
         calls += Call(url, timeoutMs, noCache)
         check(url !in throwFor) { "boom" }
+        if (url in hangFor) kotlinx.coroutines.awaitCancellation()
         val list = answers[url] ?: return SellwildFetch.Http(404)
         return if (list.size > 1) list.removeAt(0) else list[0]
     }
@@ -147,7 +152,7 @@ class SellwildFeedLoaderTest {
     @Test
     fun `fetchListings keeps working for custom UIs`() = runTest {
         val f = FakeFetcher(feedUrl to feed("7"))
-        val r = SellwildAPIClient.fetchPrimaryListings(f, feedUrl)
+        val r = SellwildAPIClient.fetchPrimaryListings(f, feedUrl, onHeaders = {}, delayMs = {})
         assertEquals("7", r.getOrThrow().listings.single().id)
     }
 
@@ -539,5 +544,148 @@ class SellwildFeedLoaderTest {
         assertEquals("Dublin, OH", r.listings[1].locationText)
         assertNull(ListingsParser.parseOrNull("[]"))
         assertEquals(0, ListingsParser.listings(JSONArray()).size)
+    }
+
+    // ── The guards past the main paths ───────────────────────────────────────
+
+    @Test
+    fun `local tags need a file, and slices and steps need an id`() {
+        val tags = SellwildLocalTags()
+        val l = SellwildListing(id = "", status = "1", title = "t")
+        tags.tag(listOf(l), SellwildLocalKind.CARS, null)
+        tags.tag(null, SellwildLocalKind.CARS, "f")
+        assertNull(tags.of(l))
+        val load = SellwildFeedLoad(
+            listOf(l),
+            feedUrl,
+            SellwildFeedTag.base(""),
+            tags,
+            mapOf("" to "s-a1"),
+            emptyMap(),
+            false,
+            null,
+        )
+        assertNull(load.sliceOf(l))
+        assertNull(load.stepFileOf(l))
+        assertNull(SellwildFeedLoader.idOf(l))
+    }
+
+    @Test
+    fun `slice listings with no id are kept, and a manifest rv that is not text is not used`() = runTest {
+        val f = FakeFetcher(
+            feedUrl to feed("f1"),
+            manifest to """{"rv":5,"slices":["s-a1","s-b2"]}""",
+            slice("s-a1") to """{"result":{"rs":[{"title":"no id"},{"id":"1","title":"one"}],"config":{"rv":"r3"}}}""",
+            slice("s-b2") to """{"result":{}}""",
+        )
+        val load = Rig(f, rng = 0.0).loader.load(config(slicesOn(2))).getOrThrow()
+        assertEquals(listOf("", "1"), ids(load))
+        assertEquals("r3", load.tag.swv)
+        assertEquals(mapOf("1" to "s-a1"), load.sliceOfListing)
+    }
+
+    @Test
+    fun `a sports manifest of another version, a slice that misses or has no listings, and a top-level rs`() = runTest {
+        val numbered = "${sportsBase}sports-img-data-sm-tx-84.json"
+        suspend fun read(vararg routes: Pair<String, Any>): Pair<SellwildFeedLoad, ListSink> {
+            val rig = Rig(FakeFetcher(feedUrl to feed("1", "2"), *routes), readerId = uid, state = "TX")
+            return rig.loader.load(config(sportsRemote())).getOrThrow() to rig.sink
+        }
+        val manifestOk = sportsManifest to """{"v":1,"lane":"sports","state":"tx","slices":["sports-tx-1"]}"""
+        assertEquals("mnone", read(sportsManifest to """{"v":2}""").first.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals(
+            "s404",
+            read(manifestOk, sportsSlice("sports-tx-1") to 404).first.sliceReads[SellwildLocalKind.LOCAL]
+        )
+        val (broken, sink) = read(manifestOk, sportsSlice("sports-tx-1") to 500)
+        assertEquals("s5xx", broken.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("file", sink.failures("localized.slice.http").single().attributes["ctx.stage"])
+        assertEquals(
+            "sempty",
+            read(manifestOk, sportsSlice("sports-tx-1") to "{}").first.sliceReads[SellwildLocalKind.LOCAL]
+        )
+        assertEquals(
+            "sempty",
+            read(
+                manifestOk,
+                sportsSlice("sports-tx-1") to """{"result":{}}"""
+            ).first.sliceReads[SellwildLocalKind.LOCAL],
+        )
+        assertEquals(
+            "sempty",
+            read(manifestOk, sportsSlice("sports-tx-1") to "[1]").first.sliceReads[SellwildLocalKind.LOCAL]
+        )
+        val (topLevel, quiet) = read(numbered to """{"rs":[{"id":"n1","title":"n"}]}""")
+        assertEquals(listOf("1", "n1", "2"), ids(topLevel))
+        assertTrue(quiet.failures("localized.parse.invalid").isEmpty())
+    }
+
+    @Test
+    fun `a state with no manifest URL reads the numbered file`() = runTest {
+        val integration = SellwildLocalizedListings.Integration(
+            null,
+            sportsBase,
+            SellwildLocalFeeds.SPORTS_TEMPLATE,
+            50,
+            null
+        )
+        val f = FakeFetcher(feedUrl to feed("1"), "${sportsBase}sports-img-data-sm-texas-84.json" to feed("n1"))
+        val rig = Rig(f, readerId = uid, state = "TX")
+        val file = rig.loader.stateSide(integration, "texas")
+        assertEquals(listOf("n1"), file.list?.map { it.id })
+        assertTrue(f.calls.none { it.url.contains("sports-slices") })
+    }
+
+    @Test
+    fun `a fallback file that throws too is reported, and the state shows nothing`() = runTest {
+        val state = "${sportsBase}sports-img-data-sm-tx.json"
+        val f = FakeFetcher(feedUrl to feed("1", "2"))
+        f.throwFor = setOf(sportsManifest, state)
+        val rig = Rig(f, readerId = uid, state = "TX")
+        val load = rig.loader.load(config(sportsRemote())).getOrThrow()
+        assertEquals(listOf("1", "2"), ids(load))
+        assertEquals(1, rig.sink.failures("localized.fetch.exception").size)
+        // Another integration's file that throws is reported the same way.
+        val other = FakeFetcher(feedUrl to feed("1"))
+        other.throwFor = setOf("${sportsBase}other-tx.json")
+        val otherRig = Rig(other, readerId = uid, state = "TX")
+        otherRig.loader.load(config(sportsRemote("other-{state}.json"))).getOrThrow()
+        assertEquals(1, otherRig.sink.failures("localized.fetch.exception").size)
+    }
+
+    @Test
+    fun `a cancelled load is not reported as a slice that threw`() = runTest {
+        val f = FakeFetcher(feedUrl to feed("1"))
+        f.hangFor = setOf(sportsManifest)
+        val rig = Rig(f, readerId = uid, state = "TX")
+        val job = launch { rig.loader.load(config(sportsRemote())) }
+        testScheduler.advanceUntilIdle()
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertTrue(rig.sink.failures("localized.slice.exception").isEmpty())
+        assertTrue(rig.sink.failures("localized.fetch.exception").isEmpty())
+    }
+
+    @Test
+    fun `cars with one file have no numbered file to fall back to`() = runTest {
+        val cars = SellwildLocalCars("examplecars", "https://cache.sellwild.com/", "x-{state}.json", 50.0, 1)
+        val rig = Rig(FakeFetcher(feedUrl to feed("1")), readerId = uid, state = "TX")
+        val side = rig.loader.carSide(cars, "tx")
+        assertNull(side.first().list)
+        assertEquals(emptyList<SellwildListing>(), side.more().flatMap { it.list.orEmpty() })
+    }
+
+    @Test
+    fun `the default rng picks a lane with no reader id`() = runTest {
+        val loader = SellwildFeedLoader(
+            fetcher = FakeFetcher(feedUrl to feed("1")),
+            steps = SellwildSliceSteps(MapStore()),
+            readerId = null,
+            geoState = { null },
+            delayMs = {},
+        )
+        val two = JSONObject("""{"LOCAL_CAR_LANES":[{"lane":"a","percent":50},{"lane":"b","percent":50}]}""")
+        assertTrue(loader.load(config(two)).getOrThrow().hasCarLanes)
     }
 }

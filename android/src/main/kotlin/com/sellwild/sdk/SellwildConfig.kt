@@ -253,7 +253,7 @@ data class SellwildGrowthCodeConfig(
 data class SellwildLocalizedListingsConfig(
     /** Master on/off. Absent (null) on a present object counts as on; `false` disables. */
     val enabled: Boolean? = null,
-    /** Optional label for the source, e.g. "sportserver". */
+    /** Optional label for the source, e.g. "sports". */
     val source: String? = null,
     /** Cache base URL, e.g. "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/". */
     val baseUrl: String? = null,

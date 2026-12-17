@@ -222,6 +222,8 @@ The `onListingTap` listener method returns a `Boolean`:
 - **Return `false`** (recommended): The SDK opens the listing URL in Chrome Custom Tabs.
 - **Return `true`**: You handle navigation yourself. The SDK does nothing.
 
+The URL a tap opens follows the link rules in the remote app config's `linkRules` object (dealer and shop links); the SDK holds no partner hosts of its own. With no `linkRules`, a listing's link opens as it is. To open a listing yourself, use `feedView.urlFor(listing)`, or `listing.tapUrl(partnerCode, bhTag, remoteJson = config.remoteJson)` outside a feed.
+
 ### Embedding in a Scroll View (1.4.0+)
 
 To place the feed inside a parent scroll view (a single-scroll page — e.g. alongside a Taboola feed), disable the feed's own scrolling and let the host size its container from the content-height callback:
@@ -262,7 +264,7 @@ The feed respects these CDN config keys:
 
 ## Localized (geo) listings
 
-When enabled, `SellwildFeedView` loads a **second** listings cache keyed by the user's US state and disperses those listings into the primary marketplace feed at a configured frequency (every Nth slot). First use case: SportServer sports merch. It is driven entirely from the CMS via the remote-config field `LOCALIZED_LISTINGS` — no app release to toggle. An optional local `localizedListings` override on `SellwildConfig` (same shape) wins over the remote object.
+When enabled, `SellwildFeedView` loads a **second** listings cache keyed by the user's US state and disperses those listings into the primary marketplace feed at a configured frequency (every Nth slot). First use case: sports merch. It is driven entirely from the CMS via the remote-config field `LOCALIZED_LISTINGS` — no app release to toggle. An optional local `localizedListings` override on `SellwildConfig` (same shape) wins over the remote object.
 
 ```json
 LOCALIZED_LISTINGS = {
@@ -274,7 +276,7 @@ LOCALIZED_LISTINGS = {
 
 - **State resolution order:** (1) `forceState` from the CMS (a fixed 2-letter override), (2) the user's geo state — from partner-supplied geo (`config.geo.state` / `setGeo`) **or** the CloudFront `CloudFront-Viewer-Country-Region` header captured off the primary listings fetch automatically, (3) none → the localized cache is skipped and the primary feed renders unchanged.
 - **Dispersion:** deterministic every-Nth **replacement** (not insertion) — total count unchanged, secondary listings de-duped by `id` against the primary. The localized response is the same `{result:{rs:[...]}}` shape as the primary cache and reuses the existing parser; a `404` (a state with no data) is a normal skip.
-- **Image format:** match the `urlTemplate` variant to your primary cache's image format. The standard caches are base64 (`listings-img-data-sm-*`), so the SportServer default is the base64 variant above; a lighter webp-URL variant (`sports-img-data-sm-webp-{state}.json`) also exists. All card renderers handle both base64 data-URIs and image URLs.
+- **Image format:** match the `urlTemplate` variant to your primary cache's image format. The standard caches are base64 (`listings-img-data-sm-*`), so the sports default is the base64 variant above; a lighter webp-URL variant (`sports-img-data-sm-webp-{state}.json`) also exists. All card renderers handle both base64 data-URIs and image URLs.
 
 Requires SDK 1.6+. See the [iOS guide](./ios.md#localized-geo-listings) for the full `LOCALIZED_LISTINGS` field list (`enabled`, `source`, `forceState`).
 

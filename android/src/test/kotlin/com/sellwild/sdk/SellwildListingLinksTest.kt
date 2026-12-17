@@ -1,6 +1,5 @@
 package com.sellwild.sdk
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,13 +12,15 @@ class SellwildListingLinksTest {
     private val links = SellwildListingLinks
     private val code = "examplepub"
 
+    private val rules = ExampleLinkRules.rules()
+
     private fun url(
         input: SellwildListingLinks.Input,
         bh: String? = null,
-        tracker: Any? = null,
+        rules: SellwildLinkRules = this.rules,
         tag: SellwildFeedTag? = null,
     ) =
-        links.listingUrl(input, tag, code, bh, tracker)
+        links.listingUrl(input, tag, code, bh, rules)
 
     @Test
     fun `web links and refused schemes`() {
@@ -55,57 +56,106 @@ class SellwildListingLinksTest {
     }
 
     @Test
-    fun `a car dealer remote link is tagged, any other remote link is not`() {
-        val dealer = SellwildListingLinks.Input("1", dataSourceId = "31", remoteUrl = "https://www.lotlinx.com/?ad=1")
-        assertEquals("https://www.lotlinx.com/?ad=1&tag=examplepub", url(dealer).url)
+    fun `a dealer remote link is tagged, any other remote link is not`() {
+        val dealer = SellwildListingLinks.Input(
+            "1",
+            dataSourceId = "31",
+            remoteUrl = "https://www.dealer.example/?ad=1"
+        )
+        assertEquals("https://www.dealer.example/?ad=1&tag=examplepub", url(dealer).url)
         val other = SellwildListingLinks.Input("1", dataSourceId = "31", remoteUrl = "https://example.com/car")
         assertEquals("https://example.com/car", url(other).url)
-        // remote_url only counts for data source 31.
+        // remote_url only counts for the dealer data source.
         val notDealer = SellwildListingLinks.Input("1", dataSourceId = "7", remoteUrl = "https://example.com/car")
         assertTrue(url(notDealer).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?"))
-    }
-
-    @Test
-    fun `a dealer host look-alike is not a dealer link`() {
-        assertFalse(links.isCarDealerUrl("https://lotlinx.com.evil.example/x"))
-        assertFalse(links.isCarDealerUrl("https://notlotlinx.com/x"))
-        assertTrue(links.isCarDealerUrl("https://a.b.lotlinx.com"))
-        assertTrue(links.isCarDealerUrl("https://lotlinx.com?x=1"))
-    }
-
-    @Test
-    fun `the click tracker site comes from the setting when valid`() {
-        assertEquals(links.DEFAULT_TRACKER_SITE, links.trackerSite(null))
-        assertEquals("123", links.trackerSite(JSONObject("""{"siteId":"123"}""")))
-        assertEquals("456", links.trackerSite("""{"siteId":456}"""))
-        assertEquals(links.DEFAULT_TRACKER_SITE, links.trackerSite(JSONObject("""{"siteId":"123","disabled":true}""")))
-        assertEquals(links.DEFAULT_TRACKER_SITE, links.trackerSite(JSONObject("""{"siteId":"12a"}""")))
-        assertEquals(links.DEFAULT_TRACKER_SITE, links.trackerSite("not json"))
-    }
-
-    @Test
-    fun `a sports shop link goes through the tracker with the widget site`() {
-        val r =
+        val empty = SellwildListingLinks.Input("1", dataSourceId = "31", remoteUrl = "")
+        assertTrue(url(empty).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?"))
+        val none = SellwildListingLinks.Input("1", dataSourceId = "31")
+        assertTrue(url(none).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?"))
+        // An empty own link is no link: the product page.
+        assertTrue(
+            url(SellwildListingLinks.Input("1", url = "")).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?")
+        )
+        assertTrue(
             url(
-                SellwildListingLinks.Input("1", url = "https://sportserver.com/p?utm_a=1&UTM_b=2"),
-                tracker = JSONObject("""{"siteId":"77"}""")
-            )
-        assertEquals("https://clk.tradedoubler.com/click?p=405617&a=77&url=https%3A%2F%2Fsportserver.com%2Fp", r.url)
-    }
-
-    @Test
-    fun `a tracker link with no utm params keeps its query as written`() {
-        assertEquals(
-            "https://clk.tradedoubler.com/click?p=405617&a=1&url=https%3A%2F%2Fsportserver.com%2Fp%3Fa%3D%25zz",
-            links.trackerClickUrl("https://sportserver.com/p?a=%zz", "1"),
+                SellwildListingLinks.Input("1", url = ""),
+                rules = SellwildLinkRules.NONE
+            ).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?")
         )
     }
 
     @Test
-    fun `a sports shop product page carries tda only with the widget's own site`() {
-        val sports = SellwildListingLinks.Input("5", dataSourceId = "35")
-        assertTrue(url(sports, tracker = JSONObject("""{"siteId":"88"}""")).url.endsWith("&tda=88"))
-        assertFalse(url(sports).url.contains("tda="))
+    fun `the dealer rule's tag param names the tag`() {
+        val rules = SellwildLinkRules.parse(
+            org.json.JSONObject().put("dealer", ExampleLinkRules.dealer().put("tagParam", "src"))
+        )
+        val own = SellwildListingLinks.Input("1", url = "https://dealer.example/x?src=old")
+        assertEquals("https://dealer.example/x?src=examplepub", url(own, bh = "bh-1", rules = rules).url)
+    }
+
+    @Test
+    fun `with no rules links open as they are and remote_url is not used`() {
+        val none = SellwildLinkRules.NONE
+        assertEquals(
+            "https://www.dealer.example/?ad=1",
+            url(SellwildListingLinks.Input("1", url = "https://www.dealer.example/?ad=1"), rules = none).url
+        )
+        assertEquals(
+            "https://shop.example/p?utm_a=1",
+            url(SellwildListingLinks.Input("1", url = "https://shop.example/p?utm_a=1"), rules = none).url
+        )
+        // A dealer link with no dealer rule is any other link: it takes the tag setting.
+        assertEquals(
+            "https://dealer.example/?tag=bh",
+            url(SellwildListingLinks.Input("1", url = "https://dealer.example"), bh = "bh", rules = none).url
+        )
+        val remote = SellwildListingLinks.Input(
+            "1",
+            dataSourceId = "31",
+            remoteUrl = "https://www.dealer.example/?ad=1"
+        )
+        assertTrue(url(remote, rules = none).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?"))
+        assertFalse(
+            links.canOpen(SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example"), none)
+        )
+        assertTrue(
+            links.canOpen(SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example"), rules)
+        )
+        assertFalse(
+            links.canOpen(SellwildListingLinks.Input("", dataSourceId = "7", remoteUrl = "https://x.example"), rules)
+        )
+        assertTrue(links.canOpen(SellwildListingLinks.Input("", url = "https://x.example"), none))
+        // A shop data source product page has no product query without a shop rule.
+        assertFalse(url(SellwildListingLinks.Input("5", dataSourceId = "35"), rules = none).url.contains("tda="))
+    }
+
+    @Test
+    fun `a shop link goes through the click tracker, its utm params dropped`() {
+        val r = url(SellwildListingLinks.Input("1", url = "https://shop.example/p?utm_a=1&UTM_b=2"))
+        assertEquals("${ExampleLinkRules.CLICK_URL}https%3A%2F%2Fshop.example%2Fp", r.url)
+    }
+
+    @Test
+    fun `a click tracker link with no utm params keeps its query as written`() {
+        assertEquals(
+            "https://clicks.example/c?url=https%3A%2F%2Fshop.example%2Fp%3Fa%3D%25zz",
+            links.shopClickUrl("https://shop.example/p?a=%zz", "https://clicks.example/c?url="),
+        )
+        // A link the URL parser cannot read is encoded as it is.
+        assertEquals("c=%2Fp%3Futm_a%3D1", links.shopClickUrl("/p?utm_a=1", "c="))
+    }
+
+    @Test
+    fun `a shop product page carries the shop rule's product query`() {
+        val shop = SellwildListingLinks.Input("5", dataSourceId = "35")
+        assertTrue(url(shop, rules = ExampleLinkRules.rules(productQuery = "&tda=88")).url.endsWith("&tda=88"))
+        assertFalse(url(shop).url.contains("tda="))
+        assertFalse(
+            url(
+                SellwildListingLinks.Input("5", dataSourceId = "7"),
+                rules = ExampleLinkRules.rules(productQuery = "&tda=88")
+            ).url.contains("tda=")
+        )
     }
 
     @Test
@@ -121,7 +171,7 @@ class SellwildListingLinksTest {
 
     @Test
     fun `offsite means an http link off sellwild_com`() {
-        assertTrue(links.isOffsite("https://www.lotlinx.com/x"))
+        assertTrue(links.isOffsite("https://www.dealer.example/x"))
         assertTrue(links.isOffsite("http://user@example.com:8080/x"))
         assertFalse(links.isOffsite("https://sellwild.com/product/1"))
         assertFalse(links.isOffsite("https://www.sellwild.com/product/1"))
@@ -165,14 +215,87 @@ class SellwildListingLinksTest {
     }
 
     @Test
-    fun `tapUrl keeps its old shape and gains parity`() {
+    fun `tapUrl keeps its old shape and follows the remote config's link rules`() {
         val l = SellwildListing(id = "3", status = "1", title = "t")
         assertEquals("https://sellwild.com/product/3?p=sellwild&utm_source=sellwild&sw=0lfjdj", l.tapUrl(null))
         assertEquals("https://example.com/x?tag=bh", l.copy(url = "https://example.com/x").tapUrl(code, "bh"))
+        val dealer = l.copy(url = "https://www.dealer.example/?ad=1")
+        assertEquals("https://www.dealer.example/?ad=1", dealer.tapUrl(code))
         assertEquals(
-            "https://www.lotlinx.com/?ad=1&tag=examplepub",
-            l.copy(url = "https://www.lotlinx.com/?ad=1").tapUrl(code)
+            "https://www.dealer.example/?ad=1&tag=examplepub",
+            dealer.tapUrl(code, remoteJson = ExampleLinkRules.remote())
         )
         assertNull(SellwildListing(id = "", status = "1", title = "t").tapUrl(code))
+        val remoteOnly =
+            SellwildListing(id = "", status = "1", title = "t", dataSourceId = "31", remoteUrl = "https://x.example/c")
+        assertNull(remoteOnly.tapUrl(code))
+        assertEquals("https://x.example/c", remoteOnly.tapUrl(code, remoteJson = ExampleLinkRules.remote()))
+    }
+}
+
+/** The URL helpers' edge cases: the WHATWG parsing and form encoding the web relies on. */
+class SellwildListingLinksUrlTest {
+
+    private val links = SellwildListingLinks
+
+    @Test
+    fun `a dealer tag needs a code and an absolute link`() {
+        assertEquals("https://d.example/", links.dealerTaggedUrl("https://d.example/", null, "tag"))
+        assertEquals("/x", links.dealerTaggedUrl("/x", "code", "tag"))
+    }
+
+    @Test
+    fun `withWidgetUid adds a query to a link with none and drops empty params`() {
+        assertEquals("https://sellwild.com/p?sw_wuid=u#f", links.withWidgetUid("https://sellwild.com/p#f", "u"))
+        assertEquals(
+            "https://sellwild.com/p?a=1&b&sw_wuid=u",
+            links.withWidgetUid("https://sellwild.com/p?a=1&&b", "u")
+        )
+        assertEquals("https://sellwild.com/p", links.withWidgetUid("https://sellwild.com/p", ""))
+        assertEquals("https://example.com/p", links.withWidgetUid("https://example.com/p", "u"))
+    }
+
+    @Test
+    fun `a link with no host is not parsed as http`() {
+        assertEquals("https:///x?a=1", links.setSearchParam("https:///x", "a", "1"))
+        assertNull(links.removeSearchParams("https:///x") { true })
+    }
+
+    @Test
+    fun `removeSearchParams keeps a link with no query or a fragment as parsed`() {
+        assertEquals("https://example.com/p", links.removeSearchParams("https://example.com/p") { true })
+        assertEquals("https://example.com/p?a=1#f", links.removeSearchParams("https://example.com/p?a=1#f") { false })
+        assertEquals("https://example.com/p#f", links.removeSearchParams("https://example.com/p?utm_a=1#f") { true })
+    }
+
+    @Test
+    fun `form encoding keeps the unreserved set and decodes the web's way`() {
+        assertEquals("https://e.example/?a=*-._%7E+", links.setSearchParam("https://e.example", "a", "*-._~ "))
+        // + is a space, %XX a byte (either case), a bad or short escape stays as text.
+        assertEquals(
+            "https://e.example/?a=x+y&b=A%25zz%254&c=%C3%A9&d=%25G1%25%2F1&e=1",
+            links.setSearchParam("https://e.example/?a=x+y&b=%41%zz%4&c=%c3%a9&d=%G1%%2F1", "e", "1"),
+        )
+        // Hex digits in every range, and characters either side of each range.
+        assertEquals(
+            "https://e.example/?a=%3A%3A%2F0%0A%C3%A9%40A%60A%25gA%25Gg%25%3A1&e=1",
+            links.setSearchParam("https://e.example/?a=%3a%3A%2F0%0a%C3%a9%40A%60A%gA%Gg%:1", "e", "1"),
+        )
+        // A first hex digit with a second that is not one stays as text too.
+        assertEquals("https://e.example/?a=%25Ag1&e=1", links.setSearchParam("https://e.example/?a=%Ag1", "e", "1"))
+        // A surrogate pair is one character; a lone high surrogate at the end is its own.
+        assertEquals(
+            "https://e.example/?a=%F0%9F%98%80%3F&e=1",
+            links.setSearchParam("https://e.example/?a=😀\uD83D", "e", "1"),
+        )
+    }
+
+    @Test
+    fun `armQuery reads no tag as base and control`() {
+        assertEquals("&sw=0lfjdj", links.armQuery(null))
+        assertEquals(
+            "&sw=" + SellwildFeedHash.feedTag("slices", "s-a1", "r1"),
+            links.armQuery(SellwildFeedTag("slices", "s-a1", "r1")),
+        )
     }
 }

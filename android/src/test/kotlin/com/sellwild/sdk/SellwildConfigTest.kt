@@ -74,7 +74,7 @@ class SellwildConfigTest {
     @Test
     fun `the settings types keep what they are given`() {
         val growth = SellwildGrowthCodeConfig(true, "pid", "https://gc.invalid", "weatherbug.com", false, 12)
-        val localized = SellwildLocalizedListingsConfig(true, "sportserver", "https://c.invalid/", "x-{state}.json", 25, "AL")
+        val localized = SellwildLocalizedListingsConfig(true, "sports", "https://c.invalid/", "x-{state}.json", 25, "AL")
         val server = PrebidServerConfig("acct", "https://pbs.invalid/openrtb2/auction", listOf("appnexus"), 900, "https://pbs.invalid/cookie_sync")
         val ix = IxConfig(siteIdM = "m", siteIdD = "d")
         val openx = OpenxConfig(delDomain = "x.openx.net", unitM = "1", unitD = "2")

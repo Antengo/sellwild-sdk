@@ -200,7 +200,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     private var extraCarsLoading = false
 
     /** Where the last load ran its fetches; the house cards' extra cars load there too. */
-    private var feedDispatcher: CoroutineDispatcher? = null
+    @Suppress("InjectDispatcher") // until the first load sets the listings client's own
+    private var feedDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val extraCarsWaiters = mutableListOf<() -> Unit>()
     private val houseShownIds = HashSet<String>()
 
@@ -289,13 +290,15 @@ open class SellwildFeedView @JvmOverloads constructor(
      * [Listener.onListingTap]. Null for a listing with no id and no link.
      */
     fun urlFor(listing: SellwildListing): String? {
-        val cfg = config?.takeIf { listing.canOpen } ?: return null
-        return session?.urlFor(listing) ?: fallbackUrl(listing, cfg)
+        val cfg = config
+        if (cfg == null || !listing.canOpen(SellwildLinkRules.of(cfg.remoteJson))) return null
+        val s = session
+        return if (s != null) s.urlFor(listing) else fallbackUrl(listing, cfg)
     }
 
     /** A listing's URL before a load has made the session: the same link rules, no feed tag. */
     private fun fallbackUrl(listing: SellwildListing, cfg: SellwildConfig): String? =
-        listing.tapUrl(cfg.partnerCode, cfg.bhTag, SellwildEventQueue.shared(context).uid)
+        listing.tapUrl(cfg.partnerCode, cfg.bhTag, SellwildEventQueue.shared(context).uid, cfg.remoteJson)
 
     /**
      * Fetch listings and render the feed. If the fetch fails before any load
@@ -472,8 +475,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     // ── Viewable cards (spec/FEED-PARITY.md section 6) ───────────────────────
 
     private val tick = object : Runnable {
+        // Runs only while posted: stopTicking() removes it on this same thread.
         override fun run() {
-            if (!ticking) return
             checkViewable()
             postDelayed(this, TICK_MS)
         }
@@ -505,7 +508,8 @@ open class SellwildFeedView @JvmOverloads constructor(
         }
         val foreground = windowVisibility == VISIBLE
         for (key in viewability.update(SystemClock.uptimeMillis(), visible, foreground)) {
-            byKey[key]?.let { s.cardViewable(it) }
+            // update() returns only keys of [visible], which byKey holds too.
+            s.cardViewable(byKey.getValue(key))
         }
     }
 
@@ -534,7 +538,10 @@ open class SellwildFeedView @JvmOverloads constructor(
         session?.cardDrawn(listing)
     }
 
-    private fun lookOf(listing: SellwildListing): SellwildCardLook? = session?.look(listing)
+    private fun lookOf(listing: SellwildListing): SellwildCardLook {
+        val s = session
+        return if (s != null) s.look(listing) else PLAIN_LOOK
+    }
 
     // ── House cards from the extra car files (spec section 3.4) ───────────────
 
@@ -544,13 +551,13 @@ open class SellwildFeedView @JvmOverloads constructor(
      * waited for at most 1.5 s), else [fallback] from the feed.
      */
     @Suppress("ReturnCount") // no car lane, cars already here, a fetch already running
-    private fun resolveHouseListing(position: Int, fallback: SellwildListing?, done: (SellwildListing?) -> Unit) {
-        val more = session?.load?.moreCars
-        val io = feedDispatcher
-        if (more == null || io == null) {
+    private fun resolveHouseListing(position: Int, fallback: SellwildListing, done: (SellwildListing) -> Unit) {
+        val more = session?.let { it.load.moreCars }
+        if (more == null) {
             done(fallback)
             return
         }
+        val io = feedDispatcher
         extraCars?.let { cars ->
             done(pickExtraCar(cars, position) ?: fallback)
             return
@@ -729,7 +736,8 @@ open class SellwildFeedView @JvmOverloads constructor(
                         gpid = row.gpid,
                         priceColor = colors.price,
                         houseListing = if (banner) null else FeedSchedule.houseListing(listings, rows, position),
-                        resolveHouse = if (banner) null else houseResolverFor(position),
+                        // A banner has no house listing, so it never asks.
+                        resolveHouse = houseResolverFor(position),
                     ),
                     rowHooks,
                 )
@@ -757,15 +765,16 @@ open class SellwildFeedView @JvmOverloads constructor(
     /**
      * Route a listing tap (organic card OR an ad-row full-width fallback card)
      * through the host hook, falling back to opening the listing URL. Every
-     * tap is counted and sends `click` / `clickLotlinx` (spec section 7.1).
+     * tap is counted and sends `click` or the dealer rule's click event (spec section 7.1).
      */
     private fun handleFeedListingTap(listing: SellwildListing) {
         val cfg = config ?: return
         // A listing with nothing to open: the host still hears the tap, and nothing opens.
-        val url = if (!listing.canOpen) {
+        val url = if (!listing.canOpen(SellwildLinkRules.of(cfg.remoteJson))) {
             null
         } else {
-            session?.tap(listing) ?: fallbackUrl(listing, cfg)
+            val s = session
+            if (s != null) s.tap(listing) else fallbackUrl(listing, cfg)
         }
         val handled = listener?.onListingTap(listing) ?: false
         if (!handled) openUrl(url)
@@ -775,20 +784,20 @@ open class SellwildFeedView @JvmOverloads constructor(
     private interface CardHooks {
         fun onTap(listing: SellwildListing)
         fun onDrawn(listing: SellwildListing)
-        fun look(listing: SellwildListing): SellwildCardLook?
+        fun look(listing: SellwildListing): SellwildCardLook
         fun onHouseShown(listing: SellwildListing)
     }
 
     private val cardHooks = object : CardHooks {
         override fun onTap(listing: SellwildListing) = handleFeedListingTap(listing)
         override fun onDrawn(listing: SellwildListing) = onCardDrawn(listing)
-        override fun look(listing: SellwildListing): SellwildCardLook? = lookOf(listing)
+        override fun look(listing: SellwildListing): SellwildCardLook = lookOf(listing)
         override fun onHouseShown(listing: SellwildListing) {
-            listing.id.takeIf { it.isNotEmpty() }?.let { houseShownIds += it }
+            if (listing.id.length > 0) houseShownIds += listing.id
         }
     }
 
-    private fun houseResolverFor(position: Int): (SellwildListing?, (SellwildListing?) -> Unit) -> Unit =
+    private fun houseResolverFor(position: Int): (SellwildListing, (SellwildListing) -> Unit) -> Unit =
         { fallback, done -> resolveHouseListing(position, fallback, done) }
 
     /** What an ad row asks of the feed: its ad callbacks, its house card's hooks, its resize. */
@@ -1002,10 +1011,10 @@ open class SellwildFeedView @JvmOverloads constructor(
             // A local car (and a slice card beside the cars) shows its place on
             // the price line, no seller line and a one-line title (spec 3.7).
             val look = hooks.look(listing)
-            val carLook = look?.carLook == true
+            val carLook = look.carLook
             titleView.text = listing.title
             titleView.maxLines = if (carLook) 1 else 2
-            priceView.text = priceLine(Format.price(listing.currency, listing.price), look?.place)
+            priceView.text = priceLine(Format.price(listing.currency, listing.price), look.place)
             priceView.setTextColor(priceColor)
             sellerView.text = Format.seller(listing.user)
             sellerView.visibility = if (carLook) GONE else VISIBLE
@@ -1023,7 +1032,8 @@ open class SellwildFeedView @JvmOverloads constructor(
 
         /** The price, then the place in smaller grey text, on one line. */
         private fun priceLine(price: String, place: String?): CharSequence {
-            if (place.isNullOrEmpty()) return price
+            // A look's place is trimmed text or null, never empty.
+            if (place == null) return price
             val out = SpannableStringBuilder(price)
             if (price.isNotEmpty()) out.append("  ")
             val start = out.length
@@ -1068,8 +1078,8 @@ open class SellwildFeedView @JvmOverloads constructor(
             val priceColor: Int,
             /** The feed's pick for the house card; null for a banner (too small for a card). */
             val houseListing: SellwildListing?,
-            /** Picks the house card's listing (an extra car, else [houseListing]); null: [houseListing] as is. */
-            val resolveHouse: ((SellwildListing?, (SellwildListing?) -> Unit) -> Unit)?,
+            /** Picks the house card's listing: an extra car, else [houseListing]. */
+            val resolveHouse: (SellwildListing, (SellwildListing) -> Unit) -> Unit,
         )
 
         private var adView: SellwildAdView? = null
@@ -1131,10 +1141,9 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // in-flight creative's imp-ext is not rebuilt on reuse). Refresh
                 // the fallback content if it's currently showing.
                 current.gpidOverride = binding.gpid
-                if (fallbackCard.visibility == VISIBLE) {
-                    val shown = shownHouseListing ?: binding.houseListing
-                    shown?.let { fallbackCard.bind(it, binding.priceColor, hooks.card) }
-                }
+                // A house card is shown exactly when shownHouseListing is set.
+                val shown = shownHouseListing
+                if (shown != null) fallbackCard.bind(shown, binding.priceColor, hooks.card)
                 return
             }
             boundZoneId = zoneId
@@ -1208,13 +1217,8 @@ open class SellwildFeedView @JvmOverloads constructor(
                 showAdSlot(ad)
                 return
             }
-            val resolve = binding.resolveHouse
-            if (resolve == null) {
-                showFallbackCard(ad, house, zoneId)
-                return
-            }
             val gen = bindGen
-            resolve(house) { chosen -> if (gen == bindGen) showFallbackCard(ad, chosen ?: house, zoneId) }
+            binding.resolveHouse(house) { chosen -> if (gen == bindGen) showFallbackCard(ad, chosen, zoneId) }
         }
 
         /** Destroy + detach the ad view; the next [bind] builds a fresh one. */
@@ -1256,6 +1260,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     }
 
     companion object {
+        /** A card's look with no load behind it: a plain card. */
+        private val PLAIN_LOOK = SellwildCardLook(false, null)
         private const val TYPE_HEADER = 0
         private const val TYPE_LISTING = 1
         private const val TYPE_GAM = 2

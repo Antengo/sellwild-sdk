@@ -36,7 +36,7 @@ class SellwildFeedVectorsTest {
     private val covered = setOf(
         "source", "fnv1a32", "hashKey", "sliceStart", "stepSlices", "rotationSlice", "everyNth",
         "manifestSliceIds", "manifestSlices", "sliceCountOf", "urls", "localCarLanes", "normState",
-        "feedTag", "feedCode", "lotlinxTaggedUrl", "tradedoublerClickUrl", "withWidgetUid",
+        "feedTag", "feedCode", "dealerTaggedUrl", "shopClickUrl", "withWidgetUid",
         "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId",
     )
 
@@ -177,21 +177,27 @@ class SellwildFeedVectorsTest {
         assertEquals(it.toString(), it.getString("out"), SellwildFeedSlices.feedCode(it.getString("in")))
     }
 
+    /** The case's `linkRules`, as the app config carries them. */
+    private fun rulesOf(case: JSONObject): SellwildLinkRules = SellwildLinkRules.parse(case.getJSONObject("linkRules"))
+
     @Test
-    fun lotlinxTaggedUrl() = FeedVectors.cases("lotlinxTaggedUrl").forEach {
+    fun dealerTaggedUrl() = FeedVectors.cases("dealerTaggedUrl").forEach {
+        val dealer = rulesOf(it).dealer!!
         assertEquals(
             it.toString(),
             it.getString("out"),
-            SellwildListingLinks.dealerTaggedUrl(it.getString("url"), it.getString("partnerCode"))
+            SellwildListingLinks.dealerTaggedUrl(it.getString("url"), it.getString("partnerCode"), dealer.tagParam)
         )
     }
 
     @Test
-    fun tradedoublerClickUrl() = FeedVectors.cases("tradedoublerClickUrl").forEach {
+    fun shopClickUrl() = FeedVectors.cases("shopClickUrl").forEach {
+        val shop = rulesOf(it).shop!!
+        assertTrue(it.toString(), shop.matches(it.getString("url")))
         assertEquals(
             it.toString(),
             it.getString("out"),
-            SellwildListingLinks.trackerClickUrl(it.getString("url"), it.getString("site"))
+            SellwildListingLinks.shopClickUrl(it.getString("url"), shop.clickUrl)
         )
     }
 
@@ -228,7 +234,7 @@ class SellwildFeedVectorsTest {
             tag,
             theme.getString("partnerCode"),
             theme.optString("bhTag"),
-            null
+            rulesOf(it),
         )
         assertEquals(it.toString(), it.getString("out"), out.url)
     }

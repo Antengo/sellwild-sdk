@@ -60,6 +60,9 @@ class SellwildConfigCacheTest {
         SellwildConfigCache.write(dir, "acme", "acme-main", body)
         assertNull(SellwildConfigCache.read(dir, "acme", "acme-other"))
         assertNull(SellwildConfigCache.read(dir, "other", "acme-main"))
+        // A blank file is no cache.
+        SellwildConfigCache.write(dir, "acme", "blank", "  ")
+        assertNull(SellwildConfigCache.read(dir, "acme", "blank"))
     }
 
     @Test
@@ -272,5 +275,32 @@ class SellwildConfigCacheTest {
         assertNull(SellwildConfigCache.read(dir, "acme", "acme-main"))
         assertEquals(body, SellwildConfigCache.read(dir, "acme", "acme-other"))
         assertFalse(SellwildConfigCache.delete(File(tmp.root, "missing"), "acme", "acme-main"))
+    }
+
+    @Test
+    fun `a cache file that cannot be read is reported and reads as no cache`() {
+        val sink = ListSink()
+        val dir = cacheDir()
+        assertTrue(SellwildConfigCache.write(dir, "acme", "acme-main", body))
+        val file = File(dir, SellwildConfigCache.fileName("acme", "acme-main"))
+        file.setReadable(false)
+        try {
+            org.junit.Assume.assumeFalse("running as a user that reads any file", file.canRead())
+            assertNull(SellwildConfigCache.read(dir, "acme", "acme-main"))
+            assertEquals(1, sink.failures(com.sellwild.sdk.failures.SellwildFailureCode.STORAGE_READ_EXCEPTION).size)
+        } finally {
+            file.setReadable(true)
+        }
+    }
+
+    @Test
+    fun `a target that cannot be replaced is not stored, and its temp file goes`() {
+        val dir = cacheDir()
+        val target = File(dir, SellwildConfigCache.fileName("acme", "acme-main"))
+        target.mkdirs()
+        File(target, "child").writeText("x")
+
+        assertFalse(SellwildConfigCache.write(dir, "acme", "acme-main", body))
+        assertEquals(listOf(target.name), dir.list()!!.toList())
     }
 }

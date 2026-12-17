@@ -86,37 +86,43 @@ data class SellwildListing(
     /**
      * The URL a listing card should open when tapped, the same as the web
      * widget's `listingUrl()` + `withWidgetUid()` (spec/FEED-PARITY.md
-     * section 5) for a feed with no test:
+     * section 5) for a feed with no test, under the link rules of
+     * [remoteJson] (the app config's `linkRules`; [SellwildConfig.remoteJson]):
      *
-     * 1. [url]: a car dealer link tagged with [partnerCode], a sports shop
-     *    link through the click tracker, any other link with `?tag={bhTag}`
-     *    when [bhTag] is set
-     * 2. [remoteUrl] when `dataSourceId == "31"` (off-platform partner link)
+     * 1. [url]: a dealer link tagged with [partnerCode], a shop link through
+     *    the click tracker, any other link with `?tag={bhTag}` when [bhTag]
+     *    is set
+     * 2. [remoteUrl] for a listing of the dealer data source
      * 3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw=...` fallback
      *
-     * A link that is not http(s) gives the product page instead. Null only
-     * for a listing with no id and no link. [SellwildFeedView] adds the
-     * feed's own tag; see [SellwildFeedView.urlFor].
+     * With no link rules (no [remoteJson], or none in it) a link opens as it
+     * is and [remoteUrl] is not used. A link that is not http(s) gives the
+     * product page instead. Null only for a listing with no id and no link.
+     * [SellwildFeedView] adds the feed's own tag; see [SellwildFeedView.urlFor].
      *
      * An https sellwild.com result also carries [readerId] as `sw_wuid`, so sellwild.com can
      * match this reader to their visit. It defaults to the SDK's stored reader id (`_sw_uid`)
      * once any SDK view has made the event queue; before that, and for an empty id, the link
      * has no `sw_wuid`.
      */
-    /** False for a listing with no id, no url and no car dealer `remote_url`: a tap has nothing to open. */
-    internal val canOpen: Boolean
-        get() = id.isNotEmpty() || !url.isNullOrEmpty() || (dataSourceId == "31" && !remoteUrl.isNullOrEmpty())
-
     fun tapUrl(
         partnerCode: String?,
         bhTag: String? = null,
         readerId: String? = SellwildEventQueue.sharedUidOrNull(),
-    ): String? {
-        if (!canOpen) return null
+        remoteJson: String? = null,
+    ): String? = tapUrl(partnerCode, bhTag, readerId, SellwildLinkRules.of(remoteJson))
+
+    /** [tapUrl] under already-read link [rules]. */
+    internal fun tapUrl(partnerCode: String?, bhTag: String?, readerId: String?, rules: SellwildLinkRules): String? {
+        if (!canOpen(rules)) return null
         val partner = if (!partnerCode.isNullOrEmpty()) partnerCode else "sellwild"
-        val link = SellwildListingLinks.listingUrl(SellwildListingLinks.inputOf(this), null, partner, bhTag, null).url
+        val link = SellwildListingLinks.listingUrl(SellwildListingLinks.inputOf(this), null, partner, bhTag, rules).url
         return SellwildListingLinks.withWidgetUid(link, readerId)
     }
+
+    /** False for a listing with no id, no url and no dealer `remote_url`: a tap has nothing to open. */
+    internal fun canOpen(rules: SellwildLinkRules): Boolean =
+        SellwildListingLinks.canOpen(SellwildListingLinks.inputOf(this), rules)
 }
 
 data class SellwildListingsResponse(
@@ -147,8 +153,9 @@ class SellwildAPIClient internal constructor(
 
     private val listingCache = java.util.concurrent.ConcurrentHashMap<String, SellwildListingsResponse>()
 
-    /** One GET with its own deadline, run on [dispatcher]. The feed loader reads through it too. */
-    internal val fetcher: SellwildFetcher = SellwildHttpFetcher.on(dispatcher)
+    /** One GET with its own deadline, run on [dispatcher]. The feed loader reads through it too. Tests swap it. */
+    @Volatile
+    internal var fetcher: SellwildFetcher = SellwildHttpFetcher.on(dispatcher)
 
     /**
      * A feed-only app never builds an ad view or calls prewarm, so this client may be
@@ -258,8 +265,8 @@ class SellwildAPIClient internal constructor(
         suspend fun fetchPrimaryListings(
             fetcher: SellwildFetcher,
             url: String,
-            onHeaders: (Map<String, String>) -> Unit = {},
-            delayMs: suspend (Long) -> Unit = { delay(it) },
+            onHeaders: (Map<String, String>) -> Unit,
+            delayMs: suspend (Long) -> Unit,
         ): Result<SellwildListingsResponse> {
             Fetch.httpUrl(url).getOrElse { e ->
                 logListings(SellwildFailureCode.LISTINGS_URL_INVALID, error = e)
@@ -341,7 +348,7 @@ class SellwildAPIClient internal constructor(
          */
         fun seedGeoFromHeaders(
             headers: Map<String, String>,
-            setGeo: (SellwildGeo) -> Unit = SellwildPrebidMobile::setGeo,
+            setGeo: (SellwildGeo) -> Unit,
         ) {
             val geo = Fetch.seededGeo(
                 SellwildGeoStore.current,
@@ -360,7 +367,7 @@ class SellwildAPIClient internal constructor(
 
         private fun logListings(
             code: String,
-            error: Throwable? = null,
+            error: Throwable?,
             message: String? = null,
             httpStatus: Int? = null,
             url: String? = null,
@@ -699,7 +706,7 @@ class SellwildEventQueue internal constructor(
 
         /** A stored reader id as kept: trimmed and lower-cased, or null when there is none. */
         internal fun normalizeUid(stored: String?): String? =
-            stored?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            stored?.let { s -> s.trim().lowercase().takeIf { it.isNotEmpty() } }
     }
 }
 

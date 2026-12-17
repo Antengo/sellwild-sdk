@@ -555,17 +555,19 @@ class SellwildAdViewTest {
     @Test
     fun `an MREC with no house image backfills with the feed's listing, which opens its tap URL`() {
         val activity = newActivity()
-        val listing = ListingsParser.parseListing(ListingFactory.checked())
-        val config = configWith(*gam)
+        val listing = ListingsParser.parseListing(
+            ListingFactory.checked(mapOf("remote_url" to "https://www.dealer.example/?ad=1"))
+        )
+        val config = configWith(*gam, SellwildLinkRules.KEY to ExampleLinkRules.json())
         val view = adView(config, ctx = activity) { houseFallbackListing = listing }
 
         view.load()
         checkNotNull(view.house()).performClick()
 
         assertEquals(View.VISIBLE, view.house()?.visibility)
-        val readerId = SellwildEventQueue.shared(activity).uid
         val opened = shadowOf(activity).nextStartedActivity.data.toString()
-        assertEquals(listing.tapUrl(config.partnerCode, null, readerId), opened)
+        // The app config's dealer rule tags the dealer link with the partner code (spec 5.1).
+        assertEquals("https://www.dealer.example/?ad=1&tag=${config.partnerCode}", opened)
     }
 
     @Test

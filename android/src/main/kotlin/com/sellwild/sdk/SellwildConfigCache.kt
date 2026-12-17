@@ -59,25 +59,27 @@ internal object SellwildConfigCache {
      * file and renamed into place so a reader never sees a half-written file.
      * Returns true when the body was stored.
      */
-    fun write(dir: File, partnerCode: String, slug: String, body: String): Boolean =
-        runCatching {
+    fun write(dir: File, partnerCode: String, slug: String, body: String): Boolean {
+        var tmp: File? = null
+        val stored = runCatching {
             if (!dir.isDirectory) dir.mkdirs()
             val target = File(dir, fileName(partnerCode, slug))
             // Throws (→ false) when the directory could not be created.
-            val tmp = File.createTempFile("config-", ".tmp", dir)
-            val stored = runCatching {
-                tmp.writeText(body)
-                tmp.renameTo(target)
-            }.onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }.getOrDefault(false)
-            if (!stored) tmp.delete()
-            stored
+            val file = File.createTempFile("config-", ".tmp", dir).also { tmp = it }
+            file.writeText(body)
+            // False (not an error) when the target cannot be replaced, e.g. it is a directory.
+            file.renameTo(target)
         }.onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }.getOrDefault(false)
+        if (!stored) tmp?.delete()
+        return stored
+    }
 
-    /** Delete the cached body for this partner + slug, if any. Never throws. */
-    fun delete(dir: File, partnerCode: String, slug: String): Boolean =
-        runCatching { File(dir, fileName(partnerCode, slug)).delete() }
-            .onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }
-            .getOrDefault(false)
+    /**
+     * Delete the cached body for this partner + slug, if any. Never throws:
+     * File.delete reports a failure as false (it throws only under a Java
+     * SecurityManager, which Android does not have).
+     */
+    fun delete(dir: File, partnerCode: String, slug: String): Boolean = File(dir, fileName(partnerCode, slug)).delete()
 
     private fun report(code: String, error: Throwable) = SellwildFailures.log(
         code = code,

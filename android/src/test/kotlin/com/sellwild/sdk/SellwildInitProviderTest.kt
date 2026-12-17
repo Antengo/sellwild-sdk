@@ -92,4 +92,21 @@ class SellwildInitProviderTest {
         assertEquals(emptyList<Any>(), ads.network.gmaInits.toList())
         assertEquals(emptyList<String>(), ads.network.prebidHosts.toList())
     }
+
+    @Test
+    fun `a context with no files dir caches nothing, and one that throws is reported`() {
+        val sink = ListSink()
+        SellwildSDK.appContext = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir(): java.io.File? = null
+        }
+        configure()
+        val code = com.sellwild.sdk.failures.SellwildFailureCode.STORAGE_READ_EXCEPTION
+        assertTrue(sink.failures(code).isEmpty())
+
+        SellwildSDK.appContext = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir(): java.io.File = throw SecurityException("no files dir")
+        }
+        configure()
+        assertEquals(1, sink.failures(code).size)
+    }
 }

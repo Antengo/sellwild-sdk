@@ -48,7 +48,7 @@ class FormatTest {
 
     @Test
     fun `the seller line is the upper-case first name and last initial, with fallbacks`() {
-        assertEquals("LOTLINX A.  |  sellwild.com", Format.seller(user("Lotlinx", "a")))
+        assertEquals("DEALER A.  |  sellwild.com", Format.seller(user("Dealer", "a")))
         assertEquals("SELLER A.  |  sellwild.com", Format.seller(user(" ", "Ames")))
         assertEquals("JANE  |  sellwild.com", Format.seller(user("Jane", "")))
         assertEquals("sellwild.com", Format.seller(null))
