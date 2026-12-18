@@ -549,6 +549,21 @@ Reported size by path: `both`/`gamOnly` → the winning GAM creative size; nativ
 
 **Bids without a size (1.8.1+).** Some bidders omit `w`/`h`. For those renders the SDK reports the placement's **primary** size instead of 0×0, so a host that sizes its slot from the callback never collapses it. Each time this happens it emits an **`adSizeMissing`** analytics event (`label` = zone, `action` = the bidder from `hb_bidder`, or `unknown`).
 
+## Creative load timeout
+
+After a bid wins, Prebid Mobile loads the creative and gives it a fixed time to finish. If it doesn't, the ad fails with `Creative factory Timeout` (an `adError` analytics event) and the slot stays empty. Prebid's default is 6 seconds on both platforms.
+
+On Android the clock runs until every asset on the creative's page has loaded, trackers included, so slower phones miss it far more often than fast ones. Raise the limit from the CDN, with no release:
+
+| CDN key | Applies to |
+|---|---|
+| `MOBILE_CREATIVE_TIMEOUT_MS` | iOS and Android |
+| `MOBILE_CREATIVE_TIMEOUT_MS_IOS`, `MOBILE_CREATIVE_TIMEOUT_MS_ANDROID` | that platform only; wins over the shared key |
+
+Values are milliseconds, as a number or a numeric string, clamped to 1000–30000. Unset, blank or invalid leaves Prebid's default. The value is read when the SDK starts Prebid and again whenever a newer config is applied; removing the key keeps the last value until the app restarts. Video and interstitial creatives keep Prebid's separate 30-second limit.
+
+A longer limit shows more slow creatives, later. Measure it by comparing `Creative factory Timeout` errors with `adRenderSucceeded` events before and after.
+
 ---
 
 ## Choosing a Configuration

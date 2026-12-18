@@ -198,6 +198,7 @@ public enum SellwildPrebidMobile {
         var storeURL: String?
         var publisherId: String?
         var cats: [String]?
+        var creativeTimeoutMs: Int?
 
         /// Fill fields this value leaves nil from `base`.
         func overlaying(_ base: PerConfigFields?) -> PerConfigFields {
@@ -208,7 +209,8 @@ public enum SellwildPrebidMobile {
                 timeout: timeout ?? base.timeout,
                 storeURL: storeURL ?? base.storeURL,
                 publisherId: publisherId ?? base.publisherId,
-                cats: cats ?? base.cats
+                cats: cats ?? base.cats,
+                creativeTimeoutMs: creativeTimeoutMs ?? base.creativeTimeoutMs
             )
         }
     }
@@ -227,7 +229,8 @@ public enum SellwildPrebidMobile {
             // IAB content categories (IAB_CATS) → ORTB app.cat, so DSPs get content
             // taxonomy / brand-safety context on the bid request. Content signal, not
             // consent — safe to always attach when the CMS provides it.
-            cats: config.iabCats.isEmpty ? nil : config.iabCats
+            cats: config.iabCats.isEmpty ? nil : config.iabCats,
+            creativeTimeoutMs: SellwildCreativeTimeout.resolveMs(remoteValues: config.remoteValues)
         )
     }
 
@@ -245,6 +248,9 @@ public enum SellwildPrebidMobile {
     private static func applyPerConfigFields(_ f: PerConfigFields, updateHost: Bool) {
         if let acct = f.accountId { SellwildPrebid.shared.prebidServerAccountId = acct }
         if let t = f.timeout { SellwildPrebid.shared.timeoutMillis = t }
+        if let ms = f.creativeTimeoutMs {
+            SellwildPrebid.shared.creativeFactoryTimeout = TimeInterval(ms) / 1000
+        }
         if updateHost, let url = f.serverURL {
             do {
                 try Host.shared.setHostURL(url, nonTrackingURLString: nil)
