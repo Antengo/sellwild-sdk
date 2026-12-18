@@ -419,6 +419,7 @@ The CDN may carry any subset of these keys. Unknown keys are ignored, so the CMS
 | `INTERSTITIALS_PER_SESSION`, `VIDEO_TAKEOVERS_PER_SESSION` | matching camelCase | int |
 | `BOLTIVE`, `LOTAME` | matching camelCase | bool |
 | `BOLTIVE_CLIENT_ID` | `boltiveClientId` | string |
+| `MOBILE_CREATIVE_TIMEOUT_MS`, `MOBILE_CREATIVE_TIMEOUT_MS_IOS`, `MOBILE_CREATIVE_TIMEOUT_MS_ANDROID` | how long a won banner creative may take to load before it counts as failed (**milliseconds**, 1000–30000; unset = Prebid's 6000). The per-OS key wins. iOS and Android only. See [Creative load timeout](https://github.com/Antengo/sellwild-sdk/blob/main/PREBID.md#creative-load-timeout) | int |
 
 ---
 

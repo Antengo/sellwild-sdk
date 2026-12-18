@@ -44,6 +44,11 @@ object SellwildPrebidMobile {
     private const val DEFAULT_PREBID_ENDPOINT = "https://prebid.sellwild.com/openrtb2/auction"
     private const val DEFAULT_TIMEOUT_MS = 1500
 
+    // Bounds for MOBILE_CREATIVE_TIMEOUT_MS: below 1 s nearly every creative would
+    // fail; above 30 s a stuck creative holds the slot blank too long.
+    internal const val MIN_CREATIVE_TIMEOUT_MS = 1000
+    internal const val MAX_CREATIVE_TIMEOUT_MS = 30000
+
     private val lock = Any()
     @Volatile private var didBootstrap = false
     // Whether PrebidMobile.initializeSdk reached SUCCEEDED. If not, callers
@@ -302,6 +307,7 @@ object SellwildPrebidMobile {
         val storeUrl: String? = null,
         val publisherId: String? = null,
         val cats: List<String>? = null,
+        val creativeTimeoutMs: Int? = null,
     ) {
         /** Fill fields this value leaves null from [base]. */
         fun overlaying(base: PerConfigFields?): PerConfigFields = if (base == null) this else PerConfigFields(
@@ -312,6 +318,7 @@ object SellwildPrebidMobile {
             storeUrl = storeUrl ?: base.storeUrl,
             publisherId = publisherId ?: base.publisherId,
             cats = cats ?: base.cats,
+            creativeTimeoutMs = creativeTimeoutMs ?: base.creativeTimeoutMs,
         )
     }
 
@@ -327,7 +334,33 @@ object SellwildPrebidMobile {
             // IAB content categories (IAB_CATS) → ORTB app.cat (content taxonomy /
             // brand-safety context, not consent). Safe to attach when set.
             cats = config.iabCats.takeIf { it.isNotEmpty() },
+            creativeTimeoutMs = resolveCreativeTimeoutMs(remoteRoot),
         )
+    }
+
+    /**
+     * How long a won banner creative may take to load before Prebid gives up on it
+     * ("Creative factory Timeout"), from `MOBILE_CREATIVE_TIMEOUT_MS_ANDROID`, else
+     * `MOBILE_CREATIVE_TIMEOUT_MS`. Prebid's own default (6000 ms) applies when
+     * neither is set. On Android the clock runs until every asset on the ad's page
+     * has loaded, so slower phones can miss it.
+     *
+     * Accepts a number or a numeric string, clamped to
+     * [MIN_CREATIVE_TIMEOUT_MS, MAX_CREATIVE_TIMEOUT_MS]. Blank or invalid = unset.
+     */
+    internal fun resolveCreativeTimeoutMs(remoteRoot: JSONObject?): Int? {
+        remoteRoot ?: return null
+        for (key in listOf("MOBILE_CREATIVE_TIMEOUT_MS_ANDROID", "MOBILE_CREATIVE_TIMEOUT_MS")) {
+            if (!remoteRoot.has(key) || remoteRoot.isNull(key)) continue
+            val ms = when (val v = remoteRoot.get(key)) {
+                is Number -> v.toDouble()
+                is String -> v.trim().toDoubleOrNull()
+                else -> null
+            } ?: continue
+            if (ms.isNaN() || ms <= 0) continue
+            return ms.coerceIn(MIN_CREATIVE_TIMEOUT_MS.toDouble(), MAX_CREATIVE_TIMEOUT_MS.toDouble()).toInt()
+        }
+        return null
     }
 
     /**
@@ -337,6 +370,7 @@ object SellwildPrebidMobile {
     private fun applyPerConfigFields(f: PerConfigFields, updateHost: Boolean) {
         f.accountId?.let { SellwildPrebid.setPrebidServerAccountId(it) }
         f.timeout?.let { SellwildPrebid.setTimeoutMillis(it) }
+        f.creativeTimeoutMs?.let { SellwildPrebid.setCreativeFactoryTimeout(it) }
         // Host is otherwise only set by initializeSdk (one-time); the shaded
         // fork's CUSTOM host is a mutable singleton, so update it in place.
         if (updateHost) f.serverUrl?.let { com.sellwild.prebid.Host.createCustomHost(it) }
