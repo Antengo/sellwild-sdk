@@ -202,6 +202,15 @@ open class SellwildAdView @JvmOverloads constructor(
     private val hasPrebidRefreshBudget: Boolean
         get() = effectiveRefreshMax > 0 && prebidRefreshCount <= effectiveRefreshMax
 
+    /**
+     * Failed prebidOnly auctions in a row (no bids, offline, request timeout).
+     * Prebid re-arms its refresh timer after every failure and the refresh cap
+     * counts only renders, so without this a slot that keeps failing re-auctions
+     * every interval for as long as it stays attached. Reset by a render, a
+     * fresh load() and a reattach.
+     */
+    private var prebidFailedAuctions = 0
+
     // Cold-start guard: Prebid Mobile init is async and races the first load().
     // Wait up to ~1.2s (8 × 150ms) for init before falling back to GAM-only, so
     // the first impression isn't silently downgraded and loses Prebid demand.
@@ -346,6 +355,8 @@ open class SellwildAdView @JvmOverloads constructor(
                     // keepsPrebidCreativeOnReattach, which parses remoteJson — so a
                     // reattach with no rendered creative (common on fast scroll)
                     // skips the parse entirely.
+                    // A reattach is a new chance to fill: clear the failure streak.
+                    prebidFailedAuctions = 0
                     if (prebidHasRenderedCreative && keepsPrebidCreativeOnReattach) {
                         schedulePrebidRefresh()
                     } else {
@@ -802,6 +813,7 @@ open class SellwildAdView @JvmOverloads constructor(
         }
         prebidWaitAttempts = 0
         prebidRefreshCount = 0
+        prebidFailedAuctions = 0
         prebidHasRenderedCreative = false
         prebid.loadAd()
     }
@@ -1016,6 +1028,7 @@ open class SellwildAdView @JvmOverloads constructor(
                 if (self.prebidRefreshCount > self.effectiveRefreshMax) bannerView?.stopRefresh()
             }
             if (self.config.debug) android.util.Log.d("SellwildAdView", "[prebidOnly] rendered — zone ${self.zoneId.orEmpty()}")
+            self.prebidFailedAuctions = 0
             self.prebidHasRenderedCreative = true
             // Visible again after a Boltive block (handleBoltiveBlock hides it).
             bannerView?.visibility = View.VISIBLE
@@ -1073,6 +1086,16 @@ open class SellwildAdView @JvmOverloads constructor(
             // No-fill — surface the house backdrop (re-shown in case a prior fill
             // hid it) so the slot isn't blank, then record the house impression.
             self.setHouseVisible(true)
+            // Stop refreshing after maxFailedAuctions failed auctions in a row.
+            // Prebid arms the next refresh before calling this listener, so
+            // stopRefresh() here cancels it. A reattach or load() starts again.
+            if (isFailedAuction(exception?.message)) {
+                self.prebidFailedAuctions++
+                if (reachedFailedAuctionCap(self.prebidFailedAuctions, self.config.maxFailedAuctions)) {
+                    if (self.config.debug) android.util.Log.d("SellwildAdView", "[prebidOnly] ${self.prebidFailedAuctions} failed auctions in a row — refresh stopped, zone ${self.zoneId.orEmpty()}")
+                    bannerView?.stopRefresh()
+                }
+            }
             self.listener?.onAdFailed(self, exception?.message ?: "Prebid ad failed")
             SellwildEventQueue.shared(self.context).track("adError", action = exception?.message, label = self.zoneId.orEmpty())
             self.recordHouseImpressionIfShowing()
@@ -1163,3 +1186,19 @@ open class SellwildAdView @JvmOverloads constructor(
         }
     }
 }
+
+/**
+ * Whether a prebidOnly failure was the auction itself (no bids, offline, bid
+ * request timeout or error), as opposed to a won creative that failed to render.
+ * Render failures don't count toward [SellwildConfig.maxFailedAuctions]: on slow
+ * phones they are common and the next auction often renders.
+ */
+internal fun isFailedAuction(message: String?): Boolean {
+    val m = message ?: return true
+    // Prebid's render failures all name the creative ("Creative factory
+    // Timeout", "Creative Timeout", ...); everything else is the auction.
+    return !m.contains("creative", ignoreCase = true)
+}
+
+/** True once [failures] in a row reach [max]. A max of 0 or less never caps. */
+internal fun reachedFailedAuctionCap(failures: Int, max: Int): Boolean = max > 0 && failures >= max
