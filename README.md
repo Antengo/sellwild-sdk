@@ -99,12 +99,12 @@ function ListingsScreen() {
 
 **Swift Package Manager** — add to `Package.swift`:
 ```swift
-.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.11.0")
+.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.11.1")
 ```
 
 **CocoaPods** (1.10.0+ is not on trunk, so point at the release tag):
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.1'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
 ```
@@ -161,7 +161,7 @@ struct ContentView: View {
 Add to `build.gradle.kts`:
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.11.0")
+    implementation("com.sellwild:sdk:1.11.1")
 }
 ```
 
