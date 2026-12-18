@@ -285,7 +285,7 @@ When no SSP returns a winning bid, the SDK walks through a fallback chain to ens
 |-------------|---------|--------|
 | `gamTag` | `null` | When set, enables GAM passback as fallback step 2. |
 | `MOBILE_HOUSE_AD_*` (CDN) | off | When enabled, fills step 3 with a house creative. See [Configuration → House ads](/guide/configuration#house-ads-mobile). |
-| `maxFailedAuctions` | `3` | After N consecutive no-fills, the SDK stops refreshing that slot. |
+| `maxFailedAuctions` | `3` | After N failed auctions in a row, the SDK stops refreshing that slot (1.11.1+). |
 | `adRefreshInterval` | `30s` | Time between refresh attempts. Longer intervals reduce no-fill impact. |
 
 ---

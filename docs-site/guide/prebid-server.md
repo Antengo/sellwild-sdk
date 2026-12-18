@@ -867,7 +867,7 @@ To ensure a house ad always fills when programmatic demand is unavailable:
 
 ### Controlling Refresh on No-Fill
 
-The SDK respects `maxFailedAuctions` in `SellwildConfig` (default: 3). After three consecutive no-fill auctions on an ad slot, the SDK stops refreshing that slot to conserve bandwidth and battery.
+The SDK respects `maxFailedAuctions` in `SellwildConfig` (default: 3; CDN key `MAX_FAILED_AUCTIONS`). After three failed auctions in a row on an ad slot (no bids, no connection, or a bid request timeout), the SDK stops refreshing that slot to save bandwidth and battery. A creative that won but failed to render doesn't count. A render, `load()`, or the view returning to the window after being detached starts the count again; `0` turns the cap off. Enforced since 1.11.1: before that the value was read but Prebid kept refreshing a failing slot every interval.
 
 ```kotlin
 SellwildConfig(

@@ -291,7 +291,7 @@ The SDK supports automatic ad refresh -- after a successful impression, the ad s
 | `adRefreshMaxMobile` | `Int` | `0` (disabled) | Maximum number of refresh cycles per ad view instance on mobile. Set to `0` to disable ad refresh. |
 | `adRefreshMax` | `Int` | `0` | Maximum refresh cycles. `adRefreshMaxMobile` takes precedence on mobile when nonzero. |
 | `adRefreshInterval` | `Duration` | `30 seconds` | Time between refresh cycles. IAB guidelines recommend a minimum of 30 seconds. |
-| `maxFailedAuctions` | `Int` | `3` | Number of consecutive no-fill auctions before the SDK stops refreshing that ad slot. |
+| `maxFailedAuctions` | `Int` | `3` | Number of failed auctions in a row before the SDK stops refreshing that ad slot. `0` = no cap. CDN key `MAX_FAILED_AUCTIONS`. |
 
 ### Platform-Specific Types
 
@@ -307,7 +307,7 @@ The SDK supports automatic ad refresh -- after a successful impression, the ad s
 2. Each cycle triggers a new Prebid Server auction for the same ad slot.
 3. Calling `pause()` cancels the pending refresh timer. Calling `resume()` does not restart it -- the next impression triggers a new cycle.
 4. Calling `load()` resets the internal refresh counter to zero.
-5. When `maxFailedAuctions` consecutive auctions return no fill, refresh stops for that ad slot.
+5. When `maxFailedAuctions` auctions in a row fail (no bids, no connection, or a bid request timeout), refresh stops for that ad slot. A creative that won but failed to render doesn't count. A render, `load()`, or the view coming back on screen after being detached starts the count again. `0` turns the cap off. Enforced since 1.11.1; earlier versions read the value but kept refreshing.
 6. Each `SellwildAdView` / `SellwildBanner` instance has its own independent refresh counter.
 
 ### Example

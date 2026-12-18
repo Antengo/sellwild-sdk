@@ -134,6 +134,11 @@ public final class SellwildAdView: UIView {
     // .prebidOnly renders (initial + auto-refreshes). Caps Prebid's internal
     // auto-refresh at effectiveRefreshMax, which it otherwise ignores.
     private var prebidRefreshCount = 0
+    // .prebidOnly failed auctions in a row (no bids, offline, request timeout).
+    // Prebid keeps refreshing after a failure and prebidRefreshCount counts only
+    // renders, so without this a slot that keeps failing re-auctions every
+    // interval while attached. Reset by a render, a fresh load and a reattach.
+    private var prebidFailedAuctions = 0
     // True once the .prebidOnly BannerView has rendered a creative at least once.
     // Gates reattach behavior: with a rendered creative present, a reattach keeps
     // it (so its viewability tracker can fire the impression/burl) rather than
@@ -281,6 +286,8 @@ public final class SellwildAdView: UIView {
                 // Order matters: the cheap flag short-circuits before
                 // keepsPrebidCreativeOnReattach so we skip the config lookup when
                 // there's no rendered creative to keep (common on fast scroll).
+                // A reattach is a new chance to fill: clear the failure streak.
+                prebidFailedAuctions = 0
                 if prebidHasRenderedCreative, keepsPrebidCreativeOnReattach {
                     schedulePrebidRefresh()
                 } else {
@@ -493,6 +500,7 @@ public final class SellwildAdView: UIView {
             banner.refreshInterval = -1
         }
         prebidRefreshCount = 0
+        prebidFailedAuctions = 0
         prebidHasRenderedCreative = false
         banner.loadAd()
     }
@@ -943,6 +951,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
             prebidRefreshCount += 1
             if prebidRefreshCount > effectiveRefreshMax { bannerView.stopRefresh() }
         }
+        prebidFailedAuctions = 0
         prebidHasRenderedCreative = true
         // Un-hide after a Boltive block (handleBoltiveBlock hides the banner).
         bannerView.isHidden = false
@@ -990,6 +999,18 @@ extension SellwildAdView: PrebidBannerViewDelegate {
         // No-fill — surface the house backdrop (re-shown in case a prior fill
         // hid it) so the slot isn't blank, then record the house impression.
         houseView?.isHidden = false
+        // Stop refreshing after maxFailedAuctions failed auctions in a row. The
+        // fork checks the stop flag before its next refresh request; a reattach
+        // or load() clears it.
+        if SellwildFailedAuctions.isFailedAuction(error.localizedDescription) {
+            prebidFailedAuctions += 1
+            if SellwildFailedAuctions.reachedCap(prebidFailedAuctions, max: config.maxFailedAuctions) {
+                #if DEBUG
+                print("[SellwildAdView][prebidOnly] \(prebidFailedAuctions) failed auctions in a row — refresh stopped, zone \(zoneId ?? "?")")
+                #endif
+                bannerView.stopRefresh()
+            }
+        }
         delegate?.sellwildAdView?(self, didFailWithError: error)
         SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adError", action: error.localizedDescription, label: zoneId ?? ""))
         recordHouseImpressionIfShowing()

@@ -1011,7 +1011,7 @@ config.adRefreshInterval = 30.0
 | `adRefreshMaxMobile` | `Int` | `0` (disabled) | Maximum refresh cycles per ad view. Set to `0` to disable. |
 | `adRefreshInterval` | `TimeInterval` | `30.0` | Seconds between refresh cycles. IAB guidelines recommend a minimum of 30 seconds. |
 | `adRefreshMax` | `Int` | `0` | Maximum refresh cycles, applied when `adRefreshMaxMobile` is `0`. |
-| `maxFailedAuctions` | `Int` | `3` | Number of consecutive failed auctions before the SDK stops retrying. |
+| `maxFailedAuctions` | `Int` | `3` | Number of failed auctions in a row before the SDK stops refreshing the slot (1.11.1+). `0` = no cap. |
 
 ### Behavior
 
