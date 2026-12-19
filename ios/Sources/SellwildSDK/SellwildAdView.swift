@@ -272,9 +272,11 @@ public final class SellwildAdView: UIView {
         case .both, .gamOnly:
             scheduleRefresh()
         case .prebidOnly:
-            // Setting refreshInterval alone doesn't re-arm: pause()'s stopRefresh()
-            // latched the banner (the fork clears that only on a new bid request).
-            // Default (flag off): re-issue loadAd() to un-latch — but that discards
+            // Setting refreshInterval alone doesn't re-arm after pause()'s
+            // stopRefresh(); only loadAd() does. A load that was in progress when
+            // we paused still finishes (Prebid fork 1.5.1+), and loadAd() during
+            // it turns refresh back on.
+            // Default (flag off): re-issue loadAd() — but that discards
             // the current creative before its viewability tracker fires, so burl
             // (the viewable impression) almost never fires on a scrolling feed.
             // Flag on: keep the already-rendered creative so its tracker fires the

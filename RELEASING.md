@@ -42,8 +42,8 @@ The podspec still has to be right, because CocoaPods reads `SellwildSDK.podspec`
 Bump all four podspecs (`SellwildPrebid`, `SellwildPrebidGAMEventHandlers`, `SellwildPrebidAdMobAdapters`, `SellwildPrebidMAXAdapters`) and `Package.swift`, tag, push. A new fork version can't reach trunk either, so from fork 1.5.0 CocoaPods users also need the fork pods from its tag:
 
 ```ruby
-pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
-pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
 Tested for 1.11.0 and 1.11.1: with these two lines next to the git-tag `SellwildSDK` line and `pod 'PrebidMobile', '~> 3.0'`, `pod install` resolves all three from GitHub and the ObjC dual-import build is clean. Every install snippet (README, SETUP, DEPLOYMENT, docs-site guides) carries them.

@@ -37,9 +37,9 @@ yarn add @sellwild/react-native-sdk
 The native iOS SDK is not on CocoaPods trunk from 1.10.0, so add this inside your app target in `ios/Podfile`, with the same version as the npm package:
 
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.1'
-pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
-pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
 Then:
@@ -132,14 +132,14 @@ In Xcode: File → Add Package Dependencies → enter:
 ```
 https://github.com/Antengo/sellwild-sdk.git
 ```
-Select version `1.11.1` (Up to Next Major) and add `SellwildSDK` to your target.
+Select version `1.11.2` (Up to Next Major) and add `SellwildSDK` to your target.
 
 **CocoaPods:**
 ```ruby
 # Podfile: 1.10.0+ is not on CocoaPods trunk, so point at the release tag
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.1'
-pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
-pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 Then run `pod install`.
 

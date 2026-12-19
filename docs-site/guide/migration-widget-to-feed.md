@@ -30,7 +30,7 @@ Replace it with `<SellwildFeed>`, the all-in-one native feed. Native apps use `S
 Upgrade if needed:
 
 ```bash
-npm install @sellwild/react-native-sdk@^1.11.1
+npm install @sellwild/react-native-sdk@^1.11.2
 cd ios && pod install --repo-update && cd ..
 ```
 
