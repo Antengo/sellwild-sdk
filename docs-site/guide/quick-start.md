@@ -17,16 +17,16 @@ For full integration guides with all ad formats, GDPR, lifecycle management, and
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-Pick the **SellwildSDK** library product, rule **Up to Next Major Version** from `1.11.1`. No credentials are required — the repository is public.
+Pick the **SellwildSDK** library product, rule **Up to Next Major Version** from `1.11.2`. No credentials are required — the repository is public.
 
 **CocoaPods** -- Add to your `Podfile`:
 
 ```ruby
 target 'YourApp' do
   use_frameworks! :linkage => :static
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.1'
-  pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
-  pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.0'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+  pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+  pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 end
 ```
 
@@ -196,7 +196,7 @@ Add the dependency to `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.11.1")
+    implementation("com.sellwild:sdk:1.11.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 }
 ```
