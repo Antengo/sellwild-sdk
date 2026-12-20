@@ -1,11 +1,14 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
-  title: 'Sellwild SDK',
+  title: 'Sellwild Docs',
   description: 'Add Sellwild ads and marketplace listings to your website or your iOS, Android or React Native app.',
   // DEPLOY.md is the maintainers' runbook; keep it in the repo, off the site.
   // The stub pages only point to where old content moved.
   srcExclude: ['DEPLOY.md'],
+  // Links without .html. The CloudFront function in docs-site/infra/clean-urls.js maps
+  // /guide/ios to guide/ios.html on S3; .html addresses keep working.
+  cleanUrls: true,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
     ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
@@ -14,17 +17,25 @@ export default defineConfig({
   ],
   themeConfig: {
     logo: { light: '/logo.svg', dark: '/logo-dark.svg' },
-    siteTitle: 'SDK',
+    siteTitle: 'Docs',
     nav: [
-      { text: 'Guide', link: '/guide/' },
-      { text: 'Platforms', items: [
+      { text: 'Website', items: [
+        { text: 'Add the web widget', link: '/web/' },
+        { text: 'JavaScript reference', link: '/web/javascript' },
+        { text: 'Web ad events', link: '/web/events' },
+        { text: 'AMP pages', link: '/web/amp' },
+        { text: 'Fully managed service', link: '/web/managed-service' },
+      ]},
+      { text: 'Apps', items: [
+        { text: 'Overview', link: '/guide/' },
+        { text: 'Quick start', link: '/guide/quick-start' },
         { text: 'iOS', link: '/guide/ios' },
         { text: 'Android', link: '/guide/android' },
         { text: 'React Native', link: '/guide/react-native' },
+        { text: 'API reference', link: '/guide/api-reference' },
+        { text: 'Changelog', link: '/guide/changelog' },
       ]},
-      { text: 'Web', link: '/web/' },
-      { text: 'API reference', link: '/guide/api-reference' },
-      { text: 'Changelog', link: '/guide/changelog' },
+      { text: 'Features you can ask for', link: '/requestable-features' },
     ],
     sidebar: {
       '/web/': [
@@ -38,21 +49,10 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Managed service',
+          text: 'Working with Sellwild',
           items: [
             { text: 'Fully managed service', link: '/web/managed-service' },
-          ],
-        },
-        {
-          text: 'More',
-          items: [
-            { text: 'Features you can ask for', link: '/guide/requestable-features' },
-          ],
-        },
-        {
-          text: 'Apps',
-          items: [
-            { text: 'Mobile SDK overview', link: '/guide/' },
+            { text: 'Features you can ask for', link: '/requestable-features' },
           ],
         },
       ],
@@ -63,7 +63,6 @@ export default defineConfig({
             { text: 'Overview', link: '/guide/' },
             { text: 'Before you start', link: '/guide/before-you-start' },
             { text: 'Quick start', link: '/guide/quick-start' },
-            { text: 'Web widget', link: '/web/' },
           ],
         },
         {
@@ -94,8 +93,8 @@ export default defineConfig({
           items: [
             { text: 'API reference', link: '/guide/api-reference' },
             { text: 'Troubleshooting', link: '/guide/troubleshooting' },
-            { text: 'Features you can ask for', link: '/guide/requestable-features' },
             { text: 'Changelog and upgrading', link: '/guide/changelog' },
+            { text: 'Features you can ask for', link: '/requestable-features' },
           ],
         },
       ],

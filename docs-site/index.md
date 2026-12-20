@@ -2,28 +2,33 @@
 layout: home
 
 hero:
-  name: Sellwild SDK
-  text: Ads and marketplace listings for your app
-  tagline: Add one SDK, pass the two codes Sellwild gives you, and place a feed or a banner. Sellwild runs the auction and manages the ad setup for you.
+  name: Sellwild
+  text: Ads and marketplace listings for your website or app
+  tagline: Add one script to your site, or one SDK to your app, with the codes Sellwild gives you. Sellwild runs the auction and manages the ad setup for you.
   actions:
     - theme: brand
-      text: Get started
+      text: Add to your website
+      link: /web/
+    - theme: brand
+      text: Add to your app
       link: /guide/
     - theme: alt
-      text: Quick start
-      link: /guide/quick-start
+      text: Features you can ask for
+      link: /requestable-features
 
 features:
-  - title: Native ad views
-    details: Ads render in native ad views, not inside a web page.
-  - title: One integration
-    details: The same SDK for iOS (Swift), Android (Kotlin) and React Native, instead of an SDK per ad network.
-  - title: Server-side auction
-    details: Demand partners bid on Sellwild's server, so each ad slot sends one request, not one per demand partner.
+  - title: One script for websites
+    details: One script tag and HTML tags for a listings grid, ad slots, a sticky ad or a flip card. AMP pages too.
+    link: /web/
+  - title: One SDK for apps
+    details: The same SDK for iOS (Swift), Android (Kotlin) and React Native, with ads in native ad views.
+    link: /guide/
+  - title: One auction, many buyers
+    details: Sellwild runs the auction across its demand partners for every slot. You don't sign up with each ad network.
   - title: Managed remotely
-    details: Sellwild sets your app's placements, demand and refresh. They load at launch, so changes need no app release.
+    details: Sellwild sets your placements, demand and refresh remotely, so changes need no code change or app release.
   - title: Marketplace listings
-    details: A native feed of Sellwild marketplace listings, with ads mixed in, or listing data to build your own cards.
-  - title: Standard consent signals
-    details: Reads the IAB TCF, GPP and US Privacy strings your consent tool stores on the device. No extra consent API to call.
+    details: A grid on your site or a native feed in your app, with ads mixed in. Apps can also get listing data to build their own cards.
+  - title: Your consent tool
+    details: Apps read the IAB TCF, GPP and US Privacy strings your consent tool stores. On websites, Sellwild can connect ads to your consent tool.
 ---
