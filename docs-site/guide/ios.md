@@ -106,7 +106,6 @@ let config = await SellwildSDK.configure(
     partnerCode: "YOUR_PARTNER_CODE",
     slug: "YOUR_APP_SLUG"
 ) { c in
-    c.appBundleId = "com.example.myapp"
     c.appStoreUrl = "https://apps.apple.com/app/id1234567890"
     c.geo = SellwildGeo(country: "USA", state: "NY", zip: "10001")
     #if DEBUG
@@ -119,8 +118,7 @@ The closure is optional. Use it to set values your app knows:
 
 | Field | What it does |
 |---|---|
-| `appBundleId` | Your app's bundle ID. Usually set by Sellwild; set it here if your bundle ID differs. |
-| `appStoreUrl` | Your App Store URL. Usually set by Sellwild. |
+| `appStoreUrl` | Your App Store URL. Usually set by Sellwild. On iOS, ad requests identify your app by the numeric App Store ID in this URL, or by your app's own bundle ID when there is no URL, so you don't need to set a bundle ID. |
 | `geo` | The user's location, if your app knows it. See [Audience signals](/guide/audience-signals). |
 | `debug` | Turns on detailed logs. See [Debug mode](#debug-mode). |
 

@@ -157,7 +157,6 @@ enum DocsIos_b02_L104 {
             partnerCode: "YOUR_PARTNER_CODE",
             slug: "YOUR_APP_SLUG"
         ) { c in
-            c.appBundleId = "com.example.myapp"
             c.appStoreUrl = "https://apps.apple.com/app/id1234567890"
             c.geo = SellwildGeo(country: "USA", state: "NY", zip: "10001")
             #if DEBUG
@@ -170,9 +169,9 @@ enum DocsIos_b02_L104 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 3 (L141) (imports hoisted)
+// ios.md, block 3 (L139) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b03_L141 {
+enum DocsIos_b03_L139 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
@@ -212,9 +211,9 @@ enum DocsIos_b03_L141 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 4 (L184) (imports hoisted)
+// ios.md, block 4 (L182) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b04_L184 {
+enum DocsIos_b04_L182 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     struct MarketplaceView: View {
@@ -235,9 +234,9 @@ enum DocsIos_b04_L184 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 5 (L210) (imports hoisted)
+// ios.md, block 5 (L208) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b05_L210 {
+enum DocsIos_b05_L208 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     final class ArticleViewController: UIViewController, SellwildFeedViewDelegate {
@@ -292,9 +291,9 @@ enum DocsIos_b05_L210 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 6 (L278) (imports hoisted)
+// ios.md, block 6 (L276) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b06_L278 {
+enum DocsIos_b06_L276 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     final class ArticleBannerViewController: UIViewController, SellwildAdViewDelegate {
@@ -344,9 +343,9 @@ enum DocsIos_b06_L278 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 7 (L329) (imports hoisted)
+// ios.md, block 7 (L327) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b07_L329 {
+enum DocsIos_b07_L327 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     struct ArticleBanner: View {
@@ -367,9 +366,9 @@ enum DocsIos_b07_L329 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 8 (L355)
+// ios.md, block 8 (L353)
 // ─────────────────────────────────────────────────────────────────────────
-final class DocsIos_b08_L355: NSObject, SellwildFeedViewDelegate {
+final class DocsIos_b08_L353: NSObject, SellwildFeedViewDelegate {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
     func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListing) -> Bool {
         guard let link = listing.tapURL(partnerCode: feed.config.partnerCode, bhTag: feed.config.bhTag),
@@ -381,9 +380,9 @@ final class DocsIos_b08_L355: NSObject, SellwildFeedViewDelegate {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 9 (L370)
+// ios.md, block 9 (L368)
 // ─────────────────────────────────────────────────────────────────────────
-struct DocsIos_b09_L370 {
+struct DocsIos_b09_L368 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
     func loadListings(config: SellwildConfig) async {
         do {

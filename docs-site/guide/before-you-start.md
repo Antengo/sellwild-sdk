@@ -13,7 +13,7 @@
 
 | Item | Notes |
 |---|---|
-| Your app's bundle ID or package name, and store URL | So Sellwild can set up your app. You can also set them in code with `appBundleId` and `appStoreUrl`. |
+| Your app's bundle ID or package name, and store URL | So Sellwild can set up your app. You can also set the store URL in code with `appStoreUrl`, and on Android the package name with `appBundleId`. |
 | A Google Mobile Ads app ID | The SDK renders ads with Google Mobile Ads, which needs an app ID in `Info.plist` (iOS) or `AndroidManifest.xml` (Android). Use the AdMob or Ad Manager app ID you already have. If Sellwild runs your Ad Manager setup, Sellwild gives you this ID. |
 | A consent tool, if you need one | The SDK reads the consent your consent tool stores on the device. See [Privacy and consent](/guide/privacy). |
 

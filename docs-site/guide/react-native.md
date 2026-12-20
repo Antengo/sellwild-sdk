@@ -120,7 +120,7 @@ The optional third argument takes:
 
 | Option | Type | Description |
 |---|---|---|
-| `overrides` | `Partial<SellwildConfig>` | Values your app controls. Supported: `appBundleId`, `appStoreUrl`, `geo`, `debug`. |
+| `overrides` | `Partial<SellwildConfig>` | Values your app controls. Supported: `appBundleId` (Android only), `appStoreUrl`, `geo`, `debug`. |
 | `timeout` | `number` | Milliseconds to wait for the settings. Default `5000`. |
 | `signal` | `AbortSignal` | Cancels the request. |
 

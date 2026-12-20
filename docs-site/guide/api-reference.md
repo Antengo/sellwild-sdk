@@ -78,8 +78,8 @@ You read `SellwildConfig` from `configure` and pass it to views. Set only these 
 
 | Field | Type | What it does |
 |---|---|---|
-| `appBundleId` | String, optional | Your bundle ID (iOS) or package name (Android), for example `com.example.myapp`. Sent with ad requests so buyers see app inventory. Sellwild usually sets it for you. |
-| `appStoreUrl` | String, optional | Your App Store or Google Play URL. On iOS, the numeric App Store ID in it is also used for SKAdNetwork. Sellwild usually sets it for you. |
+| `appBundleId` | String, optional | Android: your package name, for example `com.example.myapp`, sent with ad requests. Sellwild usually sets it for you. Not used on iOS, where ad requests carry the App Store ID from `appStoreUrl`, or your app's bundle ID. |
+| `appStoreUrl` | String, optional | Your App Store or Google Play URL. On iOS, the numeric App Store ID in it identifies your app in ad requests and is used for SKAdNetwork. Sellwild usually sets it for you. |
 | `geo` | `SellwildGeo`, optional | The user's location, if your app knows it. See [setGeo](#setgeo). |
 | `debug` | Bool, default `false` | Turns on extra logging. See [Troubleshooting](/guide/troubleshooting#turn-on-debug-logging). Leave it off in release builds. |
 
