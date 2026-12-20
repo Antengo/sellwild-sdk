@@ -24,7 +24,7 @@
           <div class="node-item">
             <span class="item-dot green"></span>
             <span>Ad Views</span>
-            <span class="item-meta">banner, MREC, video</span>
+            <span class="item-meta">banner, MREC, feed</span>
           </div>
           <div class="node-item">
             <span class="item-dot green"></span>
@@ -34,24 +34,23 @@
           <div class="node-item">
             <span class="item-dot blue"></span>
             <span>Event Tracking</span>
-            <span class="item-meta">impressions, clicks</span>
+            <span class="item-meta">renders, clicks</span>
           </div>
         </div>
       </div>
 
       <div class="arch-arrow">
         <div class="arrow-line"></div>
-        <div class="arrow-label">&lt; 200ms</div>
+        <div class="arrow-label">ad request</div>
       </div>
 
       <!-- Prebid Server -->
       <div class="arch-node">
         <div class="node-header">
           <span class="node-title">Prebid Server</span>
-          <span class="node-badge active">Live</span>
-        </div>
+                  </div>
         <div class="node-detail">prebid.sellwild.com</div>
-        <div class="node-detail sub">S2S OpenRTB auction</div>
+        <div class="node-detail sub">server-side auction</div>
       </div>
     </div>
 
@@ -59,27 +58,12 @@
     <div class="arch-ssp-section">
       <div class="ssp-connector"></div>
       <div class="ssp-label">
-        <span>SSP Demand</span>
-        <span class="node-badge count">400+</span>
+        <span>Demand partners</span>
       </div>
-      <div class="ssp-grid">
-        <div class="ssp-chip" v-for="ssp in ssps" :key="ssp">
-          <span class="ssp-dot"></span>
-          <span>{{ ssp }}</span>
-        </div>
-      </div>
+      <div class="node-detail">Many exchanges and buyers bid in one server-side auction. Sellwild manages who bids, so your app ships one SDK.</div>
     </div>
   </div>
 </template>
-
-<script setup lang="ts">
-const ssps = [
-  'AppNexus/Xandr', 'PubMatic', 'Magnite/Rubicon', 'Index Exchange',
-  'OpenX', 'TripleLift', 'Sharethrough', 'InMobi',
-  'Smaato', 'Yieldmo', 'Taboola', 'Media.net',
-  'Sovrn', 'Unruly', 'LoopMe', 'Nativo',
-]
-</script>
 
 <style scoped>
 .arch-diagram {

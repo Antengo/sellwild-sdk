@@ -1,7 +1,7 @@
 # Releasing SellwildSDK
 
 **A release is NOT done when the tag is pushed. It is done when a partner can
-install it from a clean machine.** Both 1.4.1 and 1.4.2 misfired with WeatherBug
+install it from a clean machine.** Both 1.4.1 and 1.4.2 misfired for partner apps
 because we skipped steps below. Do not skip them.
 
 ## Definition of Done
@@ -13,19 +13,19 @@ A release is complete only when ALL of these pass:
 - [ ] Android: new AAR resolves from `https://maven.sellwild.com` (not Maven Local), including its transitive `com.sellwild:PrebidMobile-*` fork deps
 - [ ] npm: `@sellwild/sdk-core` published before `@sellwild/react-native-sdk`, and a scratch RN app installs + builds
 - [ ] Coexistence smoke test: scratch Podfile with `pod 'PrebidMobile', '~> 3.0'` + the git-tag `pod 'SellwildSDK'` line builds with 0 errors
-- [ ] ObjC dual-import test: an **Objective-C** file with `@import PrebidMobile; @import SellwildPrebidSDK;` that *uses* types from both compiles clean (Swift-only tests miss "different definitions in different modules" errors — this is what broke 1.4.2 for WeatherBug)
+- [ ] ObjC dual-import test: an **Objective-C** file with `@import PrebidMobile; @import SellwildPrebidSDK;` that *uses* types from both compiles clean (Swift-only tests miss "different definitions in different modules" errors — this is what broke 1.4.2 for a partner app)
 - [ ] Only after all of the above: notify partners
 
 ## Past Misfires (why each rule exists)
 
 | Version | What went wrong | Rule it created |
 |---------|----------------|-----------------|
-| 1.4.1 | Updated Package.swift but not SellwildSDK.podspec — CocoaPods users (WeatherBug) couldn't install | Always update BOTH distribution files |
+| 1.4.1 | Updated Package.swift but not SellwildSDK.podspec — CocoaPods users couldn't install | Always update BOTH distribution files |
 | 1.4.2 | Tagged on GitHub but never ran `pod trunk push` — version didn't exist on the public trunk. Then the jsDelivr CDN purge webhook failed, hiding the fix for 30+ more minutes | Trunk-publish is a mandatory step; verify via scratch-project install, not `pod spec lint` |
 | 1.4.1 (tag) | Re-pointed an existing tag, poisoning partner caches | Never move a tag — cut a new version |
 | 1.10.0 | The RN Android bridge didn't compile on React Native 0.76 (`JSONObject(HashMap<String, Any>)` needs a cast), and the RN guide omitted the Maven repository and the Kotlin 1.9 stdlib pin. Only the RN 0.74 demo app had ever built it | Scratch RN app on the current CLI is part of the RN verification; fixed in 1.10.1 |
 | 1.10.0 | `pod trunk push` exited 0 but published nothing: CocoaPods trunk became read-only on 2026-12-02 | No trunk push; CocoaPods users install from the git tag. Check `pod trunk info`, never the push's exit code |
-| 1.4.2 | Public @objc types (AdUnit, ResultCode, etc.) kept upstream ObjC names — WeatherBug's ObjC code importing both modules got "different definitions in different modules". Our coexistence test was Swift-only and never caught it | ObjC dual-import compile test is part of the Definition of Done; fixed in 1.4.3 via `@objc(SWPB*)` names |
+| 1.4.2 | Public @objc types (AdUnit, ResultCode, etc.) kept upstream ObjC names — A partner app's ObjC code importing both modules got "different definitions in different modules". Our coexistence test was Swift-only and never caught it | ObjC dual-import compile test is part of the Definition of Done; fixed in 1.4.3 via `@objc(SWPB*)` names |
 
 ## iOS Release Steps
 

@@ -2,9 +2,9 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: 'Sellwild SDK',
-  description: 'Multi-platform SDK for native in-app advertising powered by server-side header bidding.',
-  // DEPLOY.md is the internal runbook (AWS account, distribution IDs); keep it
-  // in the repo, off the public site.
+  description: 'Add Sellwild ads and marketplace listings to your website or your iOS, Android or React Native app.',
+  // DEPLOY.md is the maintainers' runbook; keep it in the repo, off the site.
+  // The stub pages only point to where old content moved.
   srcExclude: ['DEPLOY.md'],
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
@@ -22,20 +22,38 @@ export default defineConfig({
         { text: 'Android', link: '/guide/android' },
         { text: 'React Native', link: '/guide/react-native' },
       ]},
-      { text: 'Prebid Server', link: '/guide/prebid-server' },
+      { text: 'Web', link: '/web/' },
+      { text: 'API reference', link: '/guide/api-reference' },
+      { text: 'Changelog', link: '/guide/changelog' },
     ],
     sidebar: {
-      '/guide/': [
+      '/web/': [
         {
-          text: 'Getting Started',
+          text: 'Web widget',
           items: [
-            { text: 'Introduction', link: '/guide/' },
-            { text: 'Architecture', link: '/guide/architecture' },
-            { text: 'Quick Start', link: '/guide/quick-start' },
+            { text: 'Add the web widget', link: '/web/' },
+            { text: 'Web ad events', link: '/web/events' },
           ],
         },
         {
-          text: 'Platform Guides',
+          text: 'Apps',
+          items: [
+            { text: 'Mobile SDK overview', link: '/guide/' },
+          ],
+        },
+      ],
+      '/guide/': [
+        {
+          text: 'Getting started',
+          items: [
+            { text: 'Overview', link: '/guide/' },
+            { text: 'Before you start', link: '/guide/before-you-start' },
+            { text: 'Quick start', link: '/guide/quick-start' },
+            { text: 'Web widget', link: '/web/' },
+          ],
+        },
+        {
+          text: 'Platform guides',
           items: [
             { text: 'iOS (Swift)', link: '/guide/ios' },
             { text: 'Android (Kotlin)', link: '/guide/android' },
@@ -43,18 +61,26 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Ad Server',
+          text: 'Ads',
           items: [
-            { text: 'Prebid Server', link: '/guide/prebid-server' },
-            { text: 'Configuration', link: '/guide/configuration' },
-            { text: 'Privacy & Consent', link: '/guide/privacy' },
+            { text: 'Ad events', link: '/guide/ad-events' },
+            { text: 'Ad sizes and layout', link: '/guide/ad-sizes' },
+          ],
+        },
+        {
+          text: 'Privacy and identity',
+          items: [
+            { text: 'Privacy and consent', link: '/guide/privacy' },
+            { text: 'Audience signals', link: '/guide/audience-signals' },
+            { text: 'app-ads.txt', link: '/guide/app-ads-txt' },
           ],
         },
         {
           text: 'Reference',
           items: [
-            { text: 'API Reference', link: '/guide/api-reference' },
-            { text: 'Migration: Widget to Feed', link: '/guide/migration-widget-to-feed' },
+            { text: 'API reference', link: '/guide/api-reference' },
+            { text: 'Troubleshooting', link: '/guide/troubleshooting' },
+            { text: 'Changelog and upgrading', link: '/guide/changelog' },
           ],
         },
       ],
@@ -63,7 +89,7 @@ export default defineConfig({
       { icon: 'github', link: 'https://github.com/Antengo/sellwild-sdk' },
     ],
     footer: {
-      message: 'Sellwild SDK Documentation',
+      message: 'Questions? Email sdk@sellwild.com',
       copyright: 'Copyright 2026 Sellwild, Inc. All rights reserved.',
     },
     search: {

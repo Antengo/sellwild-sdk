@@ -1,93 +1,47 @@
-# Quick Start
+# Quick start
 
-Get a native marketplace feed or banner ad rendering with server-side header bidding in under 5 minutes. Choose your platform below.
+Show a marketplace feed or a banner ad in your app. Each platform takes three steps: install, configure, add a view.
 
-For full integration guides with all ad formats, GDPR, lifecycle management, and troubleshooting, see the dedicated platform pages:
-[iOS](/guide/ios) | [Android](/guide/android) | [React Native](/guide/react-native)
+You need a **partner code** and a **slug** from Sellwild, and a **zone ID** for each banner placement. See [Before you start](/guide/before-you-start).
 
----
+The examples use `YOUR_PARTNER_CODE`, `YOUR_APP_SLUG` and `YOUR_ZONE_ID`. Replace them with your own values.
 
-## iOS (Swift)
+## iOS
+
+Requires iOS 15 or later. Full guide: [iOS](/guide/ios).
 
 ### 1. Install
 
-**Swift Package Manager (recommended)** -- In Xcode, **File > Add Package Dependencies** and enter:
+**Swift Package Manager:** in Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/Antengo/sellwild-sdk.git`, choose **Up to Next Major Version** from `1.11.2`, and add the **SellwildSDK** library to your app target.
 
-```
-https://github.com/Antengo/sellwild-sdk.git
-```
-
-Pick the **SellwildSDK** library product, rule **Up to Next Major Version** from `1.11.2`. No credentials are required — the repository is public.
-
-**CocoaPods** -- Add to your `Podfile`:
+**CocoaPods:** add these lines to your `Podfile`, then run `pod install`:
 
 ```ruby
-target 'YourApp' do
-  use_frameworks! :linkage => :static
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
-  pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
-  pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
-end
+use_frameworks! :linkage => :static
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
-Then run `pod install` and open the `.xcworkspace` file. Releases from 1.10.0 on are not on CocoaPods trunk, which stopped accepting new versions on December 2, 2026, so the pod points at the release tag; change the tag to upgrade.
+**Required in your app:** add `GADApplicationIdentifier` to `Info.plist`. See [iOS: Info.plist](/guide/ios#info-plist).
 
-### 2. Marketplace Feed (Recommended)
+### 2. Add a feed
 
-Drop in a full native marketplace feed with listings and interleaved ads — one component, native scrolling, higher CPMs:
-
-**SwiftUI:**
-
-```swift
-import SwiftUI
-import SellwildSDK
-
-@main
-struct MyApp: App {
-    @State private var config: SellwildConfig?
-
-    var body: some Scene {
-        WindowGroup {
-            if let config {
-                SellwildFeed(
-                    config: config,
-                    onLoad: { print("Feed loaded") },
-                    onListingTap: { listing in
-                        print("Tapped: \(listing.title)")
-                        return false // false = SDK opens in-app browser
-                    },
-                    onAdImpression: { zoneId in print("Ad impression: \(zoneId)") },
-                    onError: { error in print("Error: \(error)") }
-                )
-            } else {
-                ProgressView("Loading...")
-            }
-        }
-        .task {
-            config = await SellwildSDK.configure(
-                partnerCode: "acme",
-                slug: "acme-acme"
-            )
-        }
-    }
-}
-```
-
-**UIKit:**
+UIKit:
 
 ```swift
 import UIKit
 import SellwildSDK
 
-class FeedViewController: UIViewController, SellwildFeedViewDelegate {
+final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
     private var feedView: SellwildFeedView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         Task {
             let config = await SellwildSDK.configure(
-                partnerCode: "acme",
-                slug: "acme-acme"
+                partnerCode: "YOUR_PARTNER_CODE",
+                slug: "YOUR_APP_SLUG"
             )
             let feed = SellwildFeedView(config: config)
             feed.delegate = self
@@ -100,63 +54,68 @@ class FeedViewController: UIViewController, SellwildFeedViewDelegate {
                 feed.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             ])
             feed.load()
-            self.feedView = feed
+            feedView = feed
         }
     }
 
-    func sellwildFeedDidLoad(_ feedView: SellwildFeedView) {
-        print("Feed loaded")
-    }
-
-    func sellwildFeed(_ feedView: SellwildFeedView, didTapListing listing: SellwildListing) -> Bool {
-        print("Tapped: \(listing.title)")
-        return false // false = SDK opens in SFSafariViewController
+    func sellwildFeed(_ feed: SellwildFeedView, didFailWithError message: String) {
+        print("Feed error: \(message)")
     }
 }
 ```
 
-### 3. Banner Ads
-
-For standalone banner placements (320×50, 300×250, etc.):
-
-**SwiftUI:**
+SwiftUI:
 
 ```swift
 import SwiftUI
 import SellwildSDK
 
-struct BannerView: View {
-    let config: SellwildConfig
+struct MarketplaceScreen: View {
+    @State private var config: SellwildConfig?
 
     var body: some View {
-        SellwildAdBanner(
-            config: config,
-            adSize: .mrec300x250,
-            onImpression: { print("Ad impression") },
-            onError: { error in print("Error: \(error)") }
-        )
-        .frame(width: 300, height: 250)
+        Group {
+            if let config {
+                SellwildFeed(
+                    config: config,
+                    onListingTap: { _ in false }, // false: the SDK opens the listing
+                    onError: { message in print("Feed error: \(message)") }
+                )
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            config = await SellwildSDK.configure(
+                partnerCode: "YOUR_PARTNER_CODE",
+                slug: "YOUR_APP_SLUG"
+            )
+        }
     }
 }
 ```
 
-**UIKit:**
+`SellwildFeed` takes its callbacks in this order: `onListingTap`, `onAdImpression`, `onAdClicked`, `onLoad`, `onError`. Each is optional.
+
+### 3. Add a banner
+
+UIKit:
 
 ```swift
 import UIKit
 import SellwildSDK
 
-class BannerViewController: UIViewController {
+final class BannerViewController: UIViewController {
     private var adView: SellwildAdView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         Task {
             let config = await SellwildSDK.configure(
-                partnerCode: "acme",
-                slug: "acme-acme"
+                partnerCode: "YOUR_PARTNER_CODE",
+                slug: "YOUR_APP_SLUG"
             )
-            let ad = SellwildAdView(config: config, adSize: .mrec300x250)
+            let ad = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "YOUR_ZONE_ID")
             ad.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(ad)
             NSLayoutConstraint.activate([
@@ -166,21 +125,40 @@ class BannerViewController: UIViewController {
                 ad.heightAnchor.constraint(equalToConstant: 250),
             ])
             ad.load()
-            self.adView = ad
+            adView = ad
         }
     }
 }
 ```
 
-**Next:** [Full iOS Guide](/guide/ios) -- ATT, GDPR, lifecycle management, troubleshooting.
+SwiftUI (pass in the config you got from `configure()`):
 
----
+```swift
+import SwiftUI
+import SellwildSDK
 
-## Android (Kotlin)
+struct BannerSlot: View {
+    let config: SellwildConfig
+
+    var body: some View {
+        SellwildAdBanner(
+            config: config,
+            adSize: .mrec300x250,
+            zoneId: "YOUR_ZONE_ID",
+            onError: { error in print("Ad error: \(error.localizedDescription)") }
+        )
+        .frame(width: 300, height: 250)
+    }
+}
+```
+
+## Android
+
+Requires minSdk 23 and Java 17. Full guide: [Android](/guide/android).
 
 ### 1. Install
 
-Add the Sellwild Maven repository to `settings.gradle.kts`:
+Add the Sellwild Maven repository in `settings.gradle.kts`. It is required: the SDK and some of its dependencies are only published there.
 
 ```kotlin
 dependencyResolutionManagement {
@@ -192,179 +170,187 @@ dependencyResolutionManagement {
 }
 ```
 
-Add the dependency to `app/build.gradle.kts`:
+Add the SDK in `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
     implementation("com.sellwild:sdk:1.11.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 }
 ```
 
-### 2. Add permissions
+**Required in your app:** add the `com.google.android.gms.ads.APPLICATION_ID` meta-data to `AndroidManifest.xml`. See [Android](/guide/android).
 
-In `AndroidManifest.xml`:
+### 2. Add a feed
 
-```xml
-<uses-permission android:name="android.permission.INTERNET" />
-```
-
-### 3. Marketplace Feed (Recommended)
-
-Drop in a full native marketplace feed with listings and interleaved ads — one component, native scrolling, higher CPMs:
-
-**Jetpack Compose:**
+Views:
 
 ```kotlin
-import androidx.compose.runtime.*
+import android.os.Bundle
+import android.util.Log
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.sellwild.sdk.*
+import com.sellwild.sdk.SellwildFeedView
+import com.sellwild.sdk.SellwildSDK
 import kotlinx.coroutines.launch
-
-class FeedActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        lifecycleScope.launch {
-            val config = SellwildSDK.configure(
-                partnerCode = "acme",
-                slug = "acme-acme"
-            )
-            setContent {
-                SellwildFeed(
-                    config = config,
-                    onLoad = { Log.d("Sellwild", "Feed loaded") },
-                    onListingTap = { listing ->
-                        Log.d("Sellwild", "Tapped: ${listing.title}")
-                        false // false = SDK opens in Custom Tabs
-                    },
-                    onAdImpression = { zoneId -> Log.d("Sellwild", "Ad impression: $zoneId") },
-                    onError = { error -> Log.e("Sellwild", "Error: $error") }
-                )
-            }
-        }
-    }
-}
-```
-
-**XML Views:**
-
-```kotlin
-import com.sellwild.sdk.*
 
 class FeedActivity : AppCompatActivity() {
     private lateinit var feedView: SellwildFeedView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         feedView = SellwildFeedView(this)
         setContentView(feedView)
-
         feedView.listener = object : SellwildFeedView.Listener {
-            override fun onLoad() { Log.d("Sellwild", "Feed loaded") }
-            override fun onListingTap(listing: SellwildListing): Boolean {
-                Log.d("Sellwild", "Tapped: ${listing.title}")
-                return false // false = SDK opens in Custom Tabs
-            }
-            override fun onAdImpression(zoneId: String) {
-                Log.d("Sellwild", "Ad impression: $zoneId")
-            }
             override fun onError(message: String) {
-                Log.e("Sellwild", "Error: $message")
+                Log.e("Sellwild", "Feed error: $message")
             }
         }
-
         lifecycleScope.launch {
             val config = SellwildSDK.configure(
-                partnerCode = "acme",
-                slug = "acme-acme"
+                partnerCode = "YOUR_PARTNER_CODE",
+                slug = "YOUR_APP_SLUG",
             )
             feedView.setup(config)
             feedView.load()
         }
     }
+
+    override fun onDestroy() {
+        feedView.destroy()
+        super.onDestroy()
+    }
 }
 ```
 
-### 4. Banner Ads
-
-For standalone banner placements (320×50, 300×250, etc.):
+Compose:
 
 ```kotlin
-import com.sellwild.sdk.*
+import android.util.Log
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.*
+import com.sellwild.sdk.SellwildConfig
+import com.sellwild.sdk.SellwildFeed
+import com.sellwild.sdk.SellwildSDK
+
+@Composable
+fun MarketplaceScreen() {
+    var config by remember { mutableStateOf<SellwildConfig?>(null) }
+    LaunchedEffect(Unit) {
+        config = SellwildSDK.configure(
+            partnerCode = "YOUR_PARTNER_CODE",
+            slug = "YOUR_APP_SLUG",
+        )
+    }
+    val current = config
+    if (current == null) {
+        CircularProgressIndicator()
+    } else {
+        SellwildFeed(
+            config = current,
+            onError = { message -> Log.e("Sellwild", "Feed error: $message") },
+        )
+    }
+}
+```
+
+### 3. Add a banner
+
+Views:
+
+```kotlin
+import android.os.Bundle
+import android.util.Log
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.sellwild.sdk.AdSize
+import com.sellwild.sdk.SellwildAdView
+import com.sellwild.sdk.SellwildSDK
 import kotlinx.coroutines.launch
 
 class BannerActivity : AppCompatActivity() {
-
     private lateinit var adView: SellwildAdView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         adView = SellwildAdView(this)
         setContentView(adView)
-
         adView.listener = object : SellwildAdView.Listener {
-            override fun onAdLoaded(adView: SellwildAdView) {
-                Log.d("Sellwild", "Ad loaded")
-            }
-            override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
-                Log.d("Sellwild", "Impression: zone=$zoneId")
-            }
             override fun onAdFailed(adView: SellwildAdView, message: String) {
                 Log.e("Sellwild", "Ad failed: $message")
             }
         }
-
         lifecycleScope.launch {
             val config = SellwildSDK.configure(
-                partnerCode = "acme",
-                slug = "acme-acme",
-            ) { c -> c.copy(appBundleId = packageName) }
-            adView.setup(config, AdSize.MREC_300x250)
+                partnerCode = "YOUR_PARTNER_CODE",
+                slug = "YOUR_APP_SLUG",
+            )
+            adView.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
             adView.load()
         }
     }
 
-    override fun onPause() { super.onPause(); adView.pause() }
+    override fun onPause() { adView.pause(); super.onPause() }
     override fun onResume() { super.onResume(); adView.resume() }
     override fun onDestroy() { adView.destroy(); super.onDestroy() }
 }
 ```
 
-**Next:** [Full Android Guide](/guide/android) -- Jetpack Compose, ProGuard, GDPR, troubleshooting.
+Compose has no banner composable. Host the view with `AndroidView`:
 
----
+```kotlin
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.sellwild.sdk.AdSize
+import com.sellwild.sdk.SellwildAdView
+import com.sellwild.sdk.SellwildConfig
+
+@Composable
+fun BannerSlot(config: SellwildConfig) {
+    val context = LocalContext.current
+    val adView = remember(config) {
+        SellwildAdView(context).apply {
+            setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+            load()
+        }
+    }
+    DisposableEffect(adView) { onDispose { adView.destroy() } }
+    AndroidView(factory = { adView }, modifier = Modifier.size(300.dp, 250.dp))
+}
+```
 
 ## React Native
+
+Requires React Native 0.70 or later (tested on 0.74). Full guide: [React Native](/guide/react-native).
 
 ### 1. Install
 
 ```bash
 npm install @sellwild/react-native-sdk
-cd ios && pod install && cd ..
 ```
 
-### 2. Marketplace Feed (Recommended)
+- **iOS:** add the three `pod` lines from the [iOS section](#ios) to `ios/Podfile`, then run `cd ios && pod install`. Add `GADApplicationIdentifier` to `Info.plist`.
+- **Android:** add `maven { url "https://maven.sellwild.com/releases" }` to the repositories in `android/build.gradle`, and the Google Mobile Ads app ID meta-data to `AndroidManifest.xml`.
 
-Drop in a full native marketplace feed — no WebView, native scrolling on both platforms:
+Details are in the [React Native guide](/guide/react-native).
+
+### 2. Add a feed
 
 ```tsx
 import React, { useEffect, useState } from 'react';
 import { SafeAreaView } from 'react-native';
-import {
-  SellwildFeed,
-  configure,
-  type SellwildConfig,
-  type SellwildListing,
-} from '@sellwild/react-native-sdk';
+import { SellwildFeed, configure, type SellwildConfig } from '@sellwild/react-native-sdk';
 
-export default function App() {
+export default function MarketplaceScreen() {
   const [config, setConfig] = useState<SellwildConfig | null>(null);
 
   useEffect(() => {
-    configure('acme', 'acme-acme').then(setConfig);
+    configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG').then(setConfig);
   }, []);
 
   if (!config) return null;
@@ -373,12 +359,6 @@ export default function App() {
     <SafeAreaView style={{ flex: 1 }}>
       <SellwildFeed
         config={config}
-        onLoad={() => console.log('Feed loaded')}
-        onListingTap={(listing: SellwildListing) => {
-          console.log('Tapped:', listing.title);
-          return false; // false = SDK opens in in-app browser
-        }}
-        onAdImpression={(zoneId) => console.log('Ad impression:', zoneId)}
         onError={(err) => console.warn('Feed error:', err.message)}
       />
     </SafeAreaView>
@@ -386,9 +366,7 @@ export default function App() {
 }
 ```
 
-### 3. Banner Ads
-
-For standalone banner placements:
+### 3. Add a banner
 
 ```tsx
 import { SellwildBanner } from '@sellwild/react-native-sdk';
@@ -396,46 +374,14 @@ import { SellwildBanner } from '@sellwild/react-native-sdk';
 <SellwildBanner
   config={config}
   size="300x250"
-  onImpression={() => console.log('Ad impression')}
+  zoneId="YOUR_ZONE_ID"
   onError={(err) => console.warn('Ad error:', err.message)}
 />
 ```
 
-**Next:** [Full React Native Guide](/guide/react-native) -- TypeScript, Metro config, GDPR, troubleshooting.
+## Next steps
 
----
-
-## What Happens Next
-
-After `load()` is called (or the SwiftUI/Compose view appears), the SDK:
-
-1. Builds an OpenRTB request natively with Prebid Mobile.
-2. Sends a single request to `prebid.sellwild.com/openrtb2/auction`.
-3. Prebid Server fans out to all configured SSPs in parallel.
-4. The winning bid's keywords go to Google Ad Manager, which renders the creative in a native `AdManagerBannerView` / `AdManagerAdView`.
-5. Impression and click events fire to your native callbacks.
-
-No client-side bidder SDKs. No waterfall. No cookies. Total auction time: under 200ms.
-
-## What `configure()` provides
-
-In 1.2.0+, `configure(partnerCode, slug)` is the first-class integration path.
-The SDK fetches a JSON document from the Sellwild CDN at
-`https://widget.sellwild.com/app/{partnerCode}/{slug}.json` and populates every
-runtime field — ad zones, refresh intervals, waterfall partners,
-compliance flags, app identity — without an app update.
-
-| Field | Source |
-|-------|--------|
-| `partnerCode` | You provide it (CMS-provisioned). |
-| `slug` | You provide it (CMS-provisioned). |
-| `mobileZids`, ad zones, refresh intervals | CDN. |
-| `appBundleId`, `appStoreUrl` | CDN, or override in your `configure()` callback. |
-| `prebidServer` | Native SDKs (iOS/Android) default to `https://prebid.sellwild.com/openrtb2/auction`. In the TS core / RN, set it explicitly on `SellwildConfig` if you need server-side header bidding from a non-default Prebid Server. |
-
-## Next Steps
-
-- [Architecture](/guide/architecture) -- how the SDK works internally
-- [Configuration Reference](/guide/configuration) -- every config field documented
-- [Privacy & Consent](/guide/privacy) -- GDPR, CCPA, ATT, app-ads.txt
-- [API Reference](/guide/api-reference) -- per-platform class and method reference
+- [Ad events](/guide/ad-events): what each callback means
+- [Ad sizes and layout](/guide/ad-sizes): banner sizes, and putting the feed inside a scrolling screen
+- [Privacy and consent](/guide/privacy): consent, ATT, App Privacy and Data Safety answers
+- [app-ads.txt](/guide/app-ads-txt): authorize Sellwild to sell your app's inventory

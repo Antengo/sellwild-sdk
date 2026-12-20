@@ -1,685 +1,550 @@
-# API Reference
+# API reference
 
-Per-platform reference for all public classes, methods, delegates, and types in the Sellwild SDK.
+The public API you use to integrate the Sellwild SDK 1.11.2, by platform. For what each callback means, see [Ad events](/guide/ad-events). For sizing, see [Ad sizes and layout](/guide/ad-sizes).
 
----
+Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them. The SDK has other public types and fields that exist for Sellwild's own use. Don't set them: they are not covered here and can change without notice.
 
-## Table of Contents
+## configure
 
-1. [iOS (Swift)](#ios-swift)
-2. [Android (Kotlin)](#android-kotlin)
-3. [React Native (TypeScript)](#react-native-typescript)
-4. [Core Types](#core-types)
+Call `configure` once at app start, before you show a feed or a banner. It downloads your app's settings from `https://widget.sellwild.com/app/{partnerCode}/{slug}.json`, starts the ad stack, and returns a `SellwildConfig` that you pass to every view.
 
----
+It never throws. If the download fails, the native SDKs use the last copy saved on the device; with no saved copy, they return defaults that have no ad placements, so no ads load until a later `configure` succeeds.
 
-## iOS (Swift)
+::: code-group
 
-### SellwildConfig
+```swift [iOS]
+public static func configure(
+    partnerCode: String,
+    slug: String,
+    timeout: TimeInterval = 5.0,
+    overrides: ((inout SellwildConfig) -> Void)? = nil
+) async -> SellwildConfig
 
-Primary configuration struct. All ad views and feeds read from this object.
-
-```swift
-public struct SellwildConfig: Codable {
-    // Required
-    public var partnerCode: String
-
-    // App identity
-    public var appBundleId: String?
-    public var appStoreUrl: String?
-
-    // Prebid Server
-    public var prebidServer: PrebidServerConfig?
-
-    // GrowthCode Signal Resolve (identity) — local overrides; each set field
-    // wins over the matching remote GROWTHCODE_* key. See GrowthCode below.
-    public var growthCode: SellwildGrowthCodeConfig?
-
-    // Ad refresh
-    public var adRefreshMax: Int                 // default: 0
-    public var adRefreshMaxMobile: Int           // default: 0
-    public var adRefreshInterval: TimeInterval   // default: 30.0
-    public var maxFailedAuctions: Int            // default: 3
-
-    // Privacy
-    public var gppEnabled: Bool                  // default: false
-    public var tcfVersion: Int                   // default: 0
-
-    // Debug
-    public var debug: Bool                       // default: false
+// Example
+let config = await SellwildSDK.configure(
+    partnerCode: "YOUR_PARTNER_CODE",
+    slug: "YOUR_APP_SLUG"
+) { overrides in
+    overrides.debug = true
 }
 ```
 
-**Initializer:**
+```kotlin [Android]
+suspend fun SellwildSDK.configure(
+    partnerCode: String,
+    slug: String,
+    timeoutMs: Int = 5000,
+    overrides: ((SellwildConfig) -> SellwildConfig)? = null,
+): SellwildConfig
 
-```swift
-public init(partnerCode: String)
-```
-
-For the complete list of fields, see [Configuration Reference](/guide/configuration).
-
----
-
-### SellwildAdView (UIKit)
-
-A `UIView` subclass that renders a single banner ad. As of 1.3.0, it hosts a native `AdManagerBannerView` and runs a Prebid Mobile auction in-process. There is no `WKWebView` in the ad path.
-
-**Initializer:**
-
-```swift
-public init(config: SellwildConfig, adSize: AdSize, zoneId: String? = nil)
-```
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `config` | `SellwildConfig` | SDK configuration. |
-| `adSize` | `AdSize` | Ad dimensions (e.g., `.mrec300x250`). |
-| `zoneId` | `String?` | Optional zone identifier for the ad slot. |
-
-**Properties:**
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `delegate` | `SellwildAdViewDelegate?` | Delegate for ad lifecycle callbacks. |
-| `houseFallbackListing` | `SellwildListing?` | House-ad fallback listing for the backdrop. Used in the feed for MREC (300×250) slots only; `SellwildFeedView` sets it automatically. Public, but external callers rarely need it. |
-
-**Methods:**
-
-| Method | Description |
-|--------|-------------|
-| `load()` | Start or reload the ad auction. Call after the view is in the view hierarchy. |
-| `pause()` | Stop the refresh timer and pause the underlying `AdManagerBannerView`. Call in `viewDidDisappear`. |
-| `resume()` | Resume the underlying `AdManagerBannerView` and refresh timer. |
-
-**Lifecycle notes:**
-- The view hosts a single `AdManagerBannerView` internally. Do not add subviews or modify its frame directly.
-- In `deinit`, the view invalidates its refresh timer and tears down the GMA banner to break retain cycles.
-
----
-
-### SellwildAdViewDelegate
-
-```swift
-@objc public protocol SellwildAdViewDelegate: AnyObject {
-    @objc optional func sellwildAdViewDidLoad(_ adView: SellwildAdView)
-    @objc optional func sellwildAdView(_ adView: SellwildAdView,
-                                       didReceiveImpressionForZoneId zoneId: String)
-    @objc optional func sellwildAdViewDidRecordClick(_ adView: SellwildAdView)
-    @objc optional func sellwildAdView(_ adView: SellwildAdView,
-                                       didFailWithError error: Error)
-    @objc optional func sellwildAdView(_ adView: SellwildAdView,
-                                       didRecordHouseImpressionForZoneId zoneId: String)
-    @objc optional func sellwildAdView(_ adView: SellwildAdView,
-                                       didBlockAdForZoneId zoneId: String)
+// Example, from a coroutine
+val config = SellwildSDK.configure("YOUR_PARTNER_CODE", "YOUR_APP_SLUG") {
+    it.copy(debug = BuildConfig.DEBUG)
 }
 ```
 
-| Callback | When It Fires |
-|----------|---------------|
-| `sellwildAdViewDidLoad(_:)` | Creative has been loaded into the underlying `AdManagerBannerView`. |
-| `sellwildAdView(_:didReceiveImpressionForZoneId:)` | A viewable impression has been recorded (MRC standard). |
-| `sellwildAdViewDidRecordClick(_:)` | The user tapped the ad creative. |
-| `sellwildAdView(_:didFailWithError:)` | The auction returned no fill, or an error occurred during rendering. |
-| `sellwildAdView(_:didRecordHouseImpressionForZoneId:)` | A house ad backfilled an empty slot (a no-fill). **Not** a paid impression — report it separately. See [House ads](/guide/ios#house-ads). |
-| `sellwildAdView(_:didBlockAdForZoneId:)` | Boltive blocked the rendered creative (only with `MOBILE_BOLTIVE_ENABLED` on). The SDK already shows the house ad and re-auctions within the refresh cap. See [Boltive](/guide/prebid-server#boltive-ad-quality-blocking). |
+```ts [React Native]
+function configure(
+  partnerCode: string,
+  slug: string,
+  options?: {
+    timeout?: number              // ms, default 5000
+    signal?: AbortSignal
+    overrides?: Partial<SellwildConfig>
+  },
+): Promise<SellwildConfig>
 
-All callbacks are dispatched on the main thread. All methods are optional (`@objc optional`).
+// Example
+import { configure } from '@sellwild/react-native-sdk'
 
----
+const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
+  overrides: { debug: __DEV__ },
+})
+```
 
-### SellwildAdBanner (SwiftUI)
+:::
 
-A `UIViewRepresentable` wrapper around `SellwildAdView` for use in SwiftUI. Requires iOS 14+.
+| Parameter | Meaning |
+|---|---|
+| `partnerCode`, `slug` | The two strings Sellwild gives you. |
+| `timeout` / `timeoutMs` | How long to wait for the download. Seconds on iOS, milliseconds on Android and React Native. |
+| `overrides` | Change the fields in the next section after the download. Your values win. |
+
+React Native keeps the downloaded settings in memory for the life of the JavaScript process; `clearRemoteConfigCache()` makes the next `configure` download them again.
+
+## SellwildConfig
+
+You read `SellwildConfig` from `configure` and pass it to views. Set only these fields, and only in `overrides`:
+
+| Field | Type | What it does |
+|---|---|---|
+| `appBundleId` | String, optional | Your bundle ID (iOS) or package name (Android), for example `com.example.myapp`. Sent with ad requests so buyers see app inventory. Sellwild usually sets it for you. |
+| `appStoreUrl` | String, optional | Your App Store or Google Play URL. On iOS, the numeric App Store ID in it is also used for SKAdNetwork. Sellwild usually sets it for you. |
+| `geo` | `SellwildGeo`, optional | The user's location, if your app knows it. See [setGeo](#setgeo). |
+| `debug` | Bool, default `false` | Turns on extra logging. See [Troubleshooting](/guide/troubleshooting#turn-on-debug-logging). Leave it off in release builds. |
+
+On React Native, if Sellwild has set the bundle ID or store URL for the platform the app runs on, Sellwild's value is used instead of yours.
+
+All other fields are set by Sellwild remotely. Don't change them in `overrides`.
+
+## Feed
+
+The feed is a scrolling list of marketplace listings with ad rows mixed in. Its ad placements come from your settings, so you don't pass zone IDs to it.
+
+### iOS: SellwildFeedView (UIKit)
+
+```swift
+let feed = SellwildFeedView(config: config)
+feed.delegate = self
+view.addSubview(feed)   // add constraints
+feed.load()
+```
+
+| Member | Description |
+|---|---|
+| `init(config: SellwildConfig)` | Creates the feed. |
+| `delegate: SellwildFeedViewDelegate?` | Receives events (weak). |
+| `load()` | Fetches listings and renders the feed. |
+| `refresh()` | Fetches again. Pull-to-refresh calls it. |
+| `update(config: SellwildConfig)` | Swaps the config without fetching. |
+| `scrollEnabled: Bool` | Default `true`. Set `false` to embed the feed in your own scroll view. See [Ad sizes and layout](/guide/ad-sizes#feed-inside-a-scroll-view). |
+| `contentHeight: CGFloat` | The rendered height in points. |
+
+`SellwildFeedViewDelegate` methods all have default implementations; add only the ones you need:
+
+```swift
+func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListing) -> Bool
+func sellwildFeed(_ feed: SellwildFeedView, didRecordAdImpressionForZoneId zoneId: String)
+func sellwildFeed(_ feed: SellwildFeedView, didRecordHouseAdImpressionForZoneId zoneId: String)
+func sellwildFeed(_ feed: SellwildFeedView, didRecordAdClickForZoneId zoneId: String)
+func sellwildFeedDidLoad(_ feed: SellwildFeedView)
+func sellwildFeed(_ feed: SellwildFeedView, didBecomeReadyWithListingCount count: Int)
+func sellwildFeed(_ feed: SellwildFeedView, didFailWithError message: String)
+func sellwildFeed(_ feed: SellwildFeedView, didChangeContentHeight height: CGFloat)
+```
+
+Return `true` from `didTapListing` to handle the tap yourself. Return `false` (the default) and the SDK opens the listing in `SFSafariViewController`.
+
+### iOS: SellwildFeed (SwiftUI)
+
+```swift
+SellwildFeed(
+    config: config,
+    onListingTap: { listing in false },
+    onAdImpression: { zoneId in },
+    onAdClicked: { zoneId in },
+    onLoad: { },
+    onError: { message in }
+)
+```
+
+All closures are optional, but the ones you pass must be in this order. The view calls `load()` for you. It has no house-ad, ready, content-height or scroll options; for those, wrap `SellwildFeedView` in your own `UIViewRepresentable`.
+
+### Android: SellwildFeedView
+
+```kotlin
+val feed = SellwildFeedView(context).apply {
+    listener = feedListener
+    setup(config)
+}
+container.addView(feed)
+feed.load()
+```
+
+| Member | Description |
+|---|---|
+| `SellwildFeedView(context)` | Creates the feed. Also inflatable from XML. |
+| `setup(config: SellwildConfig)` | Attaches the config. Call before `load()`. |
+| `load()` | Fetches listings and renders the feed. |
+| `refresh()` | Fetches again. Pull-to-refresh calls it. |
+| `destroy()` | Stops every ad row and releases the feed. Call from `onDestroy` or `onDestroyView`. The feed can't be reused afterwards. |
+| `listener: SellwildFeedView.Listener?` | Receives events. |
+| `scrollEnabled: Boolean` | Default `true`. Set `false` to embed the feed in your own scroll view. |
+| `contentHeightDp: Int` | The rendered height in dp. |
+
+`SellwildFeedView.Listener` methods all have default implementations:
+
+```kotlin
+fun onListingTap(listing: SellwildListing): Boolean = false
+fun onAdImpression(zoneId: String)
+fun onHouseAdImpression(zoneId: String)
+fun onAdClicked(zoneId: String)
+fun onLoad()
+fun onFeedReady(listingCount: Int)
+fun onError(message: String)
+fun onContentHeightChanged(feedView: SellwildFeedView, heightDp: Int)
+```
+
+Return `true` from `onListingTap` to handle the tap yourself. Return `false` and the SDK opens the listing in Custom Tabs.
+
+### Android: SellwildFeed (Compose)
+
+```kotlin
+@Composable
+fun SellwildFeed(
+    config: SellwildConfig,
+    modifier: Modifier = Modifier.fillMaxSize(),
+    onListingTap: (SellwildListing) -> Boolean = { false },
+    onAdImpression: (String) -> Unit = {},
+    onAdClicked: (String) -> Unit = {},
+    onLoad: () -> Unit = {},
+    onError: (String) -> Unit = {},
+)
+```
+
+The composable calls `setup` and `load` for you. For house-ad, ready or content-height events, host `SellwildFeedView` in an `AndroidView` instead.
+
+### React Native: SellwildFeed
+
+```tsx
+<SellwildFeed
+  config={config}
+  onAdImpression={(zoneId) => {}}
+  onError={(error) => {}}
+/>
+```
+
+| Prop | Type | Description |
+|---|---|---|
+| `config` | `SellwildConfig` | Required. From `configure`. |
+| `style` | `ViewStyle` | The feed fills its container by default. |
+| `scrollEnabled` | `boolean` | Default `true`. Set `false` inside a `ScrollView`; the feed then sizes itself to its content. |
+| `consumeListingTaps` | `boolean` | Default `false`, so the SDK opens tapped listings. Set `true` to handle navigation yourself in `onListingTap`. |
+| `onListingTap` | `(listing) => void` | A listing was tapped. The return value is ignored; use `consumeListingTaps`. The listing carries `id`, `title`, `url`, `price`, `currency`, `remoteUrl` and `photoUrl` when present. |
+| `onLoad` | `() => void` | The listings fetch finished, even if it returned no listings. |
+| `onFeedReady` | `(listingCount: number) => void` | Listings are bound; `0` means an empty feed. |
+| `onAdImpression` | `(zoneId: string) => void` | An ad row rendered a creative. |
+| `onHouseAdImpression` | `(zoneId: string) => void` | An ad row showed a house ad. |
+| `onAdClicked` | `(zoneId: string) => void` | An ad row was tapped. |
+| `onContentSizeChange` | `(e: { width?: number; height: number }) => void` | The content height changed. |
+| `onError` | `(error: Error) => void` | The listings fetch failed. |
+
+## Banner
+
+A single ad slot. Every banner needs a `zoneId`: the zone ID Sellwild gives you for that slot (see [Before you start](/guide/before-you-start)). The parameter is optional in the signatures, but without a zone ID the banner requests no ad and reports a failure straight away.
+
+### iOS: SellwildAdView (UIKit)
+
+```swift
+let banner = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "YOUR_ZONE_ID")
+banner.delegate = self
+container.addSubview(banner)   // add constraints, see Ad sizes and layout
+banner.load()
+```
+
+| Member | Description |
+|---|---|
+| `init(config: SellwildConfig, adSize: AdSize, zoneId: String? = nil)` | Creates the banner. Pass your zone ID. |
+| `delegate: SellwildAdViewDelegate?` | Receives events (weak). |
+| `load()` | Requests an ad. Each call starts a new request. |
+| `pause()` | Stops refresh. The ad on screen stays. |
+| `resume()` | Restarts refresh after `pause()`. |
+
+The banner pauses by itself when it leaves the window and resumes when it comes back. There is no `destroy()`; release the view and it cleans up.
+
+`SellwildAdViewDelegate` is an `@objc` protocol; every method is optional:
+
+```swift
+@objc optional func sellwildAdViewDidLoad(_ adView: SellwildAdView)
+@objc optional func sellwildAdView(_ adView: SellwildAdView, didReceiveImpressionForZoneId zoneId: String)
+@objc optional func sellwildAdViewDidRecordClick(_ adView: SellwildAdView)
+@objc optional func sellwildAdView(_ adView: SellwildAdView, didFailWithError error: Error)
+@objc optional func sellwildAdView(_ adView: SellwildAdView, didRenderWithSize size: CGSize)
+@objc optional func sellwildAdView(_ adView: SellwildAdView, didRecordHouseImpressionForZoneId zoneId: String)
+@objc optional func sellwildAdView(_ adView: SellwildAdView, didBlockAdForZoneId zoneId: String)
+```
+
+### iOS: SellwildAdBanner (SwiftUI)
 
 ```swift
 SellwildAdBanner(
     config: config,
     adSize: .mrec300x250,
-    zoneId: nil,
-    onImpression: { /* ... */ },
-    onError: { error in /* ... */ }
+    zoneId: "YOUR_ZONE_ID",
+    onImpression: { },
+    onError: { error in }
 )
 .frame(width: 300, height: 250)
 ```
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `config` | `SellwildConfig` | Yes | SDK configuration. |
-| `adSize` | `AdSize` | Yes | Ad dimensions. |
-| `zoneId` | `String?` | No | Optional zone identifier. |
-| `onImpression` | `(() -> Void)?` | No | Impression callback. |
-| `onError` | `((Error) -> Void)?` | No | Error callback. |
+The view calls `load()` for you. It has only these two callbacks; for the others, wrap `SellwildAdView` in your own `UIViewRepresentable`.
 
-The view calls `load()` automatically when it appears. Refresh timers are managed internally.
-
----
-
-### Marketplace feed
-
-`SellwildWidgetView`, `SellwildWidgetViewDelegate`, and the SwiftUI `SellwildWidget` have been removed. Use the native feed instead: `SellwildFeedView` (UIKit) or `SellwildFeed` (SwiftUI). See [Native Marketplace Feed](/guide/ios#native-marketplace-feed-1-3-5).
-
----
-
-### SellwildAPIClient
-
-Singleton HTTP client for fetching marketplace listing data.
-
-```swift
-// Singleton access
-SellwildAPIClient.shared
-
-// Callback-based (iOS 13+)
-SellwildAPIClient.shared.fetchListings(config: config) { result in
-    switch result {
-    case .success(let response):
-        // response.listings: [SellwildListing]
-    case .failure(let error):
-        // handle error
-    }
-}
-
-// Async/await (iOS 15+)
-let response = try await SellwildAPIClient.shared.fetchListings(config: config)
-
-// Clear cached responses
-SellwildAPIClient.shared.clearCache()
-```
-
-| Method | Return Type | Description |
-|--------|-------------|-------------|
-| `fetchListings(config:completion:)` | `Result<SellwildListingsResponse, Error>` | Fetch listings with completion handler. |
-| `fetchListings(config:)` (async) | `SellwildListingsResponse` | Fetch listings with async/await. Throws on error. |
-| `clearCache()` | `Void` | Clear the internal response cache. |
-
-Responses are cached by URL. Subsequent calls with the same config return the cached result. Call `clearCache()` before re-fetching for fresh data.
-
----
-
-### SellwildPrebidMobile.setExternalUserIds(_:) — External User IDs (eids)
-
-```swift
-static func setExternalUserIds(_ eids: [SellwildEid])
-```
-
-Sets authenticated universal IDs (UID2, ID5, LiveRamp RampID, …) as OpenRTB `user.ext.eids`. Build `SellwildEid(source:uids:)` from `SellwildEidUID(id:atype:ext:)`. Set once per session; not persisted across app restarts; pass `[]` to clear.
-
-See **[External User IDs (eids)](./prebid-server.md#external-user-ids-eids)** for full wiring and server-side eid permissions.
-
-### SellwildGrowthCodeConfig — GrowthCode Signal Resolve (identity)
-
-```swift
-public struct SellwildGrowthCodeConfig: Codable {
-    public var enabled: Bool?      // wins over remote GROWTHCODE_ENABLED
-    public var partnerId: String?  // the `pid`; required for the sync to run
-    public var endpoint: String?   // default: GrowthCode hosted endpoint
-    public var syncUrl: String?    // publisher domain sent as `u`/`h`
-    public var sendMaid: Bool?     // default true; false = skip signal-less calls
-    public var ttlHours: Int?      // default 48; min hours between billed syncs
-}
-```
-
-Optional local overrides for the SDK-resolved GrowthCode identity. Each set field wins over the corresponding remote `GROWTHCODE_*` key; otherwise the remote value (or a default) applies. When enabled, the SDK syncs with GrowthCode, persists the GCID, and merges GrowthCode eids into the auction — your `setExternalUserIds` eids win on a source conflict. Same type name on Android (`SellwildGrowthCodeConfig`); React Native passes a `growthCode` object on the config prop. See **[GrowthCode Signal Resolve](./prebid-server.md#growthcode-signal-resolve)**.
-
-## Android (Kotlin)
-
-### SellwildConfig
-
-Data class for SDK configuration.
+### Android: SellwildAdView
 
 ```kotlin
-data class SellwildConfig(
-    val partnerCode: String,
-    val appBundleId: String? = null,
-    val appStoreUrl: String? = null,
-    val prebidServer: PrebidServerConfig? = null,
-    val growthCode: SellwildGrowthCodeConfig? = null,  // GrowthCode identity overrides
-    val adRefreshMax: Int = 0,
-    val adRefreshMaxMobile: Int = 0,
-    val adRefreshIntervalMs: Long = 30_000L,
-    val maxFailedAuctions: Int = 3,
-    val gppEnabled: Boolean = false,
-    val tcfVersion: Int = 0,
-    val debug: Boolean = false,
-    // ... additional fields
+val banner = SellwildAdView(context).apply {
+    listener = bannerListener
+    setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+}
+container.addView(banner)
+banner.load()
+```
+
+| Member | Description |
+|---|---|
+| `SellwildAdView(context)` | Creates the banner. Also inflatable from XML. |
+| `setup(config: SellwildConfig, adSize: AdSize, zoneId: String? = null)` | Call before `load()`. Pass your zone ID. |
+| `load()` | Requests an ad. |
+| `pause()` | Stops refresh. Call from `onPause`. |
+| `resume()` | Restarts refresh. Call from `onResume`. |
+| `destroy()` | Releases the ad. Call from `onDestroy`. Don't use the view afterwards. |
+| `listener: SellwildAdView.Listener?` | Receives events. |
+
+The banner also pauses when it is detached from the window and resumes when it is attached again.
+
+`SellwildAdView.Listener` methods all have default implementations:
+
+```kotlin
+fun onAdLoaded(adView: SellwildAdView)
+fun onAdImpression(adView: SellwildAdView, zoneId: String)
+fun onAdClicked(adView: SellwildAdView)
+fun onAdFailed(adView: SellwildAdView, message: String)
+fun onAdResize(adView: SellwildAdView, width: Int, height: Int)   // dp
+fun onHouseAdImpression(adView: SellwildAdView, zoneId: String)
+fun onAdBlocked(adView: SellwildAdView, zoneId: String)
+```
+
+### Android: banners in Compose
+
+There is no banner composable. Host `SellwildAdView` in an `AndroidView`:
+
+```kotlin
+AndroidView(
+    factory = { ctx ->
+        SellwildAdView(ctx).apply {
+            setup(config, AdSize.BANNER_320x50, zoneId = "YOUR_ZONE_ID")
+            load()
+        }
+    },
+    onRelease = { it.destroy() },
 )
 ```
 
-For the complete list of fields, see [Configuration Reference](/guide/configuration).
-
----
-
-### SellwildAdView
-
-A `FrameLayout` subclass that renders a single ad unit.
-
-**Constructor:**
-
-```kotlin
-SellwildAdView(context: Context)
-```
-
-**Setup:**
-
-```kotlin
-adView.setup(config: SellwildConfig, adSize: AdSize, zoneId: String? = null)
-```
-
-**Properties:**
-
-| Property | Type | Description |
-|----------|------|-------------|
-| `listener` | `SellwildAdView.Listener?` | Listener for ad lifecycle callbacks. |
-| `houseFallbackListing` | `SellwildListing?` | House-ad fallback listing for the backdrop (`var`). Used in the feed for MREC (300×250) slots only; `SellwildFeedView` sets it automatically. Public, but external callers rarely need it. |
-
-**Methods:**
-
-| Method | Description |
-|--------|-------------|
-| `setup(config, adSize, zoneId?)` | Configure the ad view. Must be called before `load()`. |
-| `load()` | Start or reload the ad auction. |
-| `pause()` | Pause the underlying `AdManagerAdView` and stop refresh timer. Call in `onPause()`. |
-| `resume()` | Resume the underlying `AdManagerAdView`. Call in `onResume()`. |
-| `destroy()` | Release the underlying `AdManagerAdView`. Call in `onDestroy()`. The instance must not be used after this call. |
-
----
-
-### SellwildAdView.Listener
-
-```kotlin
-interface Listener {
-    fun onAdLoaded(adView: SellwildAdView) {}
-    fun onAdImpression(adView: SellwildAdView, zoneId: String) {}
-    fun onAdClicked(adView: SellwildAdView) {}
-    fun onAdFailed(adView: SellwildAdView, message: String) {}
-    fun onHouseAdImpression(adView: SellwildAdView, zoneId: String) {}
-    fun onAdBlocked(adView: SellwildAdView, zoneId: String) {}
-}
-```
-
-| Callback | When It Fires |
-|----------|---------------|
-| `onAdLoaded(adView)` | Creative loaded into the underlying `AdManagerAdView`. |
-| `onAdImpression(adView, zoneId)` | Viewable impression recorded. |
-| `onAdClicked(adView)` | User tapped the ad. |
-| `onAdFailed(adView, message)` | No fill or render error. |
-| `onHouseAdImpression(adView, zoneId)` | A house ad backfilled an empty slot (a no-fill). **Not** a paid impression — report it separately. See [House ads](/guide/android#house-ads). |
-| `onAdBlocked(adView, zoneId)` | Boltive blocked the rendered creative (only with `MOBILE_BOLTIVE_ENABLED` on). The SDK already shows the house ad and re-auctions within the refresh cap. See [Boltive](/guide/prebid-server#boltive-ad-quality-blocking). |
-
-All callbacks are dispatched on the main thread. All methods have default (empty) implementations -- override only what you need.
-
----
-
-### Marketplace feed
-
-`SellwildWidgetView` and its `Listener` have been removed. Use `SellwildFeedView` instead. See [Native Marketplace Feed](/guide/android#native-marketplace-feed-1-3-5).
-
----
-
-### SellwildAPIClient
-
-Singleton HTTP client using Kotlin coroutines.
-
-```kotlin
-val client = SellwildAPIClient.getInstance(context)
-
-// Suspend function -- call from a coroutine scope
-val result: Result<SellwildListingsResponse> = client.fetchListings(config)
-
-result.onSuccess { response ->
-    // response.listings: List<SellwildListing>
-}
-result.onFailure { error ->
-    // handle error
-}
-
-// Clear cache
-client.clearCache()
-```
-
-| Method | Return Type | Description |
-|--------|-------------|-------------|
-| `fetchListings(config)` | `Result<SellwildListingsResponse>` | Suspend function. Switches to `Dispatchers.IO` internally. |
-| `clearCache()` | `Unit` | Clear the response cache. |
-
----
-
-### SellwildPrebidMobile.setExternalUserIds — External User IDs (eids)
-
-```kotlin
-fun setExternalUserIds(eids: List<SellwildEid>)
-```
-
-Sets authenticated universal IDs (UID2, ID5, LiveRamp RampID, …) as OpenRTB `user.ext.eids`. Build `SellwildEid(source, uids)` from `SellwildEidUid(id, atype, ext?)`. Set once per session; not persisted across app restarts; pass `emptyList()` to clear.
-
-See **[External User IDs (eids)](./prebid-server.md#external-user-ids-eids)** for full wiring and server-side eid permissions.
-
-For SDK-resolved identity via `SellwildGrowthCodeConfig` (`config.growthCode`), see **[GrowthCode Signal Resolve](./prebid-server.md#growthcode-signal-resolve)** — its eids merge with these, and these win on a source conflict.
-
-## React Native (TypeScript)
-
-### SellwildBanner
-
-Native banner component. Bridges to `SellwildAdView` on iOS and Android (Prebid Mobile + Google Mobile Ads). No WebView is involved in the ad path.
+### React Native: SellwildBanner
 
 ```tsx
-import { SellwildBanner, buildConfig } from '@sellwild/react-native-sdk';
-
 <SellwildBanner
-  config={buildConfig({ partnerCode: 'acme' })}
+  config={config}
   size="300x250"
-  zoneId={12345}
+  zoneId="YOUR_ZONE_ID"
   onImpression={() => {}}
   onError={(error) => {}}
-  style={{ alignSelf: 'center' }}
 />
 ```
 
-| Prop | Type | Required | Description |
-|------|------|----------|-------------|
-| `config` | `SellwildConfig` | Yes | Full config (call `buildConfig()` first). |
-| `size` | `AdSize` | Yes | Ad dimensions string: `"320x50"`, `"300x250"`, `"728x90"`, `"160x600"`, `"300x600"`, `"1x1"`. |
-| `zoneId` | `number` | No | Ad zone identifier. |
-| `onImpression` | `() => void` | No | Impression callback. |
-| `onError` | `(error: Error) => void` | No | Error callback. |
-| `style` | `ViewStyle` | No | React Native style object. |
-
----
-
-### SellwildFeed
-
-`<SellwildWidget>` and `SellwildWidgetProps` have been removed. Use `<SellwildFeed>`, the native all-in-one feed. See [Native Feed](/guide/react-native#native-feed-1-3-5) and the [migration guide](/guide/migration-widget-to-feed).
-
----
-
-### SellwildListingCard
-
-Native listing card component for custom listing layouts.
-
-```tsx
-import { SellwildListingCard } from '@sellwild/react-native-sdk';
-
-<SellwildListingCard
-  listing={listing}
-  config={config}
-  onPress={(listing) => {}}
-  style={{ flex: 1 }}
-/>
-```
-
-| Prop | Type | Required | Description |
-|------|------|----------|-------------|
-| `listing` | `SellwildListing` | Yes | Listing data to render. |
-| `config` | `SellwildConfig` | Yes | Used for styling (colors, fonts). |
-| `onPress` | `(listing: SellwildListing) => void` | No | Tap callback. |
-| `style` | `ViewStyle` | No | React Native style object. |
-
----
-
-### useSellwildListings
-
-React hook for fetching marketplace listings.
-
-```ts
-import { useSellwildListings } from '@sellwild/react-native-sdk';
-
-function ListingsScreen() {
-  const { listings, loading, error, refresh } = useSellwildListings(config);
-  // ...
-}
-```
-
-**Return type:**
-
-```ts
-interface UseSellwildListingsResult {
-  listings: SellwildListing[];     // Fetched listing data
-  config: Record<string, unknown>; // Remote widget configuration
-  loading: boolean;                // True during fetch or refresh
-  error: Error | null;             // Network or parse error, if any
-  refresh: () => void;             // Trigger a cache-busting re-fetch
-}
-```
-
----
-
-### buildConfig
-
-Utility function that applies default values to a partial configuration object.
-
-```ts
-import { buildConfig, type SellwildConfig, type PartialSellwildConfig } from '@sellwild/react-native-sdk';
-
-const config: SellwildConfig = buildConfig({
-  partnerCode: 'acme',
-});
-```
-
-`SellwildBanner` requires a full `SellwildConfig`. Call `buildConfig()` first.
-
----
-
-### configure
-
-**The first-class entry point.** Fetches partner config from the Sellwild CDN and returns a fully-built `SellwildConfig`. Two strings — `partnerCode` and `slug` — and the SDK is ready.
-
-```ts
-import { configure } from '@sellwild/react-native-sdk';
-
-const config = await configure('acme', 'acme-acme');
-```
-
-The remote config is fetched from `https://widget.sellwild.com/app/{partnerCode}/{slug}.json`. Merge order:
-
-1. SDK defaults
-2. Remote CDN config (overrides defaults)
-3. Optional `overrides` callback (overrides everything)
-
-**Failure handling.** If the fetch fails (network error, timeout, non-2xx), `configure()` returns a `SellwildConfig` with `partnerCode` set and defaults. It never throws. The defaults contain no ad zones, so no ads load until a later `configure()` succeeds. The native iOS and Android SDKs first fall back to the last config saved on the device, unless the CDN answers 403, 404 or 410, which means the config was removed and the saved copy is deleted; the JavaScript `configure()` does not keep one.
-
-**Options:**
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `timeout` | `number` | `5000` | Request timeout in milliseconds. |
-| `baseUrl` | `string` | `https://widget.sellwild.com` | Override the CDN base URL. |
-| `signal` | `AbortSignal` | — | Optional abort signal to cancel the fetch. |
-| `overrides` | `PartialSellwildConfig` | — | App-controlled values that win over CDN values. |
-
-```ts
-const config = await configure('acme', 'acme-acme', {
-  timeout: 1500,
-  overrides: { debug: __DEV__ },
-});
-```
-
-Results are cached in-memory per `(partnerCode, slug)` for the lifetime of the process. Call `clearRemoteConfigCache()` to force a re-fetch.
-
-**Platform parity.** Native consumers get the same surface via `SellwildSDK.configure(partnerCode:slug:)` (iOS) and `SellwildSDK.configure(partnerCode, slug)` (Android).
-
----
-
-### buildConfigWithRemote (deprecated)
-
-Async helper that merges remote config onto a static base config. Superseded by [`configure()`](#configure) in 1.2.0; kept for backward compatibility.
-
-```ts
-import { buildConfigWithRemote } from '@sellwild/react-native-sdk';
-
-const config = await buildConfigWithRemote(
-  { partnerCode: 'acme' },
-  'acme-acme',
-);
-```
-
----
-
-### currencyToSymbol
-
-```ts
-import { currencyToSymbol } from '@sellwild/react-native-sdk';
-
-currencyToSymbol('USD'); // '$'
-currencyToSymbol('EUR'); // '\u20ac'
-currencyToSymbol('GBP'); // '\u00a3'
-```
-
----
-
-## Geo & debug flags (all platforms)
-
-### `SellwildGeo`
-
-Partner-supplied location, emitted as OpenRTB `device.geo` on native Prebid
-auctions and stored in `SellwildGeoStore` for non-ad consumers. All fields
-optional; `state` maps to OpenRTB `region`.
-
-| field | type | OpenRTB |
+| Prop | Type | Description |
 |---|---|---|
-| `country` | string | `geo.country` (ISO-3, e.g. `USA`) |
-| `state` | string | `geo.region` |
-| `city` | string | `geo.city` |
-| `zip` | string | `geo.zip` |
-| `metro` | string | `geo.metro` |
-| `lat` / `lon` | number | `geo.lat` / `geo.lon` |
-| `type` | int | `geo.type` (1 = GPS, 2 = IP, 3 = user) |
+| `config` | `SellwildConfig` | Required. From `configure`. |
+| `size` | `AdSize` | Required. One of the five sizes below. |
+| `zoneId` | `string \| number` | Required. Your zone ID. |
+| `style` | `ViewStyle` | Extra style for the slot. The SDK sets its width and height. |
+| `onImpression` | `() => void` | A creative rendered. |
+| `onHouseImpression` | `(zoneId: string) => void` | A house ad showed. |
+| `onClick` | `() => void` | The ad was tapped. |
+| `onError` | `(error: Error) => void` | No ad, or an error. |
+| `onBlocked` | `(zoneId: string) => void` | A creative was blocked and replaced. |
 
-### Setting geo
+The banner loads when it mounts, resizes itself to the ad that renders, and is released when it unmounts.
 
-- **Configure time** — set `config.geo` (iOS `SellwildConfig.geo`, Android
-  `SellwildConfig(geo = …)`, RN `config.geo` prop). Seeds the auction and store.
-- **Runtime** — `SellwildPrebidMobile.setGeo(_:)` (iOS / Android) or
-  `setGeo(geo)` from `@sellwild/react-native-sdk`. Pass `nil` / `null` / `{}` to clear.
+## AdSize
 
-```swift
+| Size | iOS (`AdSize`) | Android (`AdSize`) | React Native |
+|---|---|---|---|
+| 320x50 | `.banner320x50` | `BANNER_320x50` | `'320x50'` |
+| 300x250 | `.mrec300x250` | `MREC_300x250` | `'300x250'` |
+| 728x90 | `.leaderboard728x90` | `LEADERBOARD_728x90` | `'728x90'` |
+| 300x600 | `.halfPage300x600` | `HALF_PAGE_300x600` | `'300x600'` |
+| 160x600 | `.wideSkyscraper160x600` | `WIDE_SKYSCRAPER_160x600` | `'160x600'` |
+
+The React Native `AdSize` type also lists `'1x1'`. It is not supported; don't use it.
+
+## setExternalUserIds
+
+Passes identity IDs your app already holds (for example from an identity provider) to the auction. Call it after `configure`, on every launch: IDs are not saved. Pass an empty list to clear them, for example at logout. See [Audience signals](/guide/audience-signals).
+
+::: code-group
+
+```swift [iOS]
+SellwildPrebidMobile.setExternalUserIds(_ eids: [SellwildEid])
+
+public struct SellwildEid {
+    public init(source: String, uids: [SellwildEidUID])
+}
+public struct SellwildEidUID {
+    public init(id: String, atype: Int, ext: [String: Any]? = nil)
+}
+```
+
+```kotlin [Android]
+SellwildPrebidMobile.setExternalUserIds(eids: List<SellwildEid>)
+
+data class SellwildEid(val source: String, val uids: List<SellwildEidUid>)
+data class SellwildEidUid(val id: String, val atype: Int, val ext: Map<String, Any>? = null)
+```
+
+```ts [React Native]
+import { setExternalUserIds } from '@sellwild/react-native-sdk'
+
+setExternalUserIds(eids: SellwildEid[]): void
+
+interface SellwildEid { source: string; uids: SellwildEidUid[] }
+interface SellwildEidUid { id: string; atype: number; ext?: Record<string, unknown> }
+```
+
+:::
+
+| Field | Meaning |
+|---|---|
+| `source` | The ID provider's domain. |
+| `id` | The ID value. |
+| `atype` | OpenRTB agent type: `1` cookie or web ID, `2` in-app device ID, `3` person-based ID. |
+| `ext` | Optional provider-specific fields. |
+
+## setGeo
+
+Sets or updates the user's location for later ad requests and the listings feed. Use it when the location becomes known or changes after `configure`; for a value you know at start, set `geo` in `overrides`. Pass `nil`/`null` to clear. See [Audience signals](/guide/audience-signals).
+
+::: code-group
+
+```swift [iOS]
+SellwildPrebidMobile.setGeo(_ geo: SellwildGeo?)
+
 SellwildPrebidMobile.setGeo(SellwildGeo(state: "NY", zip: "10001"))
 ```
-```kotlin
+
+```kotlin [Android]
+SellwildPrebidMobile.setGeo(geo: SellwildGeo?)
+
 SellwildPrebidMobile.setGeo(SellwildGeo(state = "NY", zip = "10001"))
 ```
-```ts
+
+```ts [React Native]
 import { setGeo } from '@sellwild/react-native-sdk'
+
+setGeo(geo: SellwildGeo | null): void
+
 setGeo({ state: 'NY', zip: '10001' })
 ```
 
-### Reading geo outside the ad path
+:::
 
-`SellwildGeoStore.current` — process-wide, thread-safe (iOS / Android).
+`SellwildGeo` fields are all optional. Only the ones you set are sent.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `country` | String | ISO 3166-1 alpha-3 code, for example `USA`. |
+| `state` | String | State or region, for example `NY`. |
+| `city` | String | City. |
+| `zip` | String | Postal code. |
+| `metro` | String | Metro (DMA) code. |
+| `lat`, `lon` | Double | Latitude and longitude. |
+| `type` | Int | Where the location came from: `1` GPS or location services, `2` IP address, `3` entered by the user. |
+
+On iOS and Android you can read the current value back from `SellwildGeoStore.current`.
+
+## Listings data
+
+Use these to show marketplace listings in your own UI instead of the feed.
+
+### iOS: SellwildAPIClient
 
 ```swift
-let state = SellwildGeoStore.current?.state
+// async
+let response = try await SellwildAPIClient.shared.fetchListings(config: config)
+
+// completion handler
+SellwildAPIClient.shared.fetchListings(config: config) { result in
+    if case .success(let response) = result { print(response.listings.count) }
+}
 ```
-```kotlin
-val state = SellwildGeoStore.current?.state
-```
 
-### Debug flags
-
-Both are locally settable on `SellwildConfig` and remotely via CDN keys
-(`DEBUG` / `PBS_DEBUG`):
-
-| flag | effect |
+| Member | Description |
 |---|---|
-| `debug` | Prebid Mobile log verbosity + the SDK's render/auction diagnostics. |
-| `pbsDebug` | Adds `ext.prebid.debug=1` + `returnallbidstatus` to the auction so the response carries the full server debug block (per-bidder status, `resolvedrequest`, cache calls). Heavier responses — off in production. |
+| `SellwildAPIClient.shared` | Shared client. |
+| `fetchListings(config:) async throws -> SellwildListingsResponse` | Fetches the listings for your app. |
+| `fetchListings(config:completion:)` | The same, with a `Result<SellwildListingsResponse, Error>` completion. |
+| `clearCache()` | Responses are cached in memory per URL; clear before fetching to get fresh data. |
 
-## Core Types
+### Android: SellwildAPIClient
 
-These types are shared across all platforms. Field names may vary slightly per platform convention (camelCase vs snake_case).
+```kotlin
+val client = SellwildAPIClient(context)
+client.fetchListings(config)               // suspend; returns Result<SellwildListingsResponse>
+    .onSuccess { response -> show(response.listings) }
+    .onFailure { error -> }
+client.clearCache()
+```
 
-### SellwildListing
+### React Native: useSellwildListings and SellwildListingCard
 
-Represents a marketplace listing.
+```tsx
+import { useSellwildListings, SellwildListingCard } from '@sellwild/react-native-sdk'
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | `String` | Unique listing identifier. |
-| `status` | `String` | Listing status (e.g., `"active"`). |
-| `title` | `String` | Listing title. |
-| `text` | `String?` | Description body text. |
-| `url` | `String?` | Deep link to the listing detail page. |
-| `categoryId` | `String?` | Category identifier. |
-| `categoryGroupId` | `String?` | Category group identifier. |
-| `currency` | `String?` | ISO 4217 currency code (`USD`, `EUR`, `GBP`, etc.). |
-| `price` | `String?` | Raw price string. |
-| `strikePrice` | `String?` | Original price before discount. |
-| `has_photo` | `Bool` | Whether the listing has at least one photo. |
-| `photo_count` | `Int` | Number of photos. |
-| `photos` | `[SellwildPhoto]` | Array of photo objects. |
-| `createdDate` | `String?` | ISO 8601 creation timestamp. |
-| `videoUrl` | `String?` | Video URL, if available. |
-| `shippable` | `String?` | Shipping availability flag. |
-| `listingType` | `String?` | Listing type identifier. |
-| `dataSourceId` | `String?` | Source identifier for multi-feed integrations. |
-| `user` | `SellwildUser?` | Seller information. |
-| `distance` | `Double?` | Distance from the user (when geo-sorted). |
+function Listings({ config }) {
+  const { listings, loading, error, refresh } = useSellwildListings(config)
+  return listings.map((listing) => (
+    <SellwildListingCard
+      key={listing.id}
+      listing={listing}
+      config={config}
+      onPress={(l) => openListing(l)}
+    />
+  ))
+}
+```
 
-**Computed properties:**
+`useSellwildListings(config)` returns `{ listings, loading, error, refresh }`. `refresh()` fetches again, bypassing the cache.
 
-| Property | Type | Description |
-|----------|------|-------------|
-| `displayPrice` | `String?` | Formatted price string, or `null` if price is zero or unparseable. |
-| `primaryPhoto` | `SellwildPhoto?` | First photo, or `null` if no photos exist. |
-
----
-
-### SellwildPhoto
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `url` | `String` | Full-size image URL. |
-| `thumbUrl` | `String` | Thumbnail image URL. |
-| `background` | `String?` | Background color hint (CSS hex). |
-
----
-
-### SellwildUser
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | `String` | User identifier. |
-| `firstName` | `String` | First name. |
-| `lastName` | `String` | Last name. |
-| `username` | `String` | Username. |
-| `membershipType` | `String` | Membership tier. |
-| `trustLevel` | `String` | Trust level. |
-| `has_photo` | `String` | Whether the user has a profile photo. |
-| `photos` | `[SellwildPhoto]` | User profile photos. |
-| `isPhoneVerified` | `Bool` | Phone verification status. |
-
----
-
-### AdSize
-
-Ad dimensions. See [Ad Size Reference](/guide/configuration#ad-size-reference) for the full table.
-
-| Value | Dimensions | IAB Name |
-|-------|-----------|----------|
-| `banner320x50` / `"320x50"` | 320 x 50 | Mobile Banner |
-| `mrec300x250` / `"300x250"` | 300 x 250 | Medium Rectangle |
-| `leaderboard728x90` / `"728x90"` | 728 x 90 | Leaderboard |
-| `halfPage300x600` / `"300x600"` | 300 x 600 | Half Page |
-| `wideSkyscraper160x600` / `"160x600"` | 160 x 600 | Wide Skyscraper |
-
----
-
-### AdPlacement
-
-Describes a single ad placement within a listings layout.
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `type` | `AdPlacementType` | Placement position: `"banner_top"`, `"banner_bottom"`, `"inline"`, `"interstitial"`. |
-| `zoneId` | `String?` | Zone identifier for the placement. |
-| `size` | `AdSize` | Ad dimensions for this placement. |
-
----
+`SellwildListingCard` props: `listing` and `config` (required), `onPress(listing)` and `style` (optional). The card does nothing on tap unless you pass `onPress`.
 
 ### SellwildListingsResponse
 
-Response from `fetchListings`.
+| Field | Type |
+|---|---|
+| `listings` | Array of `SellwildListing` |
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `listings` | `[SellwildListing]` | Array of listing objects. |
-| `config` | `Map<String, Any>` | Server-side widget configuration overrides. |
-| `widgetCacheVersionId` | `String?` | Cache version for conditional refresh. |
+### SellwildListing
+
+Most fields are optional and may be empty.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | String | |
+| `title` | String | |
+| `text` | String | Description. |
+| `price`, `strikePrice` | String | Number as text. `strikePrice` is the earlier price, if any. |
+| `currency` | String | ISO 4217 code, for example `USD`. |
+| `photos` | Array of `SellwildPhoto` | Each has `url`, `thumbUrl` and an optional `background` colour. |
+| `url` | String | Link to the listing. |
+| `remoteUrl` | String | iOS and Android only. Off-site link for some listings. |
+| `user` | `SellwildUser` | The seller. |
+| `distance` | Double | Distance from the user, when listings are sorted by location. |
+| `status`, `createdDate`, `categoryId` | String | |
+| `has_photo` (iOS, React Native), `hasPhoto` (Android) | Bool | |
+| `shippable` | Bool on iOS, String on Android and React Native | |
+
+Helpers on iOS and Android:
+
+| Helper | Description |
+|---|---|
+| `displayPrice` | The price as a whole-number string, or `nil`/`null` when it is zero or not a number. |
+| `primaryPhoto` (iOS), `primaryPhotoUrl` (Android) | The first photo, or its URL. |
+| `tapURL(partnerCode:bhTag:)` (iOS), `tapUrl(partnerCode, bhTag)` (Android) | The URL the feed opens on tap. Pass `config.partnerCode` and `config.bhTag`. |
+
+### SellwildUser
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | String | |
+| `firstName` | String | |
+| `lastName` | String | Only the initial is provided. |
+| `trustLevel` | String | |
+
+## Lifecycle
+
+| | iOS | Android | React Native |
+|---|---|---|---|
+| Banner | `pause()`, `resume()`. Pauses itself when it leaves the window. Released with the view. | `pause()` in `onPause`, `resume()` in `onResume`, `destroy()` in `onDestroy`. Also pauses when detached. | Automatic: loads on mount, released on unmount. |
+| Feed | `load()`, `refresh()`. Released with the view. | `load()`, `refresh()`, `destroy()` in `onDestroy` or `onDestroyView`. | Automatic. |
+
+Banners may refresh on a schedule Sellwild sets. Refresh stops while a banner is paused or off screen.

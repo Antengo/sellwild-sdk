@@ -158,4 +158,4 @@ See [RELEASING.md](../RELEASING.md) for the release and verification steps.
 | Resource | Value |
 |---|---|
 | Pod | [SellwildSDK](https://cocoapods.org/pods/SellwildSDK) |
-| Trunk Owners | `ryan@antengo.com`, `nicholas.pirollo@gmail.com` |
+| Trunk Owners | The SDK maintainers (`pod trunk info SellwildSDK` lists them) |

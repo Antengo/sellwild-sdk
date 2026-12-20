@@ -1,15 +1,36 @@
 # @sellwild/react-native-sdk
 
-Sellwild mobile advertising SDK for React Native. Server-side header bidding through Prebid Server — one SDK, sub-200ms auctions, no client-side bidder SDKs.
+Sellwild SDK for React Native: a native marketplace feed (listings with ads mixed in) and native banner ads, sold through server-side header bidding. It bridges the native iOS and Android SDKs; there is no WebView in the ad path.
+
+Requires React Native 0.70 or later (tested on 0.74), iOS 15+, Android minSdk 23.
 
 ## Install
 
 ```bash
 npm install @sellwild/react-native-sdk
-cd ios && pod install && cd ..
 ```
 
-### Android: Kotlin stdlib fix (RN 0.74)
+**iOS:** add these lines to `ios/Podfile` (the pods are not on CocoaPods trunk), then run `pod install`:
+
+```ruby
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+```
+
+**Android:** add the Sellwild Maven repository to the root `android/build.gradle`:
+
+```groovy
+allprojects {
+    repositories {
+        maven { url "https://maven.sellwild.com/releases" }
+    }
+}
+```
+
+Both platforms also need a Google Mobile Ads app ID; see the [React Native guide](https://sdk.sellwild.com/guide/react-native).
+
+### Android: apps on Kotlin 1.9
 
 If your Android build fails with "incompatible version of Kotlin" errors, add this to your `android/build.gradle`:
 
@@ -32,31 +53,28 @@ This forces transitive dependencies (Prebid Mobile, GMA) to use your app's Kotli
 
 ## Quick Start
 
-```tsx
-import React from 'react';
-import { SafeAreaView } from 'react-native';
-import { SellwildBanner, buildConfig } from '@sellwild/react-native-sdk';
+Sellwild gives you a partner code, an app slug and a zone ID for each standalone banner.
 
-const config = buildConfig({
-  partnerCode: 'your-partner',
-  listingsUrl: 'https://your-cms-or-cache.example.com/listings.json',
-  appBundleId: 'com.yourcompany.yourapp',
-  appStoreUrl: 'https://play.google.com/store/apps/details?id=com.yourcompany.yourapp',
-  prebidServer: {
-    accountId: 'your-account',
-    endpoint: 'https://prebid.sellwild.com/openrtb2/auction',
-    bidders: ['appnexus', 'rubicon', 'ix', 'openx'],
-    timeout: 1500,
-  },
-});
+```tsx
+import React, { useEffect, useState } from 'react';
+import { SafeAreaView } from 'react-native';
+import { configure, SellwildFeed, SellwildBanner, type SellwildConfig } from '@sellwild/react-native-sdk';
 
 export default function App() {
+  const [config, setConfig] = useState<SellwildConfig | null>(null);
+
+  useEffect(() => {
+    configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG').then(setConfig);
+  }, []);
+
+  if (!config) return null;
   return (
-    <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+    <SafeAreaView style={{ flex: 1 }}>
+      <SellwildFeed config={config} style={{ flex: 1 }} />
       <SellwildBanner
         config={config}
-        size="300x250"
-        onImpression={() => console.log('Ad impression')}
+        size="320x50"
+        zoneId="YOUR_ZONE_ID"
         onError={(err) => console.warn('Ad error:', err.message)}
       />
     </SafeAreaView>
@@ -64,13 +82,15 @@ export default function App() {
 }
 ```
 
+Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them.
+
 ## Components
 
-- **`SellwildBanner`** — Display ad (300x250, 320x50, 728x90)
+- **`SellwildBanner`** — Banner ad (320x50, 300x250, 728x90, 300x600, 160x600)
 - **`SellwildFeed`** — All-in-one native feed: listings interleaved with native ads
 - **`SellwildListingCard`** — Individual listing card component
 - **`useSellwildListings`** — Hook for fetching listings data
 
 ## Documentation
 
-Full integration guide: [sdk.sellwild.com](https://sdk.sellwild.com/guide/react-native)
+Full integration guide: [sdk.sellwild.com](https://sdk.sellwild.com/guide/react-native). Support: sdk@sellwild.com.

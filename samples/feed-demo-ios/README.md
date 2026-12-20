@@ -1,7 +1,7 @@
 # SellwildFeed iOS demo
 
-Minimal standalone iOS app that boots `SellwildSDK.configure()` with the
-WeatherBug partner code and renders `SellwildFeed` (SwiftUI) against the live
+Minimal standalone iOS app that boots `SellwildSDK.configure()` with a
+partner code and renders `SellwildFeed` (SwiftUI) against the live
 CDN config + cache listings.
 
 ## Setup

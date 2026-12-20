@@ -2,8 +2,8 @@
 name: native-first-mobile
 description: |
   Activate for any work on the Sellwild mobile SDKs (iOS, Android, React Native)
-  involving listings, ad surfaces, the "all-in-one" widget, or partner integrations
-  (WeatherBug, Sports Merch, Bargain Hunter, Rtings). Enforces our native-only directive,
+  involving listings, ad surfaces, the "all-in-one" widget, or partner app
+  integrations. Enforces our native-only directive,
   the reproduce-before-fix discipline, and the emulator/sim verification loop we hardened
   through SDK 1.3.0–1.3.4. Use whenever a task touches `SellwildAdView`,
   `SellwildAdBanner`, `SellwildFeedView`, `SellwildFeed`, `SellwildNativeAdView`,
