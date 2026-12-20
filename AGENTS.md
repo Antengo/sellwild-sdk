@@ -39,7 +39,7 @@ One page owns each topic on the site; link to it instead of repeating it:
 | `guide/audience-signals.md` | `setExternalUserIds`, `setGeo` |
 | `guide/app-ads-txt.md` | app-ads.txt |
 | `guide/api-reference.md`, `guide/troubleshooting.md`, `guide/changelog.md` | API reference, troubleshooting, versions and upgrading |
-| `guide/requestable-features.md` | Off-by-default options a partner can ask Sellwild to turn on (the internal list, with back-pocket options, is `sellwild-widget` `ops/partner-requests.md`) |
+| `requestable-features.md` (site root; `guide/requestable-features.md` is a stub) | Off-by-default options a partner can ask Sellwild to turn on (the internal list, with back-pocket options, is `sellwild-widget` `ops/partner-requests.md`) |
 | `web/index.md`, `web/javascript.md`, `web/events.md`, `web/amp.md` | Web widget: embed, JavaScript reference, the `sellwild:events` hook and every event, AMP |
 | `web/managed-service.md` | Fully managed service: who does what, ads.txt, own Ad Manager |
 
