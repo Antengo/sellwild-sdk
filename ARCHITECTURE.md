@@ -1,6 +1,6 @@
 # Sellwild SDK architecture
 
-How the SDK works inside, for contributors. Current as of 1.11.2. For how to integrate the SDK in an app, see [sdk.sellwild.com](https://sdk.sellwild.com).
+How the SDK works inside, for contributors. Current as of 1.11.2. For how to integrate the SDK in an app, see [docs.sellwild.com](https://docs.sellwild.com).
 
 ---
 

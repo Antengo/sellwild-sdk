@@ -13,7 +13,7 @@
  *      need Xcode 16+ and a `GADApplicationIdentifier` in Info.plist; Android
  *      apps need `minSdk 23` and a `com.google.android.gms.ads.APPLICATION_ID`
  *      `<meta-data>` entry in AndroidManifest.xml. See the platform guides at
- *      https://sdk.sellwild.com/guide/ios and /guide/android.
+ *      https://docs.sellwild.com/guide/ios and /guide/android.
  *   3. Replace App.tsx with this file.
  *   4. Run: npx react-native run-ios  OR  npx react-native run-android
  *

@@ -62,7 +62,7 @@ export const DocsSlide = () => {
           color: TEXT,
           letterSpacing: -1,
           margin: 0,
-        }}>sdk.sellwild.com</h1>
+        }}>docs.sellwild.com</h1>
         <p style={{ fontSize: 18, color: TEXT_DIM, marginTop: 8 }}>
           iOS, Android, React Native, Flutter — full integration guides
         </p>
@@ -80,7 +80,7 @@ export const DocsSlide = () => {
               <div style={{ ...browserDot, background: '#F59E0B' }} />
               <div style={{ ...browserDot, background: '#22C55E' }} />
             </div>
-            <div style={browserUrl}>sdk.sellwild.com/guide</div>
+            <div style={browserUrl}>docs.sellwild.com/guide</div>
           </div>
           <Img src={staticFile('sellwild-sdk-docs.gif')} style={browserContent} />
         </div>

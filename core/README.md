@@ -15,4 +15,4 @@ This package provides the shared foundation used by [`@sellwild/react-native-sdk
 
 ## Documentation
 
-Full SDK docs: [sdk.sellwild.com](https://sdk.sellwild.com)
+Full SDK docs: [docs.sellwild.com](https://docs.sellwild.com)

@@ -28,7 +28,7 @@ allprojects {
 }
 ```
 
-Both platforms also need a Google Mobile Ads app ID; see the [React Native guide](https://sdk.sellwild.com/guide/react-native).
+Both platforms also need a Google Mobile Ads app ID; see the [React Native guide](https://docs.sellwild.com/guide/react-native).
 
 ### Android: apps on Kotlin 1.9
 
@@ -93,4 +93,4 @@ Sellwild manages ad placements, demand, refresh and similar settings for your ap
 
 ## Documentation
 
-Full integration guide: [sdk.sellwild.com](https://sdk.sellwild.com/guide/react-native). Support: sdk@sellwild.com.
+Full integration guide: [docs.sellwild.com](https://docs.sellwild.com/guide/react-native). Support: sdk@sellwild.com.

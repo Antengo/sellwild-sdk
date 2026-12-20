@@ -2,7 +2,7 @@
 
 ## Docs Site
 
-The docs site is a VitePress static site deployed to S3 + CloudFront at https://sdk.sellwild.com.
+The docs site is a VitePress static site deployed to S3 + CloudFront at https://docs.sellwild.com. Its old address, https://sdk.sellwild.com, redirects there (since 2026-12-21). The S3 bucket keeps the old name, `sdk.sellwild.com`.
 
 ## Prerequisites
 
@@ -37,22 +37,22 @@ aws cloudfront create-invalidation \
 
 Invalidation takes 1-2 minutes to propagate globally.
 
-## Addresses without .html
+## Addresses: docs.sellwild.com, the old sdk.sellwild.com, and no .html
 
-The site is built with `cleanUrls`, so its links look like `/guide/ios`. The S3 website endpoint only serves `guide/ios.html`, so a CloudFront Function, `sdk-sellwild-clean-urls`, adds `.html` to any path whose last part has no dot, and redirects `/guide` and `/web` to `/guide/` and `/web/`. It runs on viewer requests for the default behaviour. Its source is `docs-site/infra/clean-urls.js`; run the commands below from `docs-site`.
+The site is built with `cleanUrls`, so its links look like `/guide/ios`. The S3 website endpoint only serves `guide/ios.html`, so a CloudFront Function, `sdk-sellwild-clean-urls`, first sends any request for `sdk.sellwild.com` to the same path and query on `docs.sellwild.com` (301), then adds `.html` to any path whose last part has no dot, and redirects `/guide` and `/web` to `/guide/` and `/web/`. It runs on viewer requests for the default behaviour. Its source is `docs-site/infra/clean-urls.js`; run the commands below from `docs-site`.
 
 To change it, edit the file, then update and publish the function. The local AWS CLI v2.0 has no CloudFront Functions commands; use a current CLI or boto3:
 
 ```bash
 aws cloudfront describe-function --name sdk-sellwild-clean-urls   # note the ETag
 aws cloudfront update-function --name sdk-sellwild-clean-urls --if-match <ETag> \
-  --function-config '{"Comment":"sdk.sellwild.com: add .html to extensionless paths","Runtime":"cloudfront-js-2.0"}' \
+  --function-config '{"Comment":"Docs site: sdk.sellwild.com to docs.sellwild.com, add .html to extensionless paths","Runtime":"cloudfront-js-2.0"}' \
   --function-code fileb://infra/clean-urls.js
 aws cloudfront test-function --name sdk-sellwild-clean-urls --if-match <new ETag> --event-object fileb://<event>.json
 aws cloudfront publish-function --name sdk-sellwild-clean-urls --if-match <new ETag>
 ```
 
-To turn it off, remove the function association from the distribution's default cache behaviour. Old `.html` addresses keep working either way.
+To turn it off, remove the function association from the distribution's default cache behaviour. `sdk.sellwild.com` then serves the site again instead of redirecting, and `.html` addresses keep working either way.
 
 ## One-liner
 
@@ -70,9 +70,11 @@ aws cloudfront create-invalidation --distribution-id E2I8MYVEM6ZX5R --paths "/*"
 | CloudFront Distribution | `E2I8MYVEM6ZX5R` |
 | CloudFront Function | `sdk-sellwild-clean-urls` (viewer request), source `docs-site/infra/clean-urls.js` |
 | CloudFront Domain | `d3dsg4mdklzb65.cloudfront.net` |
-| ACM Certificate | `arn:aws:acm:us-east-1:457870823482:certificate/98b905b8-c410-4280-b3b9-c32aa5b0dc8a` |
+| ACM Certificate (old, unused) | `arn:aws:acm:us-east-1:457870823482:certificate/98b905b8-c410-4280-b3b9-c32aa5b0dc8a` |
 | Route53 Zone | `Z3G3982AWLHGHP` (sellwild.com) |
-| DNS | `sdk.sellwild.com` CNAME → CloudFront |
+| Aliases | `docs.sellwild.com` (the site), `sdk.sellwild.com` (redirects) |
+| Certificate in use | The `*.sellwild.com` wildcard, `arn:aws:acm:us-east-1:457870823482:certificate/451b15b8-7eff-4830-bfaf-b4cecba64382`, since 2026-12-21. The certificate above is no longer attached |
+| DNS | `docs.sellwild.com`: Route 53 alias A and AAAA → CloudFront. `sdk.sellwild.com`: CNAME → CloudFront |
 
 ## Local Development
 
