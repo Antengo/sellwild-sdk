@@ -1,9 +1,9 @@
 # Ad events
 
-Banners and the feed tell your app what happened to each ad: a creative rendered, the user tapped it, no ad came back, a house ad filled the slot, or a creative was blocked. This page lists every callback on every platform and what it means.
+Every callback banners and the feed send, on every platform, and what each one means.
 
 ::: warning Impression callbacks are not billing counts
-The "impression" callbacks fire when an ad creative **renders** in the slot. They are not viewable impressions and not billable impressions, and their count will not match your revenue. Your revenue reporting comes from Sellwild. Use these callbacks for your own analytics, debugging and layout.
+The "impression" callbacks fire when an ad creative **renders** in the slot. They are not viewable or billable impressions, so their count won't match your revenue, which Sellwild reports. Use them for your own analytics, debugging and layout.
 :::
 
 ## Banner callbacks
@@ -18,7 +18,7 @@ The "impression" callbacks fire when an ad creative **renders** in the slot. The
 | House ad shown | `sellwildAdView(_:didRecordHouseImpressionForZoneId:)` | none | `onHouseAdImpression(adView, zoneId)` | `onHouseImpression(zoneId)` |
 | Blocked | `sellwildAdView(_:didBlockAdForZoneId:)` | none | `onAdBlocked(adView, zoneId)` | `onBlocked(zoneId)` |
 
-All callbacks arrive on the main thread. On iOS and Android every method is optional; implement only what you need. Signatures are in the [API reference](/guide/api-reference#banner).
+Callbacks arrive on the main thread. On iOS and Android every method is optional. Signatures are in the [API reference](/guide/api-reference#banner).
 
 ## Feed callbacks
 
@@ -30,29 +30,29 @@ All callbacks arrive on the main thread. On iOS and Android every method is opti
 | Listing tapped | `sellwildFeed(_:didTapListing:) -> Bool` | `onListingTap` (returns Bool) | `onListingTap(listing): Boolean` | `onListingTap` (returns Boolean) | `onListingTap(listing)` with `consumeListingTaps` |
 | Listings fetched | `sellwildFeedDidLoad(_:)` | `onLoad` | `onLoad()` | `onLoad` | `onLoad()` |
 | Listings bound, with count | `sellwildFeed(_:didBecomeReadyWithListingCount:)` | none | `onFeedReady(listingCount)` | none | `onFeedReady(listingCount)` |
-| Listings fetch failed | `sellwildFeed(_:didFailWithError:)` (String) | `onError` (String) | `onError(message)` | `onError` (String) | `onError(error)` |
+| Error | `sellwildFeed(_:didFailWithError:)` (String) | `onError` (String) | `onError(message)` | `onError` (String) | `onError(error)` |
 | Content height changed | `sellwildFeed(_:didChangeContentHeight:)` (points) | none | `onContentHeightChanged(feedView, heightDp)` | none | `onContentSizeChange({ height })` |
 
-Feed ad rows that get no ad don't report a failure to your app; the feed handles them itself. The feed's error callback is about the listings fetch. If that fetch fails, the feed still shows its ad rows.
+The feed's error callback reports a failed listings fetch (on Android, also a listing link that couldn't open). The feed still shows its ad rows. Ad rows that get no ad don't report an error; the feed fills or hides them itself.
 
 ## What each event means
 
 | Event | When it fires | Paid? |
 |---|---|---|
-| **Loaded** | A creative was received and placed in the slot. Fires together with the rendered event. | See below. |
-| **Rendered ("impression")** | A creative rendered in the slot, after each successful load or refresh. It does not mean the ad was viewable, and it is not counted the way buyers or Sellwild count billable impressions. | Not a billing signal. Paid revenue is reported by Sellwild. |
+| **Loaded** | A creative was received and placed in the slot. Fires together with the rendered event. | Same as rendered. |
+| **Rendered ("impression")** | A creative rendered in the slot, after each successful load or refresh. Not a viewability or billing event. | Not a billing signal. |
 | **Rendered size** | Every render, with the size of the creative that actually showed. It can differ from the size you asked for. See [Ad sizes and layout](/guide/ad-sizes). | n/a |
 | **Clicked** | The user tapped the ad. | n/a |
-| **Failed** | No ad came back, or an error stopped the request. Also fires straight away when a banner has no zone ID, since it can't request an ad without one. | No. |
-| **House ad shown** | No paid ad won, and a Sellwild house ad (for example a marketplace listing promotion) is now visible in the slot. | No. A house ad is unpaid Sellwild fill. Count it separately from rendered ads. |
-| **Blocked** | Ad-quality scanning blocked the creative after it rendered. The SDK replaces it with a house ad and may request a new ad. You don't need to do anything. Only happens if Sellwild has turned scanning on for your app. | No. |
-| **Content height** | The feed's total height changed, for example after listings or an ad loaded. Use it to size the feed when it sits inside your own scroll view. | n/a |
+| **Failed** | No ad came back, or an error stopped the request. Also fires at once when a banner has no zone ID. | No. |
+| **House ad shown** | No paid ad won, and a Sellwild house ad (for example a marketplace listing) is visible in the slot. | No. Unpaid Sellwild fill; count it separately. |
+| **Blocked** | Ad-quality scanning blocked the creative after it rendered. The SDK shows a house ad and may request a new ad; you don't need to act. Only when Sellwild has turned scanning on for your app. | No. |
+| **Content height** | The feed's total height changed, for example after listings or an ad loaded. Use it to size the feed inside your own scroll view. | n/a |
 
-Every zone-ID callback passes the zone the ad belongs to, so you can tell slots apart.
+Callbacks that pass a zone ID tell you which slot the event belongs to.
 
 ## Wiring analytics
 
-Send the events to your own analytics. Keep rendered ads and house ads as separate events.
+Keep rendered ads and house ads as separate events.
 
 ### iOS (UIKit)
 

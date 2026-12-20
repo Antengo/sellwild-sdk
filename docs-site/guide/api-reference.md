@@ -1,14 +1,14 @@
 # API reference
 
-The public API you use to integrate the Sellwild SDK 1.11.2, by platform. For what each callback means, see [Ad events](/guide/ad-events). For sizing, see [Ad sizes and layout](/guide/ad-sizes).
+The integration API of Sellwild SDK 1.11.2, by platform. What each callback means is in [Ad events](/guide/ad-events); sizing is in [Ad sizes and layout](/guide/ad-sizes).
 
-Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them. The SDK has other public types and fields that exist for Sellwild's own use. Don't set them: they are not covered here and can change without notice.
+Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them. Public types and fields not listed here are for Sellwild's own use and can change without notice. Don't set them.
 
 ## configure
 
-Call `configure` once at app start, before you show a feed or a banner. It downloads your app's settings from `https://widget.sellwild.com/app/{partnerCode}/{slug}.json`, starts the ad stack, and returns a `SellwildConfig` that you pass to every view.
+Call `configure` once at app start, before you show a feed or a banner. It downloads your app's settings from `https://widget.sellwild.com/app/{partnerCode}/{slug}.json`, starts the ad SDKs, and returns the `SellwildConfig` you pass to every view.
 
-It never throws. If the download fails, the native SDKs use the last copy saved on the device; with no saved copy, they return defaults that have no ad placements, so no ads load until a later `configure` succeeds.
+It never throws. If the download fails, iOS and Android use the last copy saved on the device. With no saved copy, they return defaults with no ad placements, so no ads load until a later `configure` succeeds.
 
 ::: code-group
 
@@ -217,11 +217,11 @@ The composable calls `setup` and `load` for you. For house-ad, ready or content-
 | `onHouseAdImpression` | `(zoneId: string) => void` | An ad row showed a house ad. |
 | `onAdClicked` | `(zoneId: string) => void` | An ad row was tapped. |
 | `onContentSizeChange` | `(e: { width?: number; height: number }) => void` | The content height changed. |
-| `onError` | `(error: Error) => void` | The listings fetch failed. |
+| `onError` | `(error: Error) => void` | The listings fetch failed, or another feed error. |
 
 ## Banner
 
-A single ad slot. Every banner needs a `zoneId`: the zone ID Sellwild gives you for that slot (see [Before you start](/guide/before-you-start)). The parameter is optional in the signatures, but without a zone ID the banner requests no ad and reports a failure straight away.
+A single ad slot. Every banner needs the `zoneId` Sellwild gives you for that slot (see [Before you start](/guide/before-you-start)). The parameter is optional in the native signatures, but without it the banner requests no ad and reports a failure at once.
 
 ### iOS: SellwildAdView (UIKit)
 
@@ -335,7 +335,7 @@ AndroidView(
 | Prop | Type | Description |
 |---|---|---|
 | `config` | `SellwildConfig` | Required. From `configure`. |
-| `size` | `AdSize` | Required. One of the five sizes below. |
+| `size` | `AdSize` | Required. One of the five [sizes](#adsize). |
 | `zoneId` | `string \| number` | Required. Your zone ID. |
 | `style` | `ViewStyle` | Extra style for the slot. The SDK sets its width and height. |
 | `onImpression` | `() => void` | A creative rendered. |
@@ -348,15 +348,7 @@ The banner loads when it mounts, resizes itself to the ad that renders, and is r
 
 ## AdSize
 
-| Size | iOS (`AdSize`) | Android (`AdSize`) | React Native |
-|---|---|---|---|
-| 320x50 | `.banner320x50` | `BANNER_320x50` | `'320x50'` |
-| 300x250 | `.mrec300x250` | `MREC_300x250` | `'300x250'` |
-| 728x90 | `.leaderboard728x90` | `LEADERBOARD_728x90` | `'728x90'` |
-| 300x600 | `.halfPage300x600` | `HALF_PAGE_300x600` | `'300x600'` |
-| 160x600 | `.wideSkyscraper160x600` | `WIDE_SKYSCRAPER_160x600` | `'160x600'` |
-
-The React Native `AdSize` type also lists `'1x1'`. It is not supported; don't use it.
+The five sizes and their names on each platform are in [Ad sizes and layout](/guide/ad-sizes#the-five-sizes). The React Native `AdSize` type also lists `'1x1'`; it is not supported, so don't use it.
 
 ## setExternalUserIds
 
@@ -402,7 +394,7 @@ interface SellwildEidUid { id: string; atype: number; ext?: Record<string, unkno
 
 ## setGeo
 
-Sets or updates the user's location for later ad requests and the listings feed. Use it when the location becomes known or changes after `configure`; for a value you know at start, set `geo` in `overrides`. Pass `nil`/`null` to clear. See [Audience signals](/guide/audience-signals).
+Sets the user's location for later ad requests. Use it when the location becomes known or changes after `configure`; for a value you know at start, set `geo` in `overrides`. Pass `nil`/`null` to clear. See [Audience signals](/guide/audience-signals).
 
 ::: code-group
 

@@ -14,21 +14,19 @@ Check the two strings against what Sellwild sent you; they are case-sensitive. T
 https://widget.sellwild.com/app/YOUR_PARTNER_CODE/YOUR_APP_SLUG.json
 ```
 
-If it doesn't return JSON, ask Sellwild to check your app's setup.
-
-Make sure your app waits for `configure()` to finish and passes the config it returns to your views.
+If it doesn't return JSON, ask Sellwild to check your app's setup. Also make sure your app waits for `configure()` and passes the config it returns to your views.
 
 ### Banner has no zone ID
 
-A banner without a `zoneId` requests no ad. Its failure callback fires straight away, with a message saying it has no zone ID (on iOS, `SellwildAdError.missingZoneIdForPrebidOnly`). Pass the zone ID Sellwild gave you for that slot to `SellwildAdView(config:adSize:zoneId:)`, `setup(config, adSize, zoneId)` or `<SellwildBanner zoneId=…>`. See [Before you start](/guide/before-you-start). The feed doesn't need zone IDs.
+A banner without a `zoneId` requests no ad. Its failure callback fires at once, with a message saying it has no zone ID (on iOS, `SellwildAdError.missingZoneIdForPrebidOnly`). Pass the zone ID Sellwild gave you for that slot to `SellwildAdView(config:adSize:zoneId:)`, `setup(config, adSize, zoneId)` or `<SellwildBanner zoneId=…>`. The feed doesn't need zone IDs.
 
 ### Ads load before consent is stored
 
-The SDK reads the consent your consent tool (CMP) stores on the device, when each ad is requested. If a banner or feed loads before the consent tool has stored its result, that request goes out without consent, and in regions that need consent, demand partners may not bid on it. Show the consent prompt and wait for it to finish before you show ads on the first screen. See [Privacy and consent](/guide/privacy).
+The SDK reads the consent your consent tool stores on the device each time it requests an ad. A request made before the consent tool has stored its result goes out without consent, and where consent is required, demand partners may not bid on it. Wait for the consent prompt to finish before you show ads on the first screen. See [Privacy and consent](/guide/privacy).
 
 ### No ad won
 
-Sometimes no demand partner bids, and the failure callback fires with a no-fill message. If Sellwild has house ads on for your app, a house ad shows instead and the house-ad callback fires. This is normal now and then. If it happens on every request, check the items above, then [contact Sellwild](#contact-sellwild).
+Sometimes no demand partner bids, and the failure callback fires. If Sellwild has house ads on for your app, a house ad shows and the house-ad callback fires. This is normal now and then. If it happens on every request, check the items above, then [contact Sellwild](#contact-sellwild).
 
 ## The app crashes at launch
 
@@ -105,7 +103,7 @@ The build also needs JDK 17.
 
 ### Android: R8 or ProGuard
 
-The SDK ships its own keep rules, which R8 applies automatically. You don't need to add any. If a release build behaves differently from a debug build, send us the details (see [Contact Sellwild](#contact-sellwild)).
+The SDK ships its own keep rules, which R8 applies automatically; you don't need to add any. If a release build behaves differently from a debug build, [contact Sellwild](#contact-sellwild).
 
 ## Turn on debug logging
 
@@ -140,8 +138,6 @@ With `debug` on:
 - The ad auction library logs at debug level: each ad request and its result.
 - On Android, the SDK also logs each banner render, failure and missing ad size to Logcat under the tags `SellwildAdView` and `SellwildNativeAdView`.
 - On iOS, read the Xcode console and filter for `Sellwild`. The feed logs its listings fetch there even with `debug` off.
-
-Turn it off for release builds.
 
 ## Contact Sellwild
 

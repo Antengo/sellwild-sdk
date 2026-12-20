@@ -37,7 +37,7 @@
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Adds app, device, advertising ID and location if allowed</span>
+              <span>Adds app and device data, and the advertising ID and location when allowed</span>
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
@@ -69,7 +69,7 @@
     <div class="layer">
       <div class="layer-label">
         <span>Sellwild (prebid.sellwild.com, events.sellwild.com)</span>
-        <span class="node-badge active">Live</span>
+        <span class="node-badge active">HTTPS</span>
       </div>
 
       <div class="layer-row">
@@ -137,12 +137,12 @@
 <script setup lang="ts">
 const dataFields = [
   { name: 'App', desc: 'bundle ID, store URL' },
-  { name: 'Device', desc: 'make, model, OS, screen, language' },
+  { name: 'Device', desc: 'make, model, OS, screen, language, IP' },
   { name: 'Ad slot', desc: 'sizes' },
   { name: 'Consent', desc: 'from your CMP' },
-  { name: 'IDFA / GAID', desc: 'if available and allowed' },
+  { name: 'IDFA / GAID', desc: 'if consent allows' },
   { name: 'IDFV', desc: 'iOS, when no IDFA' },
-  { name: 'Location', desc: 'if available' },
+  { name: 'Location', desc: 'if permitted, IP region, or setGeo' },
   { name: 'User IDs', desc: 'only ones you pass' },
 ]
 

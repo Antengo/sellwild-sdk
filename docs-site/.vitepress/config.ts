@@ -32,7 +32,21 @@ export default defineConfig({
           text: 'Web widget',
           items: [
             { text: 'Add the web widget', link: '/web/' },
+            { text: 'JavaScript reference', link: '/web/javascript' },
             { text: 'Web ad events', link: '/web/events' },
+            { text: 'AMP pages', link: '/web/amp' },
+          ],
+        },
+        {
+          text: 'Managed service',
+          items: [
+            { text: 'Fully managed service', link: '/web/managed-service' },
+          ],
+        },
+        {
+          text: 'More',
+          items: [
+            { text: 'Features you can ask for', link: '/guide/requestable-features' },
           ],
         },
         {
@@ -80,6 +94,7 @@ export default defineConfig({
           items: [
             { text: 'API reference', link: '/guide/api-reference' },
             { text: 'Troubleshooting', link: '/guide/troubleshooting' },
+            { text: 'Features you can ask for', link: '/guide/requestable-features' },
             { text: 'Changelog and upgrading', link: '/guide/changelog' },
           ],
         },

@@ -1,6 +1,6 @@
 # iOS
 
-This guide covers everything you need to add the Sellwild SDK to an iOS app: install, set up `Info.plist`, configure, and show a feed or banners. For the shortest path, see [Quick start](/guide/quick-start).
+Add the Sellwild SDK to an iOS app: install, set up `Info.plist`, configure, and show a feed or banners. For the shortest path, see [Quick start](/guide/quick-start).
 
 ## Requirements
 
@@ -37,11 +37,9 @@ targets: [
 ]
 ```
 
-Xcode resolves the SDK's dependencies, including Google Mobile Ads, for you.
-
 ### CocoaPods
 
-Add all three lines to your `Podfile`:
+Add all three pods to your `Podfile`:
 
 ```ruby
 platform :ios, '15.0'
@@ -57,26 +55,24 @@ end
 
 Then run `pod install` and open the `.xcworkspace`.
 
-Why the `:git` and `:tag` lines: the CocoaPods trunk stopped accepting new versions, so these releases are only available from their Git tags. A plain `pod 'SellwildSDK'` installs an old version. To upgrade, change the tags to the versions in the [changelog](/guide/changelog). Google Mobile Ads still comes from the trunk as usual.
-
-`:linkage => :static` is needed because Google Mobile Ads ships as a static framework.
+These versions are available only from their Git tags, not from the CocoaPods trunk, so keep the `:git` and `:tag` lines. A plain `pod 'SellwildSDK'` installs an old version. To upgrade, change the tags; see the [changelog](/guide/changelog).
 
 ## Info.plist
 
 ### GADApplicationIdentifier (required)
 
-The SDK renders ads with Google Mobile Ads, and starts it when you call `configure()`. Google Mobile Ads needs your app ID:
+The SDK renders ads with Google Mobile Ads, which `configure()` starts. Google Mobile Ads needs your app ID:
 
 ```xml
 <key>GADApplicationIdentifier</key>
 <string>ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY</string>
 ```
 
-Use the AdMob or Ad Manager app ID you already have for this app. If Sellwild runs your Ad Manager setup, Sellwild gives you the ID. Without it, Google Mobile Ads stops the app when it starts.
+Use the AdMob or Ad Manager app ID you already have for this app, or the one your Sellwild contact gives you. Without it, Google Mobile Ads crashes the app when it starts.
 
 ### SKAdNetworkItems (recommended)
 
-Advertisers that run app-install campaigns need SKAdNetwork IDs in the bid request. Ask Sellwild for the current list and add it next to any IDs you already list for other ad SDKs:
+Advertisers running app-install campaigns need SKAdNetwork IDs. Ask Sellwild for the current list and add it next to any IDs you already have for other ad SDKs:
 
 ```xml
 <key>SKAdNetworkItems</key>
@@ -89,17 +85,17 @@ Advertisers that run app-install campaigns need SKAdNetwork IDs in the bid reque
 </array>
 ```
 
-The SDK sends these only when it knows your App Store URL (`appStoreUrl`, set by Sellwild or in [`configure()`](#configure)).
+The SDK sends SKAdNetwork data only when it knows your App Store URL (`appStoreUrl`, set by Sellwild or in [`configure()`](#configure)).
 
 ### NSUserTrackingUsageDescription (only if your app asks for tracking)
 
-The SDK never shows the App Tracking Transparency prompt. Add this key only if your app shows the prompt itself. See [Privacy and consent](/guide/privacy).
+The SDK never shows the App Tracking Transparency prompt. Add this key only if your app shows it. See [Privacy and consent](/guide/privacy).
 
-The SDK uses HTTPS for all its traffic. It needs no App Transport Security exceptions.
+The SDK uses HTTPS for all its traffic, so it needs no App Transport Security exceptions.
 
 ## Configure
 
-Call `SellwildSDK.configure` once, early, for example when your app starts. It downloads your app's settings from Sellwild and starts the ad SDKs. Keep the returned `SellwildConfig` and pass it to every Sellwild view.
+Call `SellwildSDK.configure` once, early. It downloads your app's settings from Sellwild and starts the ad SDKs. Keep the returned `SellwildConfig` and pass it to every Sellwild view.
 
 ```swift
 let config = await SellwildSDK.configure(
@@ -118,16 +114,16 @@ The closure is optional. Use it to set values your app knows:
 
 | Field | What it does |
 |---|---|
-| `appStoreUrl` | Your App Store URL. Usually set by Sellwild. On iOS, ad requests identify your app by the numeric App Store ID in this URL, or by your app's own bundle ID when there is no URL, so you don't need to set a bundle ID. |
+| `appStoreUrl` | Your App Store URL. Usually set by Sellwild. Ad requests identify your app by the numeric App Store ID in this URL, or by your bundle ID when there is no URL. |
 | `geo` | The user's location, if your app knows it. See [Audience signals](/guide/audience-signals). |
-| `debug` | Turns on detailed logs. See [Debug mode](#debug-mode). |
+| `debug` | Logs ad requests in detail to the Xcode console. Turn it off in release builds. |
 
 Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them.
 
-`configure` never throws. It waits up to `timeout` seconds (5 by default) for the download. If it can't reach Sellwild:
+`configure` never throws. It waits up to `timeout` seconds (default 5) for the download. If it can't reach Sellwild:
 
-- It uses the settings it saved the last time it succeeded, so ads keep working offline.
-- On a first launch with no network, it returns defaults. Defaults have no ad placements, so no ads load until a later `configure` call succeeds.
+- It uses the settings it saved after the last successful download.
+- If there are none yet (a first launch with no network), it returns defaults. The feed then shows listings but no ads until a later `configure` succeeds.
 - If Sellwild has removed your app's settings, it deletes the saved copy and returns defaults.
 
 ## Marketplace feed
@@ -175,7 +171,7 @@ final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
 }
 ```
 
-Every delegate method is optional. `load()` fetches listings and draws the feed; call `refresh()` to fetch again. Users can also pull to refresh.
+Every delegate method is optional. `load()` fetches listings and draws the feed; `refresh()` fetches again. Users can also pull to refresh.
 
 ### SwiftUI
 
@@ -199,73 +195,11 @@ struct MarketplaceView: View {
 }
 ```
 
-Pass the callbacks in this order: `onListingTap`, `onAdImpression`, `onAdClicked`, `onLoad`, `onError`. Each is optional. `SellwildFeed` calls `load()` for you. For the content-height, ready and house-ad callbacks, use `SellwildFeedView` in UIKit.
+`SellwildFeed` calls `load()` for you. Its callbacks are all optional and must be passed in this order: `onListingTap`, `onAdImpression`, `onAdClicked`, `onLoad`, `onError`. For the ready, content-height and house-ad callbacks, use `SellwildFeedView`.
 
 ### Inside a scroll view
 
-To show the feed as part of a longer scrolling screen, turn off the feed's own scrolling. The feed then sizes itself to its full height, so Auto Layout can place it in a stack view:
-
-```swift
-import UIKit
-import SellwildSDK
-
-final class ArticleViewController: UIViewController, SellwildFeedViewDelegate {
-    private let config: SellwildConfig
-    private let scrollView = UIScrollView()
-    private let stack = UIStackView()
-
-    init(config: SellwildConfig) {
-        self.config = config
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        stack.axis = .vertical
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(scrollView)
-        scrollView.addSubview(stack)
-        NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
-            stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-        ])
-
-        let article = UILabel()
-        article.numberOfLines = 0
-        article.text = "Your content"
-        stack.addArrangedSubview(article)
-
-        let feed = SellwildFeedView(config: config)
-        feed.scrollEnabled = false
-        feed.delegate = self
-        stack.addArrangedSubview(feed)
-        feed.load()
-    }
-
-    // Only needed if you size the feed's container yourself instead of with Auto Layout.
-    func sellwildFeed(_ feed: SellwildFeedView, didChangeContentHeight height: CGFloat) {
-        print("Feed height is now \(height) pt")
-    }
-}
-```
-
-With `scrollEnabled = false`:
-
-- The feed draws every row at once, so use it for a feed of moderate length.
-- Pull to refresh is off. Call `refresh()` from your own control if you need it.
-- `contentHeight` returns the current height, and `sellwildFeed(_:didChangeContentHeight:)` reports each change, in points.
-
-More on sizing: [Ad sizes and layout](/guide/ad-sizes).
+To show the feed as part of a longer scrolling screen, set `feed.scrollEnabled = false` and add it to a stack view inside your `UIScrollView`. The feed then sizes itself to its content with Auto Layout, and pull to refresh is off. Code and details: [Ad sizes and layout: Feed inside a scroll view](/guide/ad-sizes#feed-inside-a-scroll-view).
 
 ## Banners
 
@@ -344,7 +278,7 @@ struct ArticleBanner: View {
 }
 ```
 
-`SellwildAdBanner` calls `load()` for you. It offers only the impression and error callbacks; for the others, use `SellwildAdView`.
+`SellwildAdBanner` calls `load()` for you. It has only the impression and error callbacks; for the others, use `SellwildAdView`.
 
 ## Listing taps
 
@@ -359,7 +293,7 @@ func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListi
 }
 ```
 
-`tapURL(partnerCode:bhTag:)` builds the same link the SDK would open. In SwiftUI, return `true` or `false` from `onListingTap`.
+`tapURL(partnerCode:bhTag:)` builds the link the SDK would open. In SwiftUI, return `true` or `false` from `onListingTap`.
 
 ## Your own listing UI
 
@@ -378,50 +312,37 @@ func loadListings(config: SellwildConfig) async {
 }
 ```
 
-A completion-handler version, `fetchListings(config:completion:)`, is also available. Each `SellwildListing` has `id`, `title`, `price`, `currency`, `photos`, `user` and more; `displayPrice` and `primaryPhoto` are shortcuts. A photo `url` can be an `https` URL or a `data:` URI, so handle both. Open taps with `tapURL(partnerCode:bhTag:)` as above. Full list: [API reference](/guide/api-reference).
+There is also a completion-handler version, `fetchListings(config:completion:)`. Each `SellwildListing` has `id`, `title`, `price`, `currency`, `photos`, `user` and more; `displayPrice` and `primaryPhoto` are shortcuts. A photo `url` can be an `https` URL or a `data:` URI, so handle both. Open taps with `tapURL(partnerCode:bhTag:)`. Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them. Full list: [API reference](/guide/api-reference).
 
 ## Lifecycle
 
 Banners may refresh on a schedule Sellwild sets.
 
-- `pause()` stops refresh and keeps the current ad on screen. `resume()` starts it again. Call them when a screen with a banner goes out of view and comes back, as in the [UIKit banner example](#uikit-1).
-- A banner removed from the window pauses by itself and resumes when it is added again. The ads inside the feed work the same way as they scroll in and out.
-- There is no `destroy()` on iOS. Remove the view and release it to stop it.
+- `pause()` stops refresh and keeps the current ad on screen; `resume()` starts it again. Call them when a screen with a banner goes out of view and comes back, as in the [UIKit banner example](#uikit-1).
+- A banner removed from the window pauses by itself and resumes when it is added again. Ads inside the feed do the same as they scroll in and out.
+- There is no `destroy()` on iOS. Remove the view and release it.
 
 ## Callbacks
 
-| `SellwildAdViewDelegate` (banner) | `SellwildFeedViewDelegate` (feed) | Fires when |
-|---|---|---|
-| `sellwildAdViewDidLoad(_:)` | `sellwildFeedDidLoad(_:)` | The banner loaded an ad, or the feed finished fetching (also when it found no listings) |
-| | `sellwildFeed(_:didBecomeReadyWithListingCount:)` | The feed has its listings; `0` means it is empty |
-| `sellwildAdView(_:didReceiveImpressionForZoneId:)` | `sellwildFeed(_:didRecordAdImpressionForZoneId:)` | An ad creative rendered. Not a billing or viewability count |
-| `sellwildAdViewDidRecordClick(_:)` | `sellwildFeed(_:didRecordAdClickForZoneId:)` | The user tapped an ad |
-| `sellwildAdView(_:didRecordHouseImpressionForZoneId:)` | `sellwildFeed(_:didRecordHouseAdImpressionForZoneId:)` | No paid ad won, and a Sellwild house ad filled the slot. Unpaid |
-| `sellwildAdView(_:didBlockAdForZoneId:)` | | Ad-quality scanning blocked the creative and replaced it |
-| `sellwildAdView(_:didRenderWithSize:)` | `sellwildFeed(_:didChangeContentHeight:)` | The ad's actual size, or the feed's new height, in points |
-| `sellwildAdView(_:didFailWithError:)` | `sellwildFeed(_:didFailWithError:)` | No ad, or the feed couldn't load |
+Banner (`SellwildAdViewDelegate`): `sellwildAdViewDidLoad`, `didReceiveImpressionForZoneId`, `sellwildAdViewDidRecordClick`, `didFailWithError`, `didRenderWithSize`, `didRecordHouseImpressionForZoneId`, `didBlockAdForZoneId`.
 
-What each event means on every platform, and how to report them: [Ad events](/guide/ad-events).
+Feed (`SellwildFeedViewDelegate`): `didTapListing`, `sellwildFeedDidLoad`, `didBecomeReadyWithListingCount`, `didRecordAdImpressionForZoneId`, `didRecordAdClickForZoneId`, `didRecordHouseAdImpressionForZoneId`, `didFailWithError`, `didChangeContentHeight`.
+
+Every method is optional. Impression callbacks fire when an ad creative renders; they are not billing or viewability counts. House-ad callbacks mean an unpaid Sellwild fill. When each one fires: [Ad events](/guide/ad-events).
 
 ## Privacy
 
-- The SDK reads the consent your consent tool stores on the device. Ask for consent before you load ads where the law requires it.
-- The SDK never shows the App Tracking Transparency prompt or asks for location. If your app already has those permissions and consent allows it, ad requests include the advertising identifier or location.
-- What the SDK collects, stores and sends, your App Privacy answers and the privacy manifest: [Privacy and consent](/guide/privacy).
-
-## Debug mode
-
-Set `debug` in the `configure` closure, as in [Configure](#configure), to get detailed ad-request logs in the Xcode console. Turn it off in release builds.
+The SDK reads the consent your consent tool stores on the device, and never shows the App Tracking Transparency or location prompts. What it collects and sends, your App Privacy answers and the privacy manifest: [Privacy and consent](/guide/privacy).
 
 ## Troubleshooting
 
 | Problem | What to check |
 |---|---|
-| The app stops at launch with a Google Mobile Ads error | Add [`GADApplicationIdentifier`](#gadapplicationidentifier-required) to `Info.plist`. |
+| The app crashes with a Google Mobile Ads error | Add [`GADApplicationIdentifier`](#gadapplicationidentifier-required) to `Info.plist`. |
 | `pod install` finds an old SellwildSDK, or can't find 1.11.2 | Use the [`:git` and `:tag` lines](#cocoapods) for all three pods. |
 | A banner fails with an error about a missing zone ID | Pass the zone ID Sellwild gave you: `SellwildAdView(config:adSize:zoneId:)`. |
-| No ads on first launch without network, then ads later | Expected: `configure` returned defaults. Ads load after a later `configure` succeeds. See [Configure](#configure). |
+| The feed has no ads on a first launch without network | Expected: `configure` returned defaults. Ads appear after a later `configure` succeeds. See [Configure](#configure). |
 | The feed is empty (`didBecomeReadyWithListingCount` reports `0`) | Check the partner code and slug. If they're right, contact Sellwild. |
-| The feed has zero height inside a scroll view | Set `scrollEnabled = false` and give it width constraints, or size it from `didChangeContentHeight`. See [Inside a scroll view](#inside-a-scroll-view). |
+| The feed has zero height inside a scroll view | Set `scrollEnabled = false`. See [Inside a scroll view](#inside-a-scroll-view). |
 
 More: [Troubleshooting](/guide/troubleshooting). Questions: [sdk@sellwild.com](mailto:sdk@sellwild.com).

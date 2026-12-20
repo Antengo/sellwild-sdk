@@ -1,7 +1,5 @@
 # Ad sizes and layout
 
-How big each ad slot is, when a slot shows a different size, and how to lay out banners and the feed.
-
 ## The five sizes
 
 | Size | Common name | iOS | Android | React Native |
@@ -12,11 +10,11 @@ How big each ad slot is, when a slot shows a different size, and how to lay out 
 | 300x600 | Half page | `.halfPage300x600` | `AdSize.HALF_PAGE_300x600` | `'300x600'` |
 | 160x600 | Wide skyscraper | `.wideSkyscraper160x600` | `AdSize.WIDE_SKYSCRAPER_160x600` | `'160x600'` |
 
-Sizes are in points on iOS and dp on Android and React Native. 728x90 is wider than a phone screen; use it on tablets. The size you pass is the slot's main size. Which zone and size to use for each slot is agreed with Sellwild.
+Sizes are in points on iOS and dp on Android and React Native. 728x90 is wider than a phone screen; use it on tablets. The size you pass is the slot's main size. Use the size Sellwild agreed for each zone.
 
 ## When a slot shows another size
 
-Sellwild can let a slot accept more sizes than the one you ask for, so the slot still fills when the main size doesn't. For example, a 300x250 slot may show a 320x50 ad. A slot can also show an in-banner video or a native ad layout whose height differs from the main size, if Sellwild has turned those on for your app.
+Sellwild can let a slot accept more sizes than its main size, so it still fills when the main size doesn't. For example, a 300x250 slot may show a 320x50 ad. If Sellwild has turned them on, a slot can also show an in-banner video or a native ad layout of a different height.
 
 The SDK reports the size that actually rendered, on every render:
 
@@ -26,7 +24,7 @@ The SDK reports the size that actually rendered, on every render:
 | Android | `onAdResize(adView, width, height)` | dp |
 | React Native | none needed: `<SellwildBanner>` resizes itself | dp |
 
-Before the first ad renders, each banner reserves the largest width and the largest height of all the sizes its slot may show, so a wider ad isn't cut off. When an ad renders, the SDK fits the ad view to it.
+Before the first ad renders, a banner reserves the largest width and height of all the sizes its slot may show, so no ad is cut off. When an ad renders, the SDK fits the view to it.
 
 ## Sizing a banner container
 
@@ -76,13 +74,11 @@ override fun onAdResize(adView: SellwildAdView, width: Int, height: Int) {
 
 ## The feed
 
-The feed's ad rows are 300x250 or 320x50, as set by Sellwild. Each row resizes to the ad that renders; you don't need to do anything.
-
-By default the feed scrolls by itself, so give it the full screen or a fixed-height container.
+The feed's ad rows are 300x250 or 320x50, as Sellwild sets them, and resize to the ad that renders. By default the feed scrolls by itself, so give it the full screen or a fixed-height container.
 
 ### Feed inside a scroll view
 
-To put the feed inside your own scroll view, for example below an article, turn off the feed's own scrolling. The feed then renders every row at full height, and pull-to-refresh is off, so call `refresh()` (or `load()`) yourself when you want new listings.
+To put the feed inside your own scroll view, for example below an article, turn off the feed's scrolling. The feed then renders every row at full height and pull-to-refresh is off, so on iOS and Android call `refresh()` yourself when you want new listings.
 
 ::: code-group
 
@@ -135,4 +131,4 @@ With scrolling off, the feed builds every row at once rather than recycling rows
 
 ## Tablets
 
-On tablets (iPad, and Android devices whose shorter screen side is at least 600 dp), Sellwild can give a slot a different list of sizes than on phones, for example to allow 300x600 on tablets only. There is nothing to set in your app; the SDK picks the list for the device, and the render callbacks report the size that showed.
+On tablets (iPad, and Android devices whose shorter screen side is at least 600 dp), Sellwild can give a slot different sizes than on phones, for example 300x600 on tablets only. The SDK picks the list for the device; there is nothing to set in your app.

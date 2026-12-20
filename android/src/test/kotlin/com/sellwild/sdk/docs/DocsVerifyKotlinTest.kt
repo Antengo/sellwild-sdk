@@ -7,17 +7,14 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.updateLayoutParams
 import com.sellwild.sdk.AdSize
 import com.sellwild.sdk.SellwildAPIClient
 import com.sellwild.sdk.SellwildAdView
@@ -38,8 +35,8 @@ import org.junit.Test
  * (settings/build files) and XML/Groovy blocks are not compiled here.
  *
  * The unit-test classpath has no appcompat, lifecycle-runtime-ktx or material3,
- * so the shims below stand in for `AppCompatActivity`, `lifecycleScope`,
- * `BuildConfig` and `CircularProgressIndicator`. Everything else is the doc
+ * so the shims below stand in for `AppCompatActivity`, `lifecycleScope` and
+ * `BuildConfig`. Everything else is the doc
  * block as written. Doc classes and functions that share a name across pages
  * get a page prefix here.
  *
@@ -60,32 +57,13 @@ private object BuildConfig {
     const val DEBUG = true
 }
 
-@Composable
-private fun CircularProgressIndicator() {}
-
 // ── android.md ──────────────────────────────────────────────────────────────
 
-// android.md "Configure"
-private class AndroidMdMainActivity : AppCompatActivity() {
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        lifecycleScope.launch {
-            val config: SellwildConfig = SellwildSDK.configure(
-                partnerCode = "YOUR_PARTNER_CODE",
-                slug = "YOUR_APP_SLUG",
-            )
-            // Pass config to SellwildFeedView / SellwildAdView.
-        }
-    }
-}
-
-// android.md "Overrides" (statement block, wrapped in a suspend function)
-private suspend fun androidMdOverrides(): SellwildConfig {
+// android.md "Configure" (statement block, wrapped in a suspend function)
+private suspend fun androidMdConfigure(): SellwildConfig {
     val config = SellwildSDK.configure(
         partnerCode = "YOUR_PARTNER_CODE",
         slug = "YOUR_APP_SLUG",
-        timeoutMs = 5000,
     ) { remote ->
         remote.copy(
             appBundleId = "com.example.myapp",
@@ -148,17 +126,6 @@ private fun AndroidMdMarketplaceScreen(config: SellwildConfig) {
     )
 }
 
-// android.md "Inside a scrolling screen"
-private fun embedFeed(feedView: SellwildFeedView) {
-    feedView.scrollEnabled = false
-    feedView.listener = object : SellwildFeedView.Listener {
-        override fun onContentHeightChanged(feedView: SellwildFeedView, heightDp: Int) {
-            val density = feedView.resources.displayMetrics.density
-            feedView.updateLayoutParams { height = (heightDp * density).toInt() }
-        }
-    }
-}
-
 // android.md "Banners"
 private class AndroidMdArticleActivity : AppCompatActivity() {
 
@@ -209,12 +176,17 @@ private class AndroidMdArticleActivity : AppCompatActivity() {
 
 // android.md "Banners in Compose"
 @Composable
-private fun SellwildMrec(config: SellwildConfig, modifier: Modifier = Modifier) {
+private fun SellwildBannerSlot(
+    config: SellwildConfig,
+    size: AdSize,
+    zoneId: String,
+    modifier: Modifier = Modifier,
+) {
     AndroidView(
-        modifier = modifier.size(300.dp, 250.dp),
+        modifier = modifier.size(size.width.dp, size.height.dp),
         factory = { context ->
             SellwildAdView(context).apply {
-                setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+                setup(config, size, zoneId = zoneId)
                 load()
             }
         },
@@ -239,39 +211,10 @@ private fun describe(listing: SellwildListing, config: SellwildConfig): String {
 }
 
 // ── quick-start.md ──────────────────────────────────────────────────────────
-// Every Kotlin source block in quick-start.md (Views feed, Compose feed, Views
-// banner, Compose banner). Its two Gradle blocks are not compiled here.
+// Every Kotlin source block in quick-start.md (Compose feed, Compose banner).
+// Its two Gradle blocks are not compiled here.
 
-// quick-start.md Android feed (Views)
-private class QuickStartFeedActivity : AppCompatActivity() {
-    private lateinit var feedView: SellwildFeedView
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        feedView = SellwildFeedView(this)
-        setContentView(feedView)
-        feedView.listener = object : SellwildFeedView.Listener {
-            override fun onError(message: String) {
-                Log.e("Sellwild", "Feed error: $message")
-            }
-        }
-        lifecycleScope.launch {
-            val config = SellwildSDK.configure(
-                partnerCode = "YOUR_PARTNER_CODE",
-                slug = "YOUR_APP_SLUG",
-            )
-            feedView.setup(config)
-            feedView.load()
-        }
-    }
-
-    override fun onDestroy() {
-        feedView.destroy()
-        super.onDestroy()
-    }
-}
-
-// quick-start.md Android feed (Compose)
+// quick-start.md Android "Configure and add a feed"
 @Composable
 private fun QuickStartMarketplaceScreen() {
     var config by remember { mutableStateOf<SellwildConfig?>(null) }
@@ -281,10 +224,7 @@ private fun QuickStartMarketplaceScreen() {
             slug = "YOUR_APP_SLUG",
         )
     }
-    val current = config
-    if (current == null) {
-        CircularProgressIndicator()
-    } else {
+    config?.let { current ->
         SellwildFeed(
             config = current,
             onError = { message -> Log.e("Sellwild", "Feed error: $message") },
@@ -292,46 +232,19 @@ private fun QuickStartMarketplaceScreen() {
     }
 }
 
-// quick-start.md Android banner (Views)
-private class QuickStartBannerActivity : AppCompatActivity() {
-    private lateinit var adView: SellwildAdView
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        adView = SellwildAdView(this)
-        setContentView(adView)
-        adView.listener = object : SellwildAdView.Listener {
-            override fun onAdFailed(adView: SellwildAdView, message: String) {
-                Log.e("Sellwild", "Ad failed: $message")
-            }
-        }
-        lifecycleScope.launch {
-            val config = SellwildSDK.configure(
-                partnerCode = "YOUR_PARTNER_CODE",
-                slug = "YOUR_APP_SLUG",
-            )
-            adView.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
-            adView.load()
-        }
-    }
-
-    override fun onPause() { adView.pause(); super.onPause() }
-    override fun onResume() { super.onResume(); adView.resume() }
-    override fun onDestroy() { adView.destroy(); super.onDestroy() }
-}
-
-// quick-start.md Android banner (Compose)
+// quick-start.md Android "Add a banner"
 @Composable
 private fun BannerSlot(config: SellwildConfig) {
-    val context = LocalContext.current
-    val adView = remember(config) {
-        SellwildAdView(context).apply {
-            setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
-            load()
-        }
-    }
-    DisposableEffect(adView) { onDispose { adView.destroy() } }
-    AndroidView(factory = { adView }, modifier = Modifier.size(300.dp, 250.dp))
+    AndroidView(
+        modifier = Modifier.size(300.dp, 250.dp),
+        factory = { context ->
+            SellwildAdView(context).apply {
+                setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+                load()
+            }
+        },
+        onRelease = { adView -> adView.destroy() },
+    )
 }
 
 class DocsVerifyKotlinTest {
@@ -341,14 +254,12 @@ class DocsVerifyKotlinTest {
         // Referencing each block keeps it in the compilation unit; running them
         // needs a device and the network.
         val blocks: List<Any> = listOf(
-            AndroidMdMainActivity::class,
-            ::androidMdOverrides,
+            ::androidMdConfigure,
             AndroidMdFeedActivity::class,
-            ::embedFeed,
             AndroidMdArticleActivity::class,
             ::loadListings,
         )
-        require(blocks.size == 6)
+        require(blocks.size == 4)
     }
 
     @Test
@@ -376,14 +287,5 @@ class DocsVerifyKotlinTest {
             debug = BuildConfig.DEBUG,
         )
         require(config.appBundleId == "com.example.myapp" && config.debug)
-    }
-
-    @Test
-    fun `quick_start_md blocks compile`() {
-        val blocks: List<Any> = listOf(
-            QuickStartFeedActivity::class,
-            QuickStartBannerActivity::class,
-        )
-        require(blocks.size == 2)
     }
 }

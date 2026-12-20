@@ -23,44 +23,6 @@ final class DocsVerifyTests: XCTestCase {
 enum DocsQuickStart_b01_L32 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
-    final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
-        private var feedView: SellwildFeedView?
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            Task {
-                let config = await SellwildSDK.configure(
-                    partnerCode: "YOUR_PARTNER_CODE",
-                    slug: "YOUR_APP_SLUG"
-                )
-                let feed = SellwildFeedView(config: config)
-                feed.delegate = self
-                feed.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(feed)
-                NSLayoutConstraint.activate([
-                    feed.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-                    feed.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                    feed.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                    feed.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                ])
-                feed.load()
-                feedView = feed
-            }
-        }
-
-        func sellwildFeed(_ feed: SellwildFeedView, didFailWithError message: String) {
-            print("Feed error: \(message)")
-        }
-    }
-    // VERBATIM END ────────────────────────────────────────────────────
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// quick-start.md, block 2 (L69) (imports hoisted)
-// ─────────────────────────────────────────────────────────────────────────
-enum DocsQuickStart_b02_L69 {
-    // VERBATIM BEGIN ──────────────────────────────────────────────────
-
     struct MarketplaceScreen: View {
         @State private var config: SellwildConfig?
 
@@ -69,7 +31,6 @@ enum DocsQuickStart_b02_L69 {
                 if let config {
                     SellwildFeed(
                         config: config,
-                        onListingTap: { _ in false }, // false: the SDK opens the listing
                         onError: { message in print("Feed error: \(message)") }
                     )
                 } else {
@@ -88,55 +49,17 @@ enum DocsQuickStart_b02_L69 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// quick-start.md, block 3 (L104) (imports hoisted)
+// quick-start.md, block 2 (L62) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsQuickStart_b03_L104 {
-    // VERBATIM BEGIN ──────────────────────────────────────────────────
-
-    final class BannerViewController: UIViewController {
-        private var adView: SellwildAdView?
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            Task {
-                let config = await SellwildSDK.configure(
-                    partnerCode: "YOUR_PARTNER_CODE",
-                    slug: "YOUR_APP_SLUG"
-                )
-                let ad = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "YOUR_ZONE_ID")
-                ad.translatesAutoresizingMaskIntoConstraints = false
-                view.addSubview(ad)
-                NSLayoutConstraint.activate([
-                    ad.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                    ad.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-                    ad.widthAnchor.constraint(equalToConstant: 300),
-                    ad.heightAnchor.constraint(equalToConstant: 250),
-                ])
-                ad.load()
-                adView = ad
-            }
-        }
-    }
-    // VERBATIM END ────────────────────────────────────────────────────
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// quick-start.md, block 4 (L136) (imports hoisted)
-// ─────────────────────────────────────────────────────────────────────────
-enum DocsQuickStart_b04_L136 {
+enum DocsQuickStart_b02_L62 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     struct BannerSlot: View {
         let config: SellwildConfig
 
         var body: some View {
-            SellwildAdBanner(
-                config: config,
-                adSize: .mrec300x250,
-                zoneId: "YOUR_ZONE_ID",
-                onError: { error in print("Ad error: \(error.localizedDescription)") }
-            )
-            .frame(width: 300, height: 250)
+            SellwildAdBanner(config: config, adSize: .mrec300x250, zoneId: "YOUR_ZONE_ID")
+                .frame(width: 300, height: 250)
         }
     }
     // VERBATIM END ────────────────────────────────────────────────────
@@ -148,9 +71,9 @@ enum DocsQuickStart_b04_L136 {
 // ─────────────────────────────────────────────────────────────────────────
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 2 (L104)
+// ios.md, block 2 (L100)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b02_L104 {
+enum DocsIos_b02_L100 {
     static func run() async {
         // VERBATIM BEGIN ──────────────────────────────────────────────────
         let config = await SellwildSDK.configure(
@@ -169,9 +92,9 @@ enum DocsIos_b02_L104 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 3 (L139) (imports hoisted)
+// ios.md, block 3 (L135) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b03_L139 {
+enum DocsIos_b03_L135 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
@@ -211,9 +134,9 @@ enum DocsIos_b03_L139 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 4 (L182) (imports hoisted)
+// ios.md, block 4 (L178) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b04_L182 {
+enum DocsIos_b04_L178 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     struct MarketplaceView: View {
@@ -234,66 +157,9 @@ enum DocsIos_b04_L182 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 5 (L208) (imports hoisted)
+// ios.md, block 5 (L210) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b05_L208 {
-    // VERBATIM BEGIN ──────────────────────────────────────────────────
-
-    final class ArticleViewController: UIViewController, SellwildFeedViewDelegate {
-        private let config: SellwildConfig
-        private let scrollView = UIScrollView()
-        private let stack = UIStackView()
-
-        init(config: SellwildConfig) {
-            self.config = config
-            super.init(nibName: nil, bundle: nil)
-        }
-
-        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            stack.axis = .vertical
-            scrollView.translatesAutoresizingMaskIntoConstraints = false
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(scrollView)
-            scrollView.addSubview(stack)
-            NSLayoutConstraint.activate([
-                scrollView.topAnchor.constraint(equalTo: view.topAnchor),
-                scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
-                stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
-                stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
-                stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
-                stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
-            ])
-
-            let article = UILabel()
-            article.numberOfLines = 0
-            article.text = "Your content"
-            stack.addArrangedSubview(article)
-
-            let feed = SellwildFeedView(config: config)
-            feed.scrollEnabled = false
-            feed.delegate = self
-            stack.addArrangedSubview(feed)
-            feed.load()
-        }
-
-        // Only needed if you size the feed's container yourself instead of with Auto Layout.
-        func sellwildFeed(_ feed: SellwildFeedView, didChangeContentHeight height: CGFloat) {
-            print("Feed height is now \(height) pt")
-        }
-    }
-    // VERBATIM END ────────────────────────────────────────────────────
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 6 (L276) (imports hoisted)
-// ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b06_L276 {
+enum DocsIos_b05_L210 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     final class ArticleBannerViewController: UIViewController, SellwildAdViewDelegate {
@@ -343,9 +209,9 @@ enum DocsIos_b06_L276 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 7 (L327) (imports hoisted)
+// ios.md, block 6 (L261) (imports hoisted)
 // ─────────────────────────────────────────────────────────────────────────
-enum DocsIos_b07_L327 {
+enum DocsIos_b06_L261 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
 
     struct ArticleBanner: View {
@@ -366,9 +232,9 @@ enum DocsIos_b07_L327 {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 8 (L353)
+// ios.md, block 7 (L287)
 // ─────────────────────────────────────────────────────────────────────────
-final class DocsIos_b08_L353: NSObject, SellwildFeedViewDelegate {
+final class DocsIos_b07_L287: NSObject, SellwildFeedViewDelegate {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
     func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListing) -> Bool {
         guard let link = listing.tapURL(partnerCode: feed.config.partnerCode, bhTag: feed.config.bhTag),
@@ -380,9 +246,9 @@ final class DocsIos_b08_L353: NSObject, SellwildFeedViewDelegate {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ios.md, block 9 (L368)
+// ios.md, block 8 (L302)
 // ─────────────────────────────────────────────────────────────────────────
-struct DocsIos_b09_L368 {
+struct DocsIos_b08_L302 {
     // VERBATIM BEGIN ──────────────────────────────────────────────────
     func loadListings(config: SellwildConfig) async {
         do {

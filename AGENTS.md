@@ -23,7 +23,7 @@ Docs in this repo:
 | `RELEASING.md` | maintainers | Release checklist and Definition of Done |
 | `DEPLOYMENT.md` | maintainers | Publishing each package, CDN setup |
 | `docs-site/DEPLOY.md` | maintainers | Publishing sdk.sellwild.com |
-| `docs-site/guide/` | app developers | The public docs at sdk.sellwild.com |
+| `docs-site/guide/`, `docs-site/web/` | app developers and website publishers | The public docs at sdk.sellwild.com |
 
 One page owns each topic on the site; link to it instead of repeating it:
 
@@ -39,6 +39,9 @@ One page owns each topic on the site; link to it instead of repeating it:
 | `guide/audience-signals.md` | `setExternalUserIds`, `setGeo` |
 | `guide/app-ads-txt.md` | app-ads.txt |
 | `guide/api-reference.md`, `guide/troubleshooting.md`, `guide/changelog.md` | API reference, troubleshooting, versions and upgrading |
+| `guide/requestable-features.md` | Off-by-default options a partner can ask Sellwild to turn on (the internal list, with back-pocket options, is `sellwild-widget` `ops/partner-requests.md`) |
+| `web/index.md`, `web/javascript.md`, `web/events.md`, `web/amp.md` | Web widget: embed, JavaScript reference, the `sellwild:events` hook and every event, AMP |
+| `web/managed-service.md` | Fully managed service: who does what, ads.txt, own Ad Manager |
 
 Settings that Sellwild manages remotely per app (placements, demand, refresh, theme and the like) are not documented on the site. Integrators only pass `partnerCode`, `slug` and, through `overrides`, `appBundleId`, `appStoreUrl`, `geo` and `debug`.
 

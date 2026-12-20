@@ -1,18 +1,18 @@
 # React Native
 
-The React Native package wraps the native iOS and Android SDKs. The feed and banner are native views, not WebViews, so a React Native app gets the same ads and listings as a native app.
+Add the Sellwild SDK to a React Native app. The package wraps the native iOS and Android SDKs: the feed and banner are native views, so your app gets the same ads and listings as a native app. For the shortest path, see [Quick start](/guide/quick-start).
 
 ## Requirements
 
 | Item | Minimum |
 |---|---|
-| React Native | 0.70 (tested on 0.74). 0.76 and later need SDK 1.10.1 or later |
+| React Native | 0.70 (tested on 0.74) |
 | React | 17 |
 | iOS deployment target | 15.0 |
 | Android `minSdk` | 23 (`compileSdk` 36 recommended) |
 | JDK | 17 |
 
-You also need the **partner code** and **slug** that Sellwild gives you. See [Before you start](/guide/before-you-start).
+You also need a partner code and slug from Sellwild, and a zone ID for each banner placement. See [Before you start](/guide/before-you-start).
 
 ## Install
 
@@ -24,7 +24,7 @@ This also installs `@sellwild/sdk-core`. Autolinking adds the native bridge on b
 
 ### iOS
 
-The native iOS SDK is not on the CocoaPods trunk, so add these lines inside your app target in `ios/Podfile`, with the same SDK version as the npm package:
+The native iOS SDK is not on the CocoaPods trunk. Add these lines inside your app target in `ios/Podfile`, with the same SDK version as the npm package:
 
 ```ruby
 platform :ios, '15.0'
@@ -48,7 +48,7 @@ cd ios && pod install && cd ..
 
 ### Android
 
-The native Android SDK is published to Sellwild's Maven repository. Add it to the repositories in your root `android/build.gradle`:
+The native Android SDK is published only to Sellwild's Maven repository. Add it to the repositories in your root `android/build.gradle`:
 
 ```groovy
 allprojects {
@@ -79,7 +79,7 @@ subprojects {
 }
 ```
 
-The SDK is built with Kotlin 2.1 but can be read by Kotlin 1.9. Without the pin, Gradle raises your app's standard library to 2.1 and the 1.9 compiler fails with `was compiled with an incompatible version of Kotlin`. Apps on Kotlin 2.x don't need this.
+Without the pin, Gradle raises your app's standard library to Kotlin 2.1 and the 1.9 compiler fails with `was compiled with an incompatible version of Kotlin`. Apps on Kotlin 2.x don't need this.
 
 To confirm autolinking found the package, run `npx react-native config` and look for `@sellwild/react-native-sdk` under `dependencies`.
 
@@ -102,13 +102,13 @@ The SDK renders ads with Google Mobile Ads, which needs an app ID on each platfo
     android:value="ca-app-pub-0000000000000000~0000000000" />
 ```
 
-**SKAdNetwork (iOS, recommended).** Add the `SKAdNetworkItems` list Sellwild gives you to `Info.plist`. Advertisers who buy app installs need it. See [Privacy and consent](/guide/privacy#skadnetwork).
+**SKAdNetwork (iOS, recommended).** Add the `SKAdNetworkItems` list Sellwild gives you to `Info.plist`; see [Privacy and consent](/guide/privacy#skadnetwork).
 
-All SDK traffic uses HTTPS. You don't need App Transport Security exceptions or Android cleartext settings for the SDK.
+All SDK traffic uses HTTPS, so you need no App Transport Security exceptions or Android cleartext settings.
 
 ## Configure
 
-Call `configure()` once, early, and pass the result to every Sellwild component. It downloads your app's settings from Sellwild and starts the native ad SDKs, so the first ad loads faster.
+Call `configure()` once, early, and pass the result to every Sellwild component. It downloads your app's settings from Sellwild and starts the native ad SDKs, so the first ad loads faster. It never throws: if the download fails, it resolves with default settings.
 
 ```tsx
 import { configure, type SellwildConfig } from '@sellwild/react-native-sdk';
@@ -130,15 +130,15 @@ const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
 });
 ```
 
-Sellwild normally sets your bundle ID and store URL for each platform, so you rarely need to override them. If the download fails, `configure()` still resolves, with default settings, instead of throwing.
+Sellwild normally sets your bundle ID and store URL for each platform, so you rarely need to override them.
 
 Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them.
 
-Keep the config object stable. Store it in state or a context once, rather than creating a new one on each render, or the native views reload.
+Keep the config object stable: store it in state or a context once. A new object on each render makes the native views reload.
 
 ## Feed
 
-`<SellwildFeed>` is a native, scrolling list of marketplace listings with ads placed between them.
+`<SellwildFeed>` is a scrolling list of marketplace listings with ads between them. It needs no zone ID.
 
 ```tsx
 import React, { useEffect, useState } from 'react';
@@ -195,7 +195,7 @@ To open listings in your own screen, set `consumeListingTaps`:
 />
 ```
 
-React Native delivers native events to JavaScript after the tap has been handled, so returning `true` from `onListingTap` can't stop the SDK. In development builds the SDK logs a warning if you try.
+Returning `true` from `onListingTap` can't stop the SDK, because React Native delivers the event after the tap is handled. In development builds the SDK warns if you try.
 
 ### Embedding in a ScrollView
 
@@ -209,16 +209,11 @@ To place the feed inside your own `ScrollView`, with other content above or belo
 </ScrollView>
 ```
 
-With scrolling off, the feed sets its own height from its content, so you don't set a height. Use `onContentSizeChange` if your layout needs the height too. Keep in mind:
-
-- Pull-to-refresh is off, because your `ScrollView` owns the scroll gesture.
-- The feed renders every row at once rather than only the visible ones.
-
-See [Ad sizes](/guide/ad-sizes) for how slots and feed rows size themselves.
+With scrolling off, the feed sets its own height from its content, renders every row at once, and has no pull-to-refresh. Details: [Ad sizes and layout: Feed inside a scroll view](/guide/ad-sizes#feed-inside-a-scroll-view).
 
 ## Banner
 
-`<SellwildBanner>` shows one ad in a fixed placement. Each banner needs a zone ID, which Sellwild provides (see [Before you start](/guide/before-you-start)). The feed doesn't need one: it supplies its own zones.
+`<SellwildBanner>` shows one ad in a fixed placement. Pass the zone ID Sellwild gave you for that placement.
 
 ```tsx
 import { SellwildBanner } from '@sellwild/react-native-sdk';
@@ -238,7 +233,7 @@ import { SellwildBanner } from '@sellwild/react-native-sdk';
 |---|---|---|
 | `config` | `SellwildConfig` | Required. The result of `configure()`. |
 | `size` | `AdSize` | Required. One of `'320x50'`, `'300x250'`, `'728x90'`, `'300x600'`, `'160x600'`. |
-| `zoneId` | `string \| number` | Required. The zone ID for this placement. Sellwild provides zone IDs; see [Before you start](/guide/before-you-start). Without one, nothing loads and `onError` fires. |
+| `zoneId` | `string \| number` | Required. The zone ID for this placement. Without one, nothing loads and `onError` fires. |
 | `style` | `ViewStyle` | Optional. For margins and alignment. Don't set `width` or `height`: the banner sizes itself. |
 | `onImpression` | `() => void` | An ad creative rendered. |
 | `onHouseImpression` | `(zoneId: string) => void` | A house ad filled the slot because no paid ad won. Not a paid ad. |
@@ -304,54 +299,11 @@ setGeo({ country: 'USA', state: 'CA', zip: '94103' });
 
 ## Events
 
-Each callback above maps to the same event on iOS and Android. An impression callback fires when an ad creative renders; it is not a billing or viewability count. House-ad callbacks mean the slot was filled with an unpaid Sellwild ad. See [Ad events](/guide/ad-events) for every callback and when it fires.
+Impression callbacks fire when an ad creative renders; they are not billing or viewability counts. House-ad callbacks mean an unpaid Sellwild fill. When each callback fires on every platform: [Ad events](/guide/ad-events).
 
 ## TypeScript types
 
-Every type is exported from `@sellwild/react-native-sdk`:
-
-```ts
-import type {
-  SellwildConfig,
-  SellwildListing,
-  SellwildListingsResponse,
-  SellwildPhoto,
-  SellwildUser,
-  SellwildGeo,
-  SellwildEid,
-  SellwildEidUid,
-  AdSize,
-  ConfigureOptions,
-  SellwildFeedProps,
-  SellwildBannerProps,
-  SellwildListingCardProps,
-  UseSellwildListingsResult,
-} from '@sellwild/react-native-sdk';
-```
-
-The listing fields you are most likely to use:
-
-```ts
-interface SellwildListing {
-  id: string;
-  title: string;
-  text: string;
-  url: string;
-  price: string;        // a number as a string
-  strikePrice: string;  // the original price, if discounted
-  currency: string;     // ISO code, e.g. "USD"
-  photos: SellwildPhoto[];
-  user: SellwildUser;
-  // ...and more
-}
-
-interface SellwildPhoto {
-  url: string;
-  thumbUrl: string;
-}
-```
-
-`currencyToSymbol('USD')` returns `'$'`, for showing prices.
+Every type is exported from `@sellwild/react-native-sdk`, including `SellwildConfig`, `SellwildListing`, `SellwildPhoto`, `SellwildUser`, `SellwildGeo`, `SellwildEid`, `AdSize`, `ConfigureOptions` and the props types (`SellwildFeedProps`, `SellwildBannerProps`, `SellwildListingCardProps`). Listing prices are numeric strings; `currencyToSymbol('USD')` returns `'$'`. Listing fields: [API reference](/guide/api-reference#sellwildlisting).
 
 ## Troubleshooting
 
@@ -359,13 +311,11 @@ interface SellwildPhoto {
 
 **`was compiled with an incompatible version of Kotlin`.** Your app is on Kotlin 1.9. Add the Kotlin pin from [Install, Android](#android).
 
-**`Java type mismatch ... Use explicit cast` in `SellwildBannerViewManager.kt` or `SellwildFeedViewManager.kt`.** You're on React Native 0.76 or later with an older SDK. Upgrade to 1.10.1 or later.
-
 **`CocoaPods could not find compatible versions for pod "SellwildSDK"`.** Check that `ios/Podfile` has the three `:git`/`:tag` lines from [Install, iOS](#ios), with the same version as the npm package, and `platform :ios, '15.0'` or higher. Then run `pod install --repo-update`.
 
-**"Sellwild native feed (or banner) not available" placeholder.** The native bridge isn't in your build. Run `pod install`, then rebuild the app; a JavaScript reload isn't enough.
+**"Sellwild native feed (or banner) not available" placeholder.** The native bridge isn't in your build. Run `pod install` and rebuild the app; a JavaScript reload isn't enough.
 
-**Banner stays empty.** Check that `zoneId` is set to a zone ID Sellwild gave you (without one, nothing loads and `onError` fires) and that the Google Mobile Ads app ID is set (see [Native setup](#native-setup)). Set `overrides: { debug: true }` and watch the Xcode console or `adb logcat` for messages from Sellwild, Prebid and Google. An `onError` call with no fill is normal from time to time.
+**Banner stays empty.** Check `zoneId` and the Google Mobile Ads app ID (see [Native setup](#native-setup)). Set `overrides: { debug: true }` and watch the Xcode console or `adb logcat`. An occasional `onError` for no fill is normal.
 
 **The banner or feed reloads on every render.** Create the config once and keep it in state; see [Configure](#configure).
 

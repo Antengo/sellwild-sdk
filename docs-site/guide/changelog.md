@@ -4,29 +4,29 @@ iOS, Android and React Native share one version number and are released together
 
 ## Versions
 
-Changes that affect your app. Fixes that change nothing you can see are left out.
+Changes that affect your app. Internal fixes are left out.
 
 | Version | Changes |
 |---|---|
 | **1.11.2** | iOS: an ad that is still loading when its view scrolls off screen now finishes loading, instead of leaving the slot blank. iOS: the refresh limit Sellwild sets now applies to every banner. CocoaPods: `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` move to tag `1.5.1`. |
 | **1.11.1** | Banners stop refreshing after several failed auctions in a row. React Native: `SellwildBanner` type-checks under TypeScript 6. |
-| **1.11.0** | **iOS minimum is now 15.0.** iOS uses a newer Prebid Mobile (3.4.1 base). CocoaPods installs now need the `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` lines from the git tag (see [Upgrading](#upgrading)). |
+| **1.11.0** | **iOS minimum is now 15.0.** iOS uses a newer Prebid Mobile (3.4.1). CocoaPods installs now need the `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` lines from the git tag (see [Upgrading](#upgrading)). |
 | **1.10.1** | React Native: the Android bridge compiles on React Native 0.76 and later. |
 | **1.10.0** | **Not on the CocoaPods trunk.** From this version, install with Swift Package Manager or with a git-tag line in your Podfile. Tablets can get their own banner sizes, when Sellwild sets them. iOS: ad rows in the feed fit the creative that renders. |
 | **1.9.0** | iOS and Android: if your app's settings can't be downloaded at launch, the SDK uses the last copy it saved. The feed keeps showing ad rows when the listings request fails. iOS: the SKAdNetwork signal is sent again when your App Store URL is set. |
-| **1.8.1** | A banner never reports a 0x0 size. React Native: fix for feed ad rows on Android. |
+| **1.8.1** | A banner never reports a 0x0 size. React Native: feed ad-row callbacks always pass the zone ID as a string. |
 | **1.8.0** | **Breaking: the WebView widget is removed** (iOS `SellwildWidgetView` and SwiftUI `SellwildWidget`, Android `SellwildWidgetView`, React Native `<SellwildWidget>`). Use the native feed; see [Migrating](#migrating-from-the-web-widget-view-to-the-native-feed). React Native no longer depends on `react-native-webview`. The Flutter SDK is discontinued. `configure()` now prepares the ad SDKs automatically on Android and React Native. React Native: new `consumeListingTaps` prop on `<SellwildFeed>`; the return value of `onListingTap` is ignored. Android: new `SellwildFeedView.destroy()`. New ad-blocked callbacks for optional ad-quality scanning. |
 | **1.7.4** | Android: the feed reports its new content height when an ad row changes size. |
-| **1.7.3** | iOS: fixes a hang related to the app's audio session. |
-| **1.7.2** | New `onFeedReady(listingCount)` callback on every platform (iOS `sellwildFeed(_:didBecomeReadyWithListingCount:)`). Android: the feed recovers if it is removed from the screen while loading. |
-| **1.7.1** | iOS: fixes a deadlock when the app awaits `configure()` on first launch. |
+| **1.7.3** | `onFeedReady` on iOS (`sellwildFeed(_:didBecomeReadyWithListingCount:)`) and React Native. iOS: fixes a hang related to the app's audio session. |
+| **1.7.2** | Android: new `onFeedReady(listingCount)` feed callback, and the feed recovers if it is removed from the screen while loading. |
+| **1.7.1** | iOS: banners pause refresh while off screen. iOS: fixes a deadlock while the ad SDKs start up. |
 | **1.7.0** | House ads: a Sellwild house ad fills a slot when no paid ad wins, with new house-impression callbacks. |
 | **1.6.0** | The feed can be embedded in your own scroll view (`scrollEnabled = false`, with content-height callbacks). |
 | **1.5.0** | New `setExternalUserIds` and `setGeo` ([Audience signals](/guide/audience-signals)). Banners can show more than one size, and report the size that rendered (iOS `sellwildAdView(_:didRenderWithSize:)`, Android `onAdResize`). Video ads in banner slots, when Sellwild turns them on. |
 | **1.4.x** | The SDK's copy of Prebid Mobile no longer clashes with a Prebid Mobile your app already uses, including from Objective-C (1.4.3). React Native: iOS autolinking fixes. |
 | **1.3.5** | **Native marketplace feed**: `SellwildFeedView` (iOS UIKit, Android Views), `SellwildFeed` (SwiftUI, Compose) and React Native `<SellwildFeed>`. |
 | **1.3.1** | Swift Package Manager: `Package.swift` is at the repository root. |
-| **1.3.0** | **Banners render natively** with Google Mobile Ads and Prebid Mobile, with no WebView in the ad path. Android `minSdk` is now 23. Your app must set a Google Mobile Ads app ID: `GADApplicationIdentifier` on iOS, `com.google.android.gms.ads.APPLICATION_ID` on Android. |
+| **1.3.0** | **Banners render natively** with Google Mobile Ads and Prebid Mobile, instead of in a WebView. Android `minSdk` is now 23. Your app must set a Google Mobile Ads app ID: `GADApplicationIdentifier` on iOS, `com.google.android.gms.ads.APPLICATION_ID` on Android. |
 
 ## Upgrading
 
