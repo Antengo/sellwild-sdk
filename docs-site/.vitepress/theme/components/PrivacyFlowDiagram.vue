@@ -16,11 +16,11 @@
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>TC string / GPP string / US Privacy</span>
+              <span>Writes the IAB consent keys (TCF, GPP, US Privacy)</span>
             </div>
             <div class="node-item">
               <span class="item-dot blue"></span>
-              <span>ATT prompt (iOS) — IDFA if authorized</span>
+              <span>Asks for ATT (iOS) or location, if it chooses to</span>
             </div>
           </div>
         </div>
@@ -28,20 +28,20 @@
         <div class="arch-node">
           <div class="node-header">
             <span class="node-title">Sellwild SDK</span>
-            <span class="node-badge safe">No PII Stored</span>
+            <span class="node-badge safe">On device</span>
           </div>
           <div class="node-items">
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Constructs OpenRTB bid request</span>
+              <span>Reads the consent keys and builds each ad request</span>
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>App identity + device info + consent</span>
+              <span>Adds app and device data, and the advertising ID and location when allowed</span>
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>NO personal data stored by SDK</span>
+              <span>Stores an install ID and cached settings</span>
             </div>
           </div>
         </div>
@@ -68,52 +68,52 @@
     <!-- Server layer -->
     <div class="layer">
       <div class="layer-label">
-        <span>prebid.sellwild.com</span>
-        <span class="node-badge active">Live</span>
+        <span>Sellwild (prebid.sellwild.com, events.sellwild.com)</span>
+        <span class="node-badge active">HTTPS</span>
       </div>
 
       <div class="layer-row">
         <div class="arch-node">
           <div class="node-header">
-            <span class="node-title">Privacy Enforcement</span>
+            <span class="node-title">Sellwild servers</span>
           </div>
           <div class="node-items">
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Checks regs.ext.gdpr</span>
+              <span>Receive the ad request and its consent signals</span>
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Validates TC string vendor consent</span>
+              <span>Run the auction with demand partners</span>
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Suppresses non-consented bidders</span>
+              <span>Pass consent signals on with the request</span>
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Forwards us_privacy / GPP to SSPs</span>
+              <span>Log ad requests and SDK events for reporting</span>
             </div>
           </div>
         </div>
 
         <div class="arch-node does-not-node">
           <div class="node-header">
-            <span class="node-title">Does NOT</span>
+            <span class="node-title">The SDK does not</span>
             <span class="node-badge warn">Important</span>
           </div>
           <div class="node-items">
             <div class="node-item">
               <span class="item-dot red"></span>
-              <span>Store user data</span>
+              <span>Show the ATT prompt</span>
             </div>
             <div class="node-item">
               <span class="item-dot red"></span>
-              <span>Create user profiles</span>
+              <span>Ask for location permission</span>
             </div>
             <div class="node-item">
               <span class="item-dot red"></span>
-              <span>Perform cross-session tracking</span>
+              <span>Collect names, email addresses or contacts</span>
             </div>
           </div>
         </div>
@@ -123,7 +123,7 @@
     <!-- SSP row -->
     <div class="ssp-row">
       <div class="connector-down"></div>
-      <div class="ssp-label">SSPs receive bid requests with consent signals</div>
+      <div class="ssp-label">Demand partners receive ad requests with consent signals</div>
       <div class="ssp-chips">
         <div class="ssp-chip" v-for="ssp in ssps" :key="ssp">
           <span class="ssp-dot"></span>
@@ -136,19 +136,17 @@
 
 <script setup lang="ts">
 const dataFields = [
-  { name: 'app.bundle', desc: 'app ID' },
-  { name: 'app.storeurl', desc: 'store listing' },
-  { name: 'device.ua', desc: 'user agent' },
-  { name: 'device.os', desc: 'OS version' },
-  { name: 'imp[].banner.format', desc: 'ad sizes' },
-  { name: 'regs.ext.gdpr', desc: '0 or 1' },
-  { name: 'user.ext.consent', desc: 'TC string' },
-  { name: 'regs.ext.us_privacy', desc: 'if set' },
-  { name: 'regs.gpp', desc: 'if GPP enabled' },
-  { name: 'device.ifa', desc: 'only if app passes' },
+  { name: 'App', desc: 'bundle ID, store URL' },
+  { name: 'Device', desc: 'make, model, OS, screen, language, IP' },
+  { name: 'Ad slot', desc: 'sizes' },
+  { name: 'Consent', desc: 'from your CMP' },
+  { name: 'IDFA / GAID', desc: 'if consent allows' },
+  { name: 'IDFV', desc: 'iOS, when no IDFA' },
+  { name: 'Location', desc: 'if permitted, IP region, or setGeo' },
+  { name: 'User IDs', desc: 'only ones you pass' },
 ]
 
-const ssps = ['AppNexus', 'PubMatic', 'IX']
+const ssps = ['Demand partners']
 </script>
 
 <style scoped>

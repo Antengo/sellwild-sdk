@@ -1,7 +1,7 @@
 # SellwildFeed Android demo
 
-Minimal standalone Android app that boots `SellwildSDK.configure()` with the
-WeatherBug partner code and renders `SellwildFeedView` against the live CDN
+Minimal standalone Android app that boots `SellwildSDK.configure()` with a
+partner code and renders `SellwildFeedView` against the live CDN
 config + cache listings.
 
 ## Setup

@@ -1,95 +1,291 @@
 package com.sellwild.sdk.docs
 
-import com.sellwild.sdk.PrebidServerConfig
+import android.content.Context
+import android.os.Bundle
+import android.util.Log
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.sellwild.sdk.AdSize
+import com.sellwild.sdk.SellwildAPIClient
+import com.sellwild.sdk.SellwildAdView
 import com.sellwild.sdk.SellwildConfig
+import com.sellwild.sdk.SellwildFeed
+import com.sellwild.sdk.SellwildFeedView
 import com.sellwild.sdk.SellwildListing
 import com.sellwild.sdk.SellwildPhoto
+import com.sellwild.sdk.SellwildSDK
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Test
 
 /**
- * Compiles every Kotlin block from docs-site/guide/android.md + quick-start.md
- * against the real Sellwild Android SDK. JVM-only — UI types (Activity, Compose,
- * View) are covered by androidTest source set verification done separately.
+ * Compiles every Kotlin source block from docs-site/guide/android.md and
+ * quick-start.md against the real Sellwild Android SDK. Gradle script blocks
+ * (settings/build files) and XML/Groovy blocks are not compiled here.
  *
- * Failures here mean docs reference APIs that don't exist or have wrong signatures.
+ * The unit-test classpath has no appcompat, lifecycle-runtime-ktx or material3,
+ * so the shims below stand in for `AppCompatActivity`, `lifecycleScope` and
+ * `BuildConfig`. Everything else is the doc
+ * block as written. Doc classes and functions that share a name across pages
+ * get a page prefix here.
+ *
+ * Most blocks need an Android runtime or the network (configure() fetches
+ * remote config), so the tests only make sure they compile; the pure ones run.
+ * A failure here means a doc references an API that doesn't exist or has the
+ * wrong signature: fix the doc and this file together.
  */
+
+// ── Shims for libraries not on the unit-test classpath ──────────────────────
+
+private typealias AppCompatActivity = ComponentActivity
+
+private val ComponentActivity.lifecycleScope: CoroutineScope
+    get() = CoroutineScope(Dispatchers.Main)
+
+private object BuildConfig {
+    const val DEBUG = true
+}
+
+// ── android.md ──────────────────────────────────────────────────────────────
+
+// android.md "Configure" (statement block, wrapped in a suspend function)
+private suspend fun androidMdConfigure(): SellwildConfig {
+    val config = SellwildSDK.configure(
+        partnerCode = "YOUR_PARTNER_CODE",
+        slug = "YOUR_APP_SLUG",
+    ) { remote ->
+        remote.copy(
+            appBundleId = "com.example.myapp",
+            appStoreUrl = "https://play.google.com/store/apps/details?id=com.example.myapp",
+            debug = BuildConfig.DEBUG,
+        )
+    }
+    return config
+}
+
+// android.md "Marketplace feed > Views"
+private class AndroidMdFeedActivity : AppCompatActivity() {
+
+    private lateinit var feedView: SellwildFeedView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        feedView = SellwildFeedView(this)
+        setContentView(feedView)
+
+        feedView.listener = object : SellwildFeedView.Listener {
+            override fun onListingTap(listing: SellwildListing): Boolean {
+                return false // false = the SDK opens the listing in Custom Tabs
+            }
+
+            override fun onFeedReady(listingCount: Int) {
+                Log.d("Sellwild", "Feed ready with $listingCount listings")
+            }
+
+            override fun onError(message: String) {
+                Log.e("Sellwild", "Feed error: $message")
+            }
+        }
+
+        lifecycleScope.launch {
+            val config = SellwildSDK.configure(
+                partnerCode = "YOUR_PARTNER_CODE",
+                slug = "YOUR_APP_SLUG",
+            )
+            feedView.setup(config)
+            feedView.load()
+        }
+    }
+
+    override fun onDestroy() {
+        feedView.destroy()
+        super.onDestroy()
+    }
+}
+
+// android.md "Marketplace feed > Jetpack Compose"
+@Composable
+private fun AndroidMdMarketplaceScreen(config: SellwildConfig) {
+    SellwildFeed(
+        config = config,
+        onListingTap = { listing ->
+            false // false = the SDK opens the listing in Custom Tabs
+        },
+        onError = { message -> Log.e("Sellwild", "Feed error: $message") },
+    )
+}
+
+// android.md "Banners"
+private class AndroidMdArticleActivity : AppCompatActivity() {
+
+    private lateinit var adView: SellwildAdView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val container = FrameLayout(this)
+        setContentView(container)
+
+        adView = SellwildAdView(this)
+        adView.listener = object : SellwildAdView.Listener {
+            override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
+                Log.d("Sellwild", "Ad rendered in zone $zoneId")
+            }
+
+            override fun onAdFailed(adView: SellwildAdView, message: String) {
+                Log.d("Sellwild", "No ad: $message")
+            }
+        }
+        container.addView(adView)
+
+        lifecycleScope.launch {
+            val config = SellwildSDK.configure(
+                partnerCode = "YOUR_PARTNER_CODE",
+                slug = "YOUR_APP_SLUG",
+            )
+            adView.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+            adView.load()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        adView.resume()
+    }
+
+    override fun onPause() {
+        adView.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        adView.destroy()
+        super.onDestroy()
+    }
+}
+
+// android.md "Banners in Compose"
+@Composable
+private fun SellwildBannerSlot(
+    config: SellwildConfig,
+    size: AdSize,
+    zoneId: String,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        modifier = modifier.size(size.width.dp, size.height.dp),
+        factory = { context ->
+            SellwildAdView(context).apply {
+                setup(config, size, zoneId = zoneId)
+                load()
+            }
+        },
+        onRelease = { adView -> adView.destroy() },
+    )
+}
+
+// android.md "Your own listing UI"
+private suspend fun loadListings(context: Context, config: SellwildConfig): List<SellwildListing> {
+    val client = SellwildAPIClient(context)
+    return client.fetchListings(config)
+        .onFailure { Log.e("Sellwild", "Listings failed", it) }
+        .map { response -> response.listings }
+        .getOrDefault(emptyList())
+}
+
+private fun describe(listing: SellwildListing, config: SellwildConfig): String {
+    val price = listing.displayPrice?.let { "${listing.currency ?: ""} $it" } ?: ""
+    val photo = listing.primaryPhotoUrl
+    val link = listing.tapUrl(config.partnerCode, config.bhTag)
+    return "${listing.title} $price $photo $link"
+}
+
+// ── quick-start.md ──────────────────────────────────────────────────────────
+// Every Kotlin source block in quick-start.md (Compose feed, Compose banner).
+// Its two Gradle blocks are not compiled here.
+
+// quick-start.md Android "Configure and add a feed"
+@Composable
+private fun QuickStartMarketplaceScreen() {
+    var config by remember { mutableStateOf<SellwildConfig?>(null) }
+    LaunchedEffect(Unit) {
+        config = SellwildSDK.configure(
+            partnerCode = "YOUR_PARTNER_CODE",
+            slug = "YOUR_APP_SLUG",
+        )
+    }
+    config?.let { current ->
+        SellwildFeed(
+            config = current,
+            onError = { message -> Log.e("Sellwild", "Feed error: $message") },
+        )
+    }
+}
+
+// quick-start.md Android "Add a banner"
+@Composable
+private fun BannerSlot(config: SellwildConfig) {
+    AndroidView(
+        modifier = Modifier.size(300.dp, 250.dp),
+        factory = { context ->
+            SellwildAdView(context).apply {
+                setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+                load()
+            }
+        },
+        onRelease = { adView -> adView.destroy() },
+    )
+}
+
 class DocsVerifyKotlinTest {
 
-    // [Block 6] android.md:L448 — SellwildListing reference (data class is on classpath; we just touch known accessors)
     @Test
-    fun `android_md L448 SellwildListing reference`() {
-        val photo = SellwildPhoto(url = "https://example.com/p.jpg", thumbUrl = "https://example.com/p_thumb.jpg")
+    fun `android_md blocks compile`() {
+        // Referencing each block keeps it in the compilation unit; running them
+        // needs a device and the network.
+        val blocks: List<Any> = listOf(
+            ::androidMdConfigure,
+            AndroidMdFeedActivity::class,
+            AndroidMdArticleActivity::class,
+            ::loadListings,
+        )
+        require(blocks.size == 4)
+    }
+
+    @Test
+    fun `android_md describe builds a listing line`() {
         val listing = SellwildListing(
             id = "1",
             status = "active",
-            title = "Widget",
-            price = "10",
+            title = "Bike",
+            price = "120",
             currency = "USD",
-            photos = listOf(photo),
+            photos = listOf(SellwildPhoto(url = "https://example.com/p.jpg", thumbUrl = "https://example.com/t.jpg")),
             url = "https://example.com/l/1",
         )
-        val _displayPrice: String? = listing.displayPrice
-        val _primary: String? = listing.primaryPhotoUrl
+        val config = SellwildConfig(partnerCode = "YOUR_PARTNER_CODE")
+        val line = describe(listing, config)
+        require(line == "Bike USD 120 https://example.com/p.jpg https://example.com/l/1") { line }
     }
 
-    // [Block 10] android.md:L673 — PrebidServerConfig kwargs
     @Test
-    fun `android_md L673 PrebidServerConfig`() {
-        val prebidServer = PrebidServerConfig(
-            accountId = "sellwild",
-            endpoint = "https://prebid.sellwild.com/openrtb2/auction",
-            bidders = listOf("appnexus", "pubmatic", "ix", "rubicon", "openx"),
-            timeout = 1500,
-            syncEndpoint = "https://prebid.sellwild.com/cookie_sync",
+    fun `android_md overrides fields exist on SellwildConfig`() {
+        val remote = SellwildConfig(partnerCode = "YOUR_PARTNER_CODE")
+        val config = remote.copy(
+            appBundleId = "com.example.myapp",
+            appStoreUrl = "https://play.google.com/store/apps/details?id=com.example.myapp",
+            debug = BuildConfig.DEBUG,
         )
-        require(prebidServer.accountId == "sellwild")
-    }
-
-    // [Block 11] android.md:L718 — config with gpp + tcf + prebid
-    @Test
-    fun `android_md L718 SellwildConfig with privacy`() {
-        val config = SellwildConfig(
-            partnerCode = "weatherbug",
-            listingsUrl = "https://your-cms-or-cache.example.com/listings.json",
-            appBundleId = "com.aws.android",
-            gppEnabled = true,
-            tcfVersion = 2,
-            prebidServer = PrebidServerConfig(
-                accountId = "sellwild",
-                endpoint = "https://prebid.sellwild.com/openrtb2/auction",
-                bidders = listOf("appnexus", "pubmatic", "ix", "rubicon", "openx"),
-            ),
-        )
-        require(config.gppEnabled && config.tcfVersion == 2)
-    }
-
-    // [Block 14] android.md:L803 — config with refresh tuning
-    @Test
-    fun `android_md L803 SellwildConfig with refresh`() {
-        val config = SellwildConfig(
-            partnerCode = "weatherbug",
-            listingsUrl = "https://your-cms-or-cache.example.com/listings.json",
-            appBundleId = "com.aws.android",
-            adRefreshMaxMobile = 10,
-            adRefreshIntervalMs = 30_000L,
-            prebidServer = PrebidServerConfig(
-                accountId = "sellwild",
-                endpoint = "https://prebid.sellwild.com/openrtb2/auction",
-                bidders = listOf("appnexus", "pubmatic", "ix", "rubicon", "openx"),
-            ),
-        )
-        require(config.adRefreshMaxMobile == 10)
-    }
-
-    // [Block 18] quick-start.md:L194 — minimal manual config (packageName placeholder)
-    @Test
-    fun `quick_start_md L194 minimal SellwildConfig`() {
-        val packageName = "com.example.myapp"
-        val config = SellwildConfig(
-            partnerCode = "weatherbug",
-            listingsUrl = "https://your-cms-or-cache.example.com/listings.json",
-            appBundleId = packageName,
-        )
-        require(config.partnerCode == "weatherbug")
+        require(config.appBundleId == "com.example.myapp" && config.debug)
     }
 }

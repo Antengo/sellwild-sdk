@@ -1,38 +1,59 @@
-# Sellwild Mobile Ad SDK
+# Sellwild SDK
 
-Multi-platform SDK for embedding Sellwild marketplace listings and ad units in mobile apps. Converted from the `sellwild-widget` web widget.
+Native SDK for showing Sellwild marketplace listings and ads in mobile apps. It gives you a ready-made feed (listings with ads mixed in) and standalone banner ads. Ads are sold through server-side header bidding and rendered natively, with no WebView.
+
+Full documentation: **[sdk.sellwild.com](https://sdk.sellwild.com)**
 
 ## Platforms
 
-| Platform | Directory | Language | Min Version |
-|----------|-----------|----------|-------------|
-| React Native | `react-native/` | TypeScript | RN 0.70+ |
-| iOS | `ios/` | Swift 5.5 | iOS 15+ |
-| Android | `android/` | Kotlin | API 21+ |
-| Core (shared) | `core/` | TypeScript | Node / Browser |
+| Platform | Package | Minimum |
+|---|---|---|
+| iOS | `SellwildSDK` (Swift Package or CocoaPods) | iOS 15 |
+| Android | `com.sellwild:sdk` | minSdk 23 (compileSdk 36 recommended), JVM 17 |
+| React Native | `@sellwild/react-native-sdk` | React Native 0.70 (tested on 0.74) |
 
----
+Current version: **1.11.2** on all platforms.
 
-## Architecture
+Sellwild gives you a partner code and an app slug, plus a zone ID for each standalone banner. Replace `YOUR_PARTNER_CODE`, `YOUR_APP_SLUG` and `YOUR_ZONE_ID` below with yours. Your app also needs a Google Mobile Ads app ID; see the platform guides.
 
+## Install
+
+### iOS
+
+Swift Package Manager:
+
+```swift
+.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.11.2")
 ```
-sdk/
-├── core/               # Shared TypeScript: types, API client, config, ad logic
-├── react-native/       # React Native package (bridges the native ad views + native feed)
-├── ios/                # Swift Package + CocoaPod (native ad views + native feed)
-└── android/            # Gradle library (native ad views + native feed)
+
+Add the `SellwildSDK` product to your target.
+
+CocoaPods (these releases are not on CocoaPods trunk, so use the release tags):
+
+```ruby
+use_frameworks! :linkage => :static
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
-All three platform SDKs:
-1. Load listings from the Sellwild API
-2. Render ad units natively via a Prebid Mobile → Google Mobile Ads auction (iOS, Android, React Native — **no WebView in the ad path**).
-3. Render listings natively on iOS, Android, and React Native — the all-in-one `SellwildFeed` (listings + interleaved ads) or your own UI over `fetchListings` / `useSellwildListings`
-4. Bridge listing clicks and ad impressions back to native callbacks
-5. Support the full `SellwildConfig` customization system from the web widget
+### Android
 
----
+Add the Sellwild Maven repository (required) next to `google()` and `mavenCentral()`, then the dependency:
 
-## Quick Start
+```kotlin
+repositories {
+    google()
+    mavenCentral()
+    maven { url = uri("https://maven.sellwild.com/releases") }
+}
+
+dependencies {
+    implementation("com.sellwild:sdk:1.11.2")
+}
+```
+
+In Groovy: `maven { url "https://maven.sellwild.com/releases" }`.
 
 ### React Native
 
@@ -40,269 +61,117 @@ All three platform SDKs:
 npm install @sellwild/react-native-sdk
 ```
 
-Android also needs `maven { url "https://maven.sellwild.com/releases" }` in the root `android/build.gradle` repositories, and iOS needs the git-tag `pod 'SellwildSDK'` line shown under iOS below. See the [React Native guide](docs-site/guide/react-native.md#installation) for both, and for the Kotlin 1.9 setting.
+Then add the three `pod` lines from the iOS section to `ios/Podfile`, and the Sellwild Maven repository to the root `android/build.gradle`. See the [React Native guide](https://sdk.sellwild.com/guide/react-native) for details, including a Kotlin setting for apps on Kotlin 1.9.
 
-**All-in-one native feed (listings + interleaved ads):**
-```tsx
-import { configure, SellwildFeed } from '@sellwild/react-native-sdk'
+## Example
 
-const config = await configure('mysite', 'mysite-slug')
+Call `configure` once with your partner code and slug. It fetches your app's settings from Sellwild and starts the ad stack. Pass the result to the feed or banner views.
 
-<SellwildFeed
-  config={config}
-  style={{ flex: 1 }}
-  consumeListingTaps // you navigate; omit to let the SDK open listing.url in-app
-  onListingTap={(listing) => {
-    navigation.navigate('Detail', { listing })
-  }}
-/>
-```
+### iOS (SwiftUI)
 
-**Banner ad only:**
-```tsx
-import { SellwildBanner } from '@sellwild/react-native-sdk'
-
-<SellwildBanner
-  config={config}
-  size="320x50"
-  zoneId="acme-mobile"
-  onImpression={() => analytics.track('ad_impression')}
-/>
-```
-
-**Fetch listings and render your own UI:**
-```tsx
-import { useSellwildListings, SellwildListingCard } from '@sellwild/react-native-sdk'
-
-function ListingsScreen() {
-  const { listings, loading, error, refresh } = useSellwildListings(config)
-  return (
-    <FlatList
-      data={listings}
-      renderItem={({ item }) => (
-        <SellwildListingCard
-          listing={item}
-          config={config}
-          onPress={(l) => openListing(l)}
-        />
-      )}
-      refreshing={loading}
-      onRefresh={refresh}
-    />
-  )
-}
-```
-
----
-
-### iOS (Swift)
-
-**Swift Package Manager** — add to `Package.swift`:
 ```swift
-.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.11.2")
-```
-
-**CocoaPods** (1.10.0+ is not on trunk, so point at the release tag):
-```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
-pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
-pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
-```
-
-**UIKit:**
-```swift
+import SwiftUI
 import SellwildSDK
 
-var config = SellwildConfig(
-    partnerCode: "mysite",
-)
-config.gamTag = "/12345/my-ad-unit"
-
-// All-in-one native feed (listings + interleaved ads)
-let feed = SellwildFeedView(config: config)
-feed.delegate = self
-feed.load()
-view.addSubview(feed)
-
-// Banner ad
-let banner = SellwildAdView(config: config, adSize: .mrec300x250, zoneId: "acme-mobile-ios")
-banner.delegate = self
-banner.load()
-view.addSubview(banner)
-```
-
-**SwiftUI:**
-```swift
-import SellwildSDK
-
-struct ContentView: View {
-    let config = SellwildConfig(
-        partnerCode: "mysite",
-    )
+struct FeedScreen: View {
+    @State private var config: SellwildConfig?
 
     var body: some View {
-        VStack {
-            SellwildFeed(config: config, onListingTap: { listing in
-                print("Tapped: \(listing.title)")
-                return false // let the SDK open the listing
-            })
-            .frame(height: 400)
-
-            SellwildAdBanner(config: config, adSize: .banner320x50, zoneId: "acme-mobile-ios")
+        Group {
+            if let config {
+                SellwildFeed(config: config, onListingTap: { listing in
+                    false // false = the SDK opens the listing
+                })
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            config = await SellwildSDK.configure(
+                partnerCode: "YOUR_PARTNER_CODE",
+                slug: "YOUR_APP_SLUG"
+            )
         }
     }
 }
 ```
 
----
+A banner: `SellwildAdBanner(config: config, adSize: .mrec300x250, zoneId: "YOUR_ZONE_ID")`. For UIKit, use `SellwildFeedView` and `SellwildAdView`.
 
 ### Android (Kotlin)
-
-Add to `build.gradle.kts`:
-```kotlin
-dependencies {
-    implementation("com.sellwild:sdk:1.11.2")
-}
-```
 
 ```kotlin
 import com.sellwild.sdk.*
 
-val config = SellwildConfig(
-    partnerCode = "mysite",
-    gamTag = "/12345/my-ad-unit",
-)
+lifecycleScope.launch {
+    val config = SellwildSDK.configure(
+        partnerCode = "YOUR_PARTNER_CODE",
+        slug = "YOUR_APP_SLUG",
+    )
 
-// All-in-one native feed (listings + interleaved ads)
-val feed = SellwildFeedView(this)
-feed.setup(config)
-feed.listener = object : SellwildFeedView.Listener {
-    override fun onListingTap(listing: SellwildListing): Boolean {
-        startActivity(DetailActivity.intent(this@MainActivity, listing))
-        return true
+    val feed = SellwildFeedView(this@MainActivity)
+    feed.setup(config)
+    feed.listener = object : SellwildFeedView.Listener {
+        override fun onListingTap(listing: SellwildListing): Boolean = false // SDK opens it
     }
-}
-feed.load()
-
-// Banner ad
-val banner = SellwildAdView(this)
-banner.setup(config, AdSize.MREC_300x250, zoneId = "acme-mobile-android")
-banner.listener = object : SellwildAdView.Listener {
-    override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
-        analytics.track("ad_impression", mapOf("zoneId" to zoneId))
-    }
-}
-banner.load()
-```
-
-**Fetch listings with coroutines:**
-```kotlin
-viewModelScope.launch {
-    val result = SellwildAPIClient(context).fetchListings(config)
-    result.onSuccess { response ->
-        listingsAdapter.submitList(response.listings)
-    }
+    container.addView(feed)
+    feed.load()
 }
 ```
 
----
+A banner: `SellwildAdView(context)`, then `setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")` and `load()`. For Compose, use `SellwildFeed(config = config)`.
 
-## Configuration Reference
+### React Native
 
-| Property | Type | Default | Description |
-|----------|------|---------|-------------|
-| `partnerCode` | string | required | Publisher partner code |
-| `appBundleId` | string | — | **Recommended.** iOS bundle ID or Android package name. Populates `app.bundle` in the OpenRTB request so DSPs receive in-app traffic signals. |
-| `appStoreUrl` | string | — | App Store / Play Store URL. Populates `app.storeurl`. |
-| `prebidServer` | object | — | Prebid Server S2S config. Set to route all Prebid bids server-side. See [PREBID.md](./PREBID.md). |
-| `gamTag` | string | — | Google Ad Manager ad unit path |
-| `bannerZid` | string | — | Zone ID for top banner |
-| `bottomBannerZid` | string | — | Zone ID for bottom banner |
-| `mobileZids` | string[] | `[]` | Inline zone IDs (mobile) |
-| `hideBannerTop` | bool | false | Suppress top banner |
-| `hideBannerBottom` | bool | false | Suppress bottom banner |
-| `adRefreshMax` | int | 0 | Max ad refreshes (0 = no limit) |
-| `adRefreshMaxMobile` | int | 0 | Max refreshes on mobile |
-| `adRefreshInterval` | duration | 30s | Delay between refreshes |
-| `boltive` | bool | false | Enable Boltive ad quality wrapper |
-| `boltiveClientId` | string | — | Boltive client ID |
-| `debug` | bool | false | Enable verbose logging |
+```tsx
+import { useEffect, useState } from 'react'
+import { configure, SellwildFeed, SellwildBanner, type SellwildConfig } from '@sellwild/react-native-sdk'
 
-Ad network bidder configs (ix, openx, pubmatic, appnexus, rubicon) resolve server-side in the Prebid Server stored request for the placement.
+export function FeedScreen() {
+  const [config, setConfig] = useState<SellwildConfig | null>(null)
 
----
+  useEffect(() => {
+    configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG').then(setConfig)
+  }, [])
 
-## Prebid Integration
+  if (!config) return null
+  return <SellwildFeed config={config} style={{ flex: 1 }} />
+}
 
-| Mode | Description |
-|------|-------------|
-| **B — Prebid Server S2S** | All bids resolve server-side through a Prebid Server instance. Set `prebidServer` in config. |
-| **C — Prebid Mobile SDK** (default and only mobile path on iOS, Android, React Native) | Native bidding via a bundled Prebid Mobile → Google Mobile Ads auction. Supports IDFA/GAID. |
-
-See **[PREBID.md](./PREBID.md)** for full setup instructions, comparison table, and migration guide.
-
----
-
-## Ad Delivery Flow
-
-Native ad path (iOS / Android / React Native):
-
-```
-App opens
-  └─> SellwildSDK.configure(partnerCode, slug)   # remote config fetched from the Sellwild CDN
-        └─> Prebid Mobile + Google Mobile Ads bootstrap (idempotent)
-              └─> SellwildAdView.load()
-                    ├─> Prebid Mobile runs the header-bidding auction (native, no WebView)
-                    │     └─> Winning bid rendered via GAM (.both) or Prebid's own renderer (.prebidOnly)
-                    ├─> Impression → delegate / listener → native callback
-                    └─> Refresh (GAM: capped timer; .prebidOnly: internal auto-refresh — both floored + capped)
+// A banner:
+// <SellwildBanner config={config} size="300x250" zoneId="YOUR_ZONE_ID" />
 ```
 
-Listings render natively too: `SellwildFeed` / `SellwildFeedView` interleaves listing cards with the same native ad slots.
-
----
-
-## Project Structure
-
-```
-core/src/
-├── types.ts        # All TypeScript interfaces (incl. PrebidServerConfig)
-├── config.ts       # Default config + builder
-├── api.ts          # Listings fetch, session, event queue
-└── ads.ts          # Prebid unit builders, GPT helpers, geo blocking
-
-react-native/src/
-├── SellwildBanner.tsx       # Banner ad (bridges the native ad view)
-├── SellwildFeed.tsx         # All-in-one native feed (bridges SellwildFeedView)
-├── SellwildListingCard.tsx  # Native listing card
-└── useSellwildListings.ts   # Data-fetching hook
-
-ios/Sources/SellwildSDK/
-├── SellwildConfig.swift        # Configuration model (incl. PrebidServerConfig)
-├── SellwildAPI.swift           # API client + data models
-├── SellwildAdView.swift        # UIView banner ad
-├── SellwildFeedView.swift      # UIView all-in-one native feed
-├── SellwildNativeAdView.swift  # UIView native ad
-├── SellwildSwiftUI.swift       # SwiftUI wrappers
-└── SellwildPrebidMobile.swift  # Optional: Prebid Mobile SDK helper (#if canImport)
-
-android/src/main/kotlin/com/sellwild/sdk/
-├── SellwildConfig.kt           # Configuration model (incl. PrebidServerConfig)
-├── SellwildAPI.kt              # API client + data models
-├── SellwildAdView.kt           # View banner ad
-├── SellwildFeedView.kt         # View all-in-one native feed
-├── SellwildNativeAdView.kt     # View native ad
-└── SellwildPrebidMobile.kt     # Optional: Prebid Mobile SDK helper (reflection-based)
-```
-
----
+Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them.
 
 ## Documentation
 
-| File | Contents |
-|------|----------|
-| [README.md](./README.md) | This file — overview, quick-start, config reference |
-| [SETUP.md](./SETUP.md) | Per-platform integration instructions |
-| [PREBID.md](./PREBID.md) | Prebid integration guide — Modes B/C, S2S setup, Prebid Mobile SDK |
-| [DEPLOYMENT.md](./DEPLOYMENT.md) | How to publish each platform package |
-| [RELEASING.md](./RELEASING.md) | Release checklist + publish verification (Definition of Done) |
+Everything else is on **[sdk.sellwild.com](https://sdk.sellwild.com)**:
+
+- [Quick start](https://sdk.sellwild.com/guide/quick-start)
+- [iOS](https://sdk.sellwild.com/guide/ios), [Android](https://sdk.sellwild.com/guide/android), [React Native](https://sdk.sellwild.com/guide/react-native)
+- [Ad events](https://sdk.sellwild.com/guide/ad-events), [ad sizes](https://sdk.sellwild.com/guide/ad-sizes), [privacy](https://sdk.sellwild.com/guide/privacy)
+- [API reference](https://sdk.sellwild.com/guide/api-reference), [troubleshooting](https://sdk.sellwild.com/guide/troubleshooting), [changelog](https://sdk.sellwild.com/guide/changelog)
+
+## Repository layout
+
+For contributors:
+
+| Folder | What it is |
+|---|---|
+| `ios/` | Swift package and CocoaPod (`Package.swift` and `SellwildSDK.podspec` are at the root) |
+| `android/` | Android library (Kotlin) |
+| `core/` | `@sellwild/sdk-core`: shared TypeScript types, config and API client |
+| `react-native/` | `@sellwild/react-native-sdk`: bridges the native iOS and Android views |
+| `samples/` | Example apps for each platform |
+| `docs-site/` | Source of sdk.sellwild.com (VitePress) |
+
+How the SDK works inside: [ARCHITECTURE.md](./ARCHITECTURE.md). Maintainers: [RELEASING.md](./RELEASING.md) and [DEPLOYMENT.md](./DEPLOYMENT.md).
+
+## License
+
+MIT. See [LICENSE](./LICENSE).
+
+## Support
+
+sdk@sellwild.com

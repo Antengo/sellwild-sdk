@@ -1,413 +1,141 @@
-# Privacy & Consent
+# Privacy and consent
 
-This page covers privacy regulation compliance for the Sellwild SDK, including GDPR, CCPA, GPP, App Tracking Transparency, and app-ads.txt.
+Use this page to fill in your App Store privacy details, your Google Play Data safety form and your privacy manifest. It describes SDK 1.11.2. Your app's privacy answers are your responsibility; if something here doesn't match what you see, email sdk@sellwild.com.
 
----
-
-## Table of Contents
-
-1. [Overview](#overview)
-2. [GDPR / TCF v2](#gdpr--tcf-v2)
-3. [Prebid Server GDPR Enforcement](#prebid-server-gdpr-enforcement)
-4. [CCPA / US Privacy](#ccpa--us-privacy)
-5. [GPP Framework](#gpp-framework)
-6. [iOS App Tracking Transparency](#ios-app-tracking-transparency)
-7. [Android GAID](#android-gaid)
-8. [GrowthCode Signal Resolve](#growthcode-signal-resolve)
-9. [app-ads.txt](#app-adstxt)
-10. [Data Flow Diagram](#data-flow-diagram)
-
----
-
-## Overview
-
-By default the Sellwild SDK does not independently collect, store, or process personal data — all user data handling occurs through the Prebid Server auction flow, where consent enforcement is applied server-side. The one exception is the optional, off-by-default **[GrowthCode Signal Resolve](#growthcode-signal-resolve)** feature: when a partner enables it, the SDK reads the device advertising id (only when already permitted — see below), stores a GrowthCode id (GCID) on device, and calls GrowthCode.
-
-| Privacy Framework | Responsibility | Where Enforced |
-|-------------------|---------------|----------------|
-| GDPR / TCF v2 | Host app collects consent via CMP | Prebid Server (`regs.ext.gdpr`) |
-| CCPA / US Privacy | Host app determines opt-out status | Prebid Server (`regs.ext.us_privacy`) |
-| GPP | Host app passes GPP string | Prebid Server (`regs.gpp`) |
-| ATT (iOS IDFA) | Host app presents ATT prompt | OS-level; IDFA passed via `ortb2.user.eids`, and — if GrowthCode is enabled — read (never prompted) for the GrowthCode sync |
-| GAID (Android) | Host app reads advertising ID | OS-level; read by the SDK **only** when GrowthCode is enabled, via reflection, with no added dependency (see [GrowthCode Signal Resolve](#growthcode-signal-resolve)) |
-
----
-
-## GDPR / TCF v2
-
-### How `gdprApplies` and `tcString` Work
-
-The IAB Transparency and Consent Framework (TCF) v2 defines two key signals:
-
-| Signal | OpenRTB Field | Type | Description |
-|--------|--------------|------|-------------|
-| GDPR applicability | `regs.ext.gdpr` | `Int` (0 or 1) | Whether GDPR applies to this user/request. |
-| TC consent string | `user.ext.consent` | `String` | Base64-encoded TCF v2 consent string from your CMP. |
-
-### Passing Consent from Your CMP
-
-If your app uses a native Consent Management Platform (OneTrust, Didomi, Usercentrics, etc.), it stores consent in platform-standard locations:
-
-| Platform | Storage | Key |
-|----------|---------|-----|
-| iOS | `UserDefaults` | `IABTCF_gdprApplies` (`Int`), `IABTCF_TCString` (`String`) |
-| Android | `SharedPreferences` | `IABTCF_gdprApplies` (`Int`), `IABTCF_TCString` (`String`) |
-
-**iOS example:**
-
-```swift
-let gdprApplies = UserDefaults.standard.integer(forKey: "IABTCF_gdprApplies")
-let tcString = UserDefaults.standard.string(forKey: "IABTCF_TCString")
-
-if gdprApplies == 1 {
-    print("[Privacy] GDPR applies. TC string: \(tcString ?? "none")")
-}
-```
-
-**Android example:**
-
-```kotlin
-val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-val gdprApplies = prefs.getInt("IABTCF_gdprApplies", 0) == 1
-val tcString = prefs.getString("IABTCF_TCString", "") ?: ""
-```
-
-**React Native:**
-
-Pass the consent values directly through `SellwildConfig`:
-
-```ts
-const config = buildConfig({
-  partnerCode: 'acme',
-  gdprApplies: true,
-  tcString: 'CPXxRfAPXxRfAAfKABENB-CgAAAAAAAAAAYgAAAAAAAA',
-  tcfVersion: 2,
-  prebidServer: {
-    accountId: 'acme',
-    endpoint: 'https://prebid.sellwild.com/openrtb2/auction',
-    bidders: ['appnexus', 'rubicon', 'ix', 'openx'],
-    timeout: 1500,
-  },
-});
-```
-
-### How consent reaches the native auction
-
-The native ad path (banner, feed, native — Prebid Mobile + GMA, **no WebView**) does not take consent through a Sellwild API. Prebid Mobile and the Google Mobile Ads SDK **automatically read** the IAB-standard consent keys your CMP writes to device storage and forward them server-side in the OpenRTB `regs` / `user` fields:
-
-| Signal | Key (iOS `UserDefaults` / Android `SharedPreferences`) |
-|---|---|
-| GDPR applies | `IABTCF_gdprApplies` |
-| TCF v2 consent string | `IABTCF_TCString` |
-| GPP string / section ids | `IABGPP_HDR_GppString`, `IABGPP_GppSID` |
-| US Privacy (CCPA) | `IABUSPrivacy_String` |
-
-So the requirement is simply: **initialize your CMP before the first ad request** and these signals flow automatically. The `gppEnabled` / `tcfVersion` fields on `SellwildConfig` (and the `GPP_ENABLED` / `TCF_VERSION` CDN keys) do **not** drive the native auction. Setting them is neither required nor sufficient for native consent.
-
-> **`IAB_CATS` is content taxonomy, not consent.** When set, it is attached to the native auction as ORTB `app.cat` (brand-safety / contextual signal) — independent of the consent keys above.
-
-### Best Practices
-
-- Initialize your CMP before loading any ad views. The SDK reads consent at ad request time.
-- If `gdprApplies` is `true` (or `1`) and no valid `tcString` is present, Prebid Server suppresses all bidders that require TCF consent.
-- Do not cache or modify the TC string manually. Let your CMP manage its lifecycle.
-- Test consent strings with the [IAB TCF Consent String Decoder](https://iabtcf.com/#/decode).
-
----
-
-## Prebid Server GDPR Enforcement
-
-The managed Prebid Server at `prebid.sellwild.com` is configured with:
-
-```yaml
-gdpr:
-  default-value: 1
-```
-
-This means GDPR enforcement is **on by default**. The behavior depends on what the bid request contains:
-
-| `regs.ext.gdpr` | `user.ext.consent` | Server Behavior |
-|-----------------|---------------------|-----------------|
-| Absent | Absent | GDPR enforced (default-value: 1). Bidders requiring consent are suppressed. |
-| `1` | Valid TC string | GDPR enforced. Server checks vendor consent per bidder. Bidders with consent receive requests; others are excluded. |
-| `1` | Absent or invalid | GDPR enforced. All consent-requiring bidders are suppressed. Auction likely returns no bids in EU. |
-| `0` | Any | GDPR not enforced. All configured bidders receive the bid request. |
-
-### Implications
-
-- **US-only apps:** Explicitly set `gdprApplies: false` (or `regs.ext.gdpr: 0`) to avoid unintentional GDPR enforcement.
-- **Global apps:** Use geo-detection in your CMP to set `gdprApplies` per user. Pass the result to the SDK config.
-- **Testing:** Send test auction requests with `"regs": { "ext": { "gdpr": 0 } }` to confirm bids return when GDPR is disabled. Do not ship this override for EU traffic.
-
----
-
-## CCPA / US Privacy
-
-The California Consumer Privacy Act (CCPA) is supported through the IAB US Privacy string.
-
-### Configuration
-
-The US Privacy string follows the format `1YNN` where:
-- Position 1: Version (`1`)
-- Position 2: Sale opt-out notice (`Y` = provided, `N` = not provided, `-` = not applicable)
-- Position 3: Sale opt-out (`Y` = opted out, `N` = not opted out, `-` = not applicable)
-- Position 4: LSPA coverage (`Y` = yes, `N` = no, `-` = not applicable)
-
-### How It Propagates
-
-When using Prebid Server S2S mode, include the US Privacy string in the OpenRTB request:
-
-```json
-{
-  "regs": {
-    "ext": {
-      "us_privacy": "1YNY"
-    }
-  }
-}
-```
-
-Prebid Server forwards this field to all SSPs. SSPs that respect CCPA will suppress personalized bidding for opted-out users.
-
-### GPP Supersedes US Privacy
-
-The IAB Global Privacy Platform (GPP) is the successor to the standalone US Privacy string. When your CMP writes the `IABGPP_*` keys, Prebid Mobile forwards the GPP string. See [GPP Framework](#gpp-framework).
-
----
-
-## GPP Framework
-
-The IAB Global Privacy Platform provides a unified consent signaling mechanism that covers GDPR, CCPA, and other regional privacy regulations in a single framework.
-
-### Enabling GPP
-
-No SDK flag is needed. Your CMP writes `IABGPP_HDR_GppString` and `IABGPP_GppSID` to `UserDefaults` (iOS) or `SharedPreferences` (Android).
-
-### How It Works
-
-1. Prebid Mobile reads the GPP string and section IDs from device storage at ad request time.
-2. The SDK includes them in the OpenRTB request as `regs.gpp` and `regs.gpp_sid`.
-3. Prebid Server enforces consent based on the applicable GPP sections.
-
-### GPP Sections
-
-| Section ID | Regulation | Region |
-|-----------|------------|--------|
-| 2 | TCF v2 (GDPR) | EU/EEA |
-| 6 | USP v1 (CCPA) | California |
-| 7-12 | US state-level laws | Various US states |
-
----
-
-## iOS App Tracking Transparency
-
-On iOS 14.5+, the App Tracking Transparency (ATT) framework requires user permission before accessing the IDFA (Identifier for Advertisers). The IDFA improves ad targeting, frequency capping, and fill rates when passed through Prebid Server.
-
-### Requesting ATT Authorization
-
-```swift
-import AppTrackingTransparency
-import AdSupport
-
-func requestTrackingAuthorization() {
-    guard #available(iOS 14.5, *) else { return }
-
-    ATTrackingManager.requestTrackingAuthorization { status in
-        DispatchQueue.main.async {
-            switch status {
-            case .authorized:
-                let idfa = ASIdentifierManager.shared().advertisingIdentifier.uuidString
-                print("[Privacy] IDFA authorized: \(idfa)")
-                // Pass IDFA to Prebid Server via ortb2.user.eids
-
-            case .denied, .restricted:
-                print("[Privacy] Tracking denied. Ads serve without IDFA.")
-
-            case .notDetermined:
-                print("[Privacy] Tracking not yet determined.")
-
-            @unknown default:
-                break
-            }
-        }
-    }
-}
-```
-
-### Info.plist Requirement
-
-Add the usage description string to `Info.plist`:
-
-```xml
-<key>NSUserTrackingUsageDescription</key>
-<string>This identifier is used to deliver personalized ads and measure ad performance.</string>
-```
-
-### Timing Recommendations
-
-- Present the ATT prompt after your app has loaded its initial UI. Prompting on first launch with no context results in lower opt-in rates.
-- A common pattern: request authorization in `viewDidAppear` of your first content screen, or after a brief onboarding flow.
-- The ATT prompt can only be presented once per install. Subsequent calls to `requestTrackingAuthorization` return the cached status without showing a dialog.
-- Always check `ATTrackingManager.trackingAuthorizationStatus` before presenting ad UI that depends on the IDFA.
-
-### IDFA and Prebid Server
-
-The IDFA is not automatically read or passed by the SDK. To include it in bid requests, the host app must:
-
-1. Request ATT authorization.
-2. Read the IDFA from `ASIdentifierManager`.
-3. Pass it to Prebid Server via the `ortb2.user.eids` field (planned SDK feature) or through a custom bid request when using the direct auction API.
-
-```json
-// How IDFA appears in the OpenRTB request (user.ext.eids)
-{
-  "user": {
-    "ext": {
-      "eids": [
-        {
-          "source": "adserver.org",
-          "uids": [{ "id": "IDFA_VALUE", "atype": 3 }]
-        }
-      ]
-    }
-  }
-}
-```
-
----
-
-## Android GAID
-
-The Google Advertising ID (GAID, also called AAID) is the Android equivalent of IDFA. It provides a resettable, user-controllable identifier for ad targeting.
-
-### SDK Behavior
-
-By default the Sellwild SDK does not read or store the GAID and operates without device advertising identifiers. The exception is the opt-in **[GrowthCode Signal Resolve](#growthcode-signal-resolve)** feature: when a partner enables it, the SDK reads the GAID **by reflection** (no `play-services-ads-identifier` dependency is added) to send with the GrowthCode sync. If the host app doesn't already bundle the Play Services ad-identifier client, the SDK gets no GAID and GrowthCode runs without one. Limit-ad-tracking is respected, and `GROWTHCODE_SEND_MAID=false` skips the GrowthCode call entirely for devices with no usable id.
-
-### Passing GAID to Prebid Server
-
-If your app reads the GAID (using the `com.google.android.gms.ads.identifier` library), you can pass it to Prebid Server via the OpenRTB `device.ifa` field when using the direct auction API:
-
-```json
-{
-  "device": {
-    "ua": "Mozilla/5.0 ...",
-    "os": "android",
-    "osv": "14",
-    "ifa": "38400000-8cf0-11bd-b23e-10b96e40000d",
-    "lmt": 0
-  }
-}
-```
-
-| Field | Description |
-|-------|-------------|
-| `device.ifa` | The GAID value. |
-| `device.lmt` | Limit Ad Tracking. `0` = tracking allowed, `1` = user opted out. |
-
-### User Opt-Out
-
-On Android, users can reset or disable their advertising ID in **Settings > Privacy > Ads**. When the user opts out:
-
-- `AdvertisingIdClient.Info.isLimitAdTrackingEnabled()` returns `true`.
-- Set `device.lmt: 1` in the OpenRTB request. SSPs will suppress personalized bidding.
-- On Android 12+, the GAID is replaced with a zeroed-out string when the user opts out.
-
----
-
-## GrowthCode Signal Resolve
-
-**GrowthCode Signal Resolve** is an opt-in, off-by-default identity feature. When a partner enables it from the CMS, the SDK syncs with GrowthCode to resolve device-graph eids that lift addressability. Because it is the one path where the SDK itself touches a device advertising id and stores an identity token, its privacy posture is called out here. Full behavior: [prebid-server.md#growthcode-signal-resolve](./prebid-server.md#growthcode-signal-resolve).
-
-### What is collected and sent
-
-When enabled, the SDK POSTs to the GrowthCode endpoint with:
-
-| Field | Source | Notes |
-|-------|--------|-------|
-| `pid` | `GROWTHCODE_PARTNER_ID` | partner identifier |
-| `u` / `h` | `GROWTHCODE_SYNC_URL` | publisher domain (a native app has no page URL) |
-| `gcid` | on-device store | omitted on the first sync |
-| `maid` + `maid_type` | device IDFA / GAID | **only when already permitted** — omitted otherwise |
-
-GrowthCode returns a **GCID** and an EID blob. The SDK stores the GCID, last-sync timestamp, and last EID blob in `UserDefaults` / `SharedPreferences("sellwild_sdk")`, keyed per Partner ID. These are advertising identifiers, not PHI, and the store is unencrypted.
-
-### Device advertising id — no prompt, no new permission surface
-
-The SDK never presents the ATT prompt and adds no advertising-id dependency:
-
-- **iOS** reads the IDFA only when the host app **already holds** ATT authorization (it never calls `requestTrackingAuthorization`). Without authorization iOS returns the zeroed id, which the SDK treats as "no device id."
-- **Android** reads the GAID by **reflection**; if the host app doesn't bundle `play-services-ads-identifier`, there is no GAID. Limit-ad-tracking is honored.
-- **`GROWTHCODE_SEND_MAID=false`** skips the GrowthCode call entirely for devices with no usable id.
-
-### Host-app responsibilities
-
-- If you enable GrowthCode and your app already presents ATT, the IDFA flows to GrowthCode as a data recipient — reflect GrowthCode in your **App Privacy** answers and **privacy manifest** (`PrivacyInfo.xcprivacy`) and in your consent disclosures.
-- Turning GrowthCode off in the CMS stops all of the above with no app release.
-
----
-
-## app-ads.txt
-
-app-ads.txt is a mechanism for app publishers to declare which ad networks are authorized to sell their inventory. It prevents unauthorized reselling of your ad impressions.
-
-### How It Works
-
-1. Your app's store listing URL (e.g., `https://play.google.com/store/apps/details?id=com.acme.app`) links to your developer website.
-2. On your developer website, you host an `app-ads.txt` file at the root (e.g., `https://yourcompany.com/app-ads.txt`).
-3. SSPs and DSPs crawl this file to verify that the ad request's `app.publisher.id` is authorized to sell inventory for the declared `app.bundle`.
-
-### Requirements
-
-1. **Set `appBundleId` in `SellwildConfig`.** This populates `ortb2.app.bundle`, which SSPs use to look up your app-ads.txt.
-2. **Set `appStoreUrl` in `SellwildConfig`.** This populates `ortb2.app.storeurl`, which SSPs use to find your developer website.
-3. **Host an app-ads.txt file** on your developer website. Include Sellwild and all SSPs used in your Prebid Server configuration.
-
-### Example app-ads.txt Entry
-
-```
-# Sellwild as authorized reseller
-sellwild.com, acme, RESELLER
-
-# Direct SSP relationships
-appnexus.com, 12345, DIRECT
-pubmatic.com, 156209, DIRECT
-rubiconproject.com, 98765, DIRECT
-openx.com, 540012345, DIRECT
-indexexchange.com, 345678, DIRECT
-```
-
-### Verification
-
-Without a valid app-ads.txt, some SSPs will not bid on your inventory. Verify your setup:
-
-1. Confirm `appBundleId` and `appStoreUrl` are set in your config.
-2. Check that your developer website URL is listed in the app store.
-3. Verify the app-ads.txt file is accessible: `curl https://yourcompany.com/app-ads.txt`
-4. Use the [IAB app-ads.txt validator](https://iabtechlab.com/compliance-programs/app-ads-txt/) to check for formatting errors.
-
----
-
-## Data Flow Diagram
-
-The following diagram shows what data leaves the device, where it goes, and what privacy controls apply at each stage.
+React Native apps run the native iOS and Android SDKs, so the iOS and Android details apply to them too.
 
 <PrivacyFlowDiagram />
 
-### Data Not Collected by the SDK
+## Consent
 
-The Sellwild SDK does not read, store, or transmit:
+The SDK reads consent from the standard IAB keys that your consent management platform (CMP) writes. There is no SDK consent setting.
 
-- Device advertising identifiers (IDFA, GAID) -- unless the host app explicitly passes them
-- Location data (GPS coordinates)
-- Contact information
-- Browsing history
-- App usage data outside the ad session
-- Any data written to the device filesystem
+| Framework | Keys read (iOS `UserDefaults`, Android default `SharedPreferences`) |
+|---|---|
+| GDPR (IAB TCF v2) | `IABTCF_gdprApplies`, `IABTCF_TCString`, `IABTCF_PurposeConsents` |
+| US state privacy (IAB GPP) | `IABGPP_HDR_GppString`, `IABGPP_GppSID` |
+| US Privacy (older CCPA string) | `IABUSPrivacy_String` |
 
-### Data Retention
+1. Start your CMP at app launch, so it writes consent before the first Sellwild ad loads.
+2. Let the CMP manage these keys; don't write them yourself. Each ad request uses their current values.
 
-- **Prebid Server:** Auction requests are processed in real-time and not persisted. Per-bidder response telemetry is aggregated for monitoring (no PII).
-- **Sellwild Analytics:** Event data (impressions, clicks) is retained for reporting. Events include zone ID, partner code, and session ID -- no user-level PII.
-- **House-ad images (mobile):** House-ad creatives configured via the `MOBILE_HOUSE_AD_*` remote keys are cached on-device — in-memory and on-disk in the app's caches directory — so each image is fetched at most once per device. These are ad creatives, not personal data; no PII is involved.
-- **SSPs:** Each SSP has its own data retention policy. Consent signals in the bid request govern what SSPs are permitted to store.
+The advertising ID (IDFA or Google advertising ID) goes into ad requests only when consent allows access to device data: the CMP records TCF purpose 1 consent, or GDPR doesn't apply (or isn't set) and the CMP hasn't recorded a refusal.
+
+## Children's apps (COPPA)
+
+The SDK has no COPPA setting. If your app is directed at children, or you treat some users as children, email sdk@sellwild.com before you integrate.
+
+## Advertising IDs
+
+**iOS.** The SDK never shows the App Tracking Transparency (ATT) prompt; your app decides whether to ask. Add `NSUserTrackingUsageDescription` to `Info.plist` only if your app asks.
+
+- If the user allows tracking, ad requests carry the IDFA.
+- Otherwise they carry the IDFV (identifier for vendor) instead.
+- Every ad request carries the ATT status.
+
+**Android.** Ad requests carry the ID that Google Play services returns, with the user's limit-ad-tracking setting. The SDK doesn't remove the ID when limit ad tracking is on. On Android 12 and later, a user who deletes their advertising ID gives apps an ID of all zeros.
+
+## Location
+
+The SDK never asks for location permission. Ad requests can carry location from three sources:
+
+- **Device location**, if your app already has location permission. The SDK sends the coordinates as the system gives them, without rounding, so precision follows the permission the user granted (precise or approximate).
+- **A location you pass** with [`setGeo`](./audience-signals#location-setgeo) or the `geo` override.
+- **An approximate region from the IP address.** When the feed or the iOS or Android listings API loads listings, Sellwild's server returns the user's state or region, and the country if it is in North America. The SDK adds them to ad requests unless you have set them yourself.
+
+## What the SDK stores on the device
+
+| Data | iOS | Android | Why |
+|---|---|---|---|
+| Install ID (random; kept until the app is deleted or its data cleared) | `UserDefaults`, key `_sw_uid` | `SharedPreferences` file `sellwild_sdk`, key `_sw_uid` | Sent with SDK events to count unique installs |
+| Your app's Sellwild settings (last good copy) | `Application Support/SellwildSDK/` | `files/sellwild/` | Ads start faster and work offline |
+| House-ad images | `Caches/SellwildHouseAds/` | `cache/sellwild_house/` | Avoids downloading an image twice |
+| Ad-rendering scripts (MRAID, Open Measurement), downloaded once from a public CDN by the bundled ad library | `Caches/` | `files/`, plus a flag in default `SharedPreferences` | Renders rich-media ads |
+| Browser user-agent string | `UserDefaults` (bundled ad library) | Memory only | Sent in ad requests |
+| Identity resolution data, only if Sellwild turns it on for your app | `UserDefaults`, keys starting `_sw_gc_` | `SharedPreferences` file `sellwild_sdk`, keys starting `_sw_gc_` | An ID returned by an identity partner, and when it was last refreshed |
+
+Listings, feed images and queued events stay in memory.
+
+### Features Sellwild can turn on
+
+Both are off unless Sellwild turns them on for your app. Ask your Sellwild contact whether they are on.
+
+- **Identity resolution.** The SDK sends the advertising ID to an identity partner and adds the IDs it gets back to ad requests. It sends the ID only if the user allowed tracking (iOS) or hasn't limited ad tracking (Android); this step doesn't read the CMP consent keys. If it is on, disclose that the advertising ID is shared with a third party for advertising.
+- **Ad-quality scanning.** A bundled component checks ad creatives as they show and replaces blocked ones. It may keep its own data on the device. Email sdk@sellwild.com if you need details for your disclosures.
+
+## What the SDK sends
+
+All SDK traffic uses HTTPS.
+
+**Ad requests** go to `prebid.sellwild.com`, which runs an auction with demand partners and passes them the request with its consent signals. A request carries:
+
+- App: bundle ID or App Store ID, store URL, app category.
+- Device: type, make, model, OS and version, language, screen size, user-agent string, and the IP address the request comes from.
+- Advertising IDs, as in [Advertising IDs](#advertising-ids).
+- Location, as in [Location](#location).
+- User IDs you pass with [`setExternalUserIds`](./audience-signals#user-ids-setexternaluserids), and identity-resolution IDs if that is on.
+- Consent signals from your CMP.
+
+**SDK events** go to `events.sellwild.com`: ad rendered, first ad viewed, ad click, ad error, ad blocked by scanning, and ad size or placement problems. Each carries the install ID, a timestamp, the platform, the SDK version and your partner code. Most also carry the zone ID; error events carry the error message.
+
+**Settings** come from `widget.sellwild.com`. The request carries the SDK version and platform.
+
+**Listings** and their images come from Sellwild's servers when the feed or the listings API loads.
+
+Sellwild's servers log ad requests and SDK events for reporting and to run the service.
+
+The SDK also includes Google's Mobile Ads SDK, which collects data under Google's own disclosures. Include it in your answers.
+
+## Apple App Privacy
+
+A starting point for the App Privacy section in App Store Connect:
+
+| Data type | Declare when | Purpose |
+|---|---|---|
+| Identifiers: Device ID | Always (IDFA when allowed, otherwise IDFV; install ID) | Third-party advertising; Analytics |
+| Identifiers: User ID | You pass person-based IDs with `setExternalUserIds` | Third-party advertising |
+| Location: Coarse Location | You show the feed or use the listings API (region from IP address), your app has location permission, or you call `setGeo` | Third-party advertising |
+| Location: Precise Location | Your app has precise location permission, or you pass precise coordinates with `setGeo` | Third-party advertising |
+| Usage Data: Advertising Data | Always (ads shown, ad events) | Third-party advertising; Analytics |
+| Usage Data: Product Interaction | Always (ad clicks) | Analytics |
+| Diagnostics: Other Diagnostic Data | May apply: ad error events carry the error message | Analytics |
+
+**Tracking.** When the user allows tracking, the IDFA is shared with demand partners for advertising. Mark Device ID, and any data you link to it, as used for tracking.
+
+**Linked to the user.** The SDK collects no names, email addresses or account IDs. Whether data is linked to the user depends on your app and on any IDs you pass with `setExternalUserIds`.
+
+## Google Play Data safety
+
+| Data type | Collected and shared when | Purpose |
+|---|---|---|
+| Location: Approximate location | You show the feed or use the listings API (region from IP address), your app has location permission, or you call `setGeo` | Advertising or marketing |
+| Location: Precise location | Your app has precise location permission, or you pass precise coordinates | Advertising or marketing |
+| Device or other IDs | Always (advertising ID; install ID) | Advertising or marketing; Analytics |
+| App activity: App interactions | Always (ad views and clicks) | Analytics |
+| App info and performance: Diagnostics | May apply: ad error events | Analytics |
+
+- Data is encrypted in transit (HTTPS).
+- Google's Mobile Ads SDK may add the `AD_ID` permission to your merged manifest. Check the merged manifest and answer the advertising ID question to match.
+
+## iOS privacy manifest
+
+The SDK doesn't ship a `PrivacyInfo.xcprivacy` file. Your app's privacy manifest should cover:
+
+- **Required-reason API `UserDefaults`** (`NSPrivacyAccessedAPICategoryUserDefaults`). The SDK and its bundled ad library use `UserDefaults` for the install ID, the IAB consent keys and the user-agent string. Only your app can read this data.
+- **Collected data types**, as in [Apple App Privacy](#apple-app-privacy).
+- **Tracking** (`NSPrivacyTracking`) if your app tracks, for example by sharing the IDFA after the user allows tracking.
+- **Tracking domains.** iOS blocks requests to domains in `NSPrivacyTrackingDomains` when the user hasn't allowed tracking. Listing a Sellwild domain there stops ads for those users, so email sdk@sellwild.com before you list one.
+
+## SKAdNetwork
+
+SKAdNetwork lets advertisers measure app installs without the IDFA. Many install campaigns need it to bid.
+
+1. Ask Sellwild for the `SKAdNetworkItems` list for your app.
+2. Add it to `Info.plist`, merged with any identifiers you already list for other ad SDKs. List each identifier once.
+
+The SDK sends SKAdNetwork data only when `Info.plist` has `SKAdNetworkItems` and your App Store URL is known. Sellwild normally sets the URL; you can also pass `appStoreUrl` in the `configure` overrides.
+
+## Related
+
+- [Audience signals](./audience-signals): pass user IDs and location.
+- [app-ads.txt](./app-ads-txt): authorize Sellwild to sell your app's ad space.

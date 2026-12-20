@@ -3,29 +3,27 @@ layout: home
 
 hero:
   name: Sellwild SDK
-  text: Server-Side Header Bidding for Mobile Apps
-  tagline: Two strings — partner code and slug — and the SDK is fully configured. All your demand partners. Sub-200ms auctions.
+  text: Ads and marketplace listings for your app
+  tagline: Add one SDK, pass the two codes Sellwild gives you, and place a feed or a banner. Sellwild runs the auction and manages the ad setup for you.
   actions:
     - theme: brand
-      text: Get Started
+      text: Get started
       link: /guide/
     - theme: alt
-      text: View on GitHub
-      link: https://github.com/Antengo/sellwild-sdk
+      text: Quick start
+      link: /guide/quick-start
 
 features:
-  - title: Native Banner Ads
-    details: Banner auctions run through Prebid Mobile and render in AdManagerBannerView (iOS) / AdManagerAdView (Android). No WebView in the ad path, no on-device waterfall. Sub-200ms response times across all SSPs.
-  - title: One Integration
-    details: Replace 10-40 individual ad SDKs with a single lightweight package. iOS (Swift), Android (Kotlin), and React Native. Under 2 MB added to your app.
-  - title: 400+ SSP Adapters
-    details: AppNexus, PubMatic, Magnite, Index Exchange, OpenX, TripleLift, Sharethrough, InMobi, Smaato, Yieldmo, and hundreds more — all available on day one.
-  - title: Full Transparency
-    details: See every bid, every response time, every error. Real-time auction telemetry with per-SSP breakdowns. No black boxes.
-  - title: Privacy Compliant
-    details: IAB TCF v2, GPP, and CCPA enforcement built into Prebid Server. GDPR consent flows handled server-side. ATT and IDFA pass-through for iOS.
-  - title: Marketplace Revenue
-    details: Native listing cards from the Sellwild marketplace add incremental CPA/affiliate revenue alongside your programmatic ads.
-  - title: Remote Config
-    details: Change ad zones, partners, refresh intervals, and compliance flags without an app update. `SellwildSDK.configure(partnerCode, slug)` fetches everything from the Sellwild CDN at launch.
+  - title: Native ad views
+    details: Ads render in native ad views, not inside a web page.
+  - title: One integration
+    details: The same SDK for iOS (Swift), Android (Kotlin) and React Native, instead of an SDK per ad network.
+  - title: Server-side auction
+    details: Demand partners bid on Sellwild's server, so each ad slot sends one request, not one per demand partner.
+  - title: Managed remotely
+    details: Sellwild sets your app's placements, demand and refresh. They load at launch, so changes need no app release.
+  - title: Marketplace listings
+    details: A native feed of Sellwild marketplace listings, with ads mixed in, or listing data to build your own cards.
+  - title: Standard consent signals
+    details: Reads the IAB TCF, GPP and US Privacy strings your consent tool stores on the device. No extra consent API to call.
 ---
