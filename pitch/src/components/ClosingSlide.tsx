@@ -78,7 +78,7 @@ export const ClosingSlide = () => {
           letterSpacing: 1,
         }}
       >
-        sdk.sellwild.com
+        docs.sellwild.com
       </div>
     </div>
   )

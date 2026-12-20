@@ -2,7 +2,7 @@
 
 Native SDK for showing Sellwild marketplace listings and ads in mobile apps. It gives you a ready-made feed (listings with ads mixed in) and standalone banner ads. Ads are sold through server-side header bidding and rendered natively, with no WebView.
 
-Full documentation: **[sdk.sellwild.com](https://sdk.sellwild.com)**
+Full documentation: **[docs.sellwild.com](https://docs.sellwild.com)**
 
 ## Platforms
 
@@ -61,7 +61,7 @@ In Groovy: `maven { url "https://maven.sellwild.com/releases" }`.
 npm install @sellwild/react-native-sdk
 ```
 
-Then add the three `pod` lines from the iOS section to `ios/Podfile`, and the Sellwild Maven repository to the root `android/build.gradle`. See the [React Native guide](https://sdk.sellwild.com/guide/react-native) for details, including a Kotlin setting for apps on Kotlin 1.9.
+Then add the three `pod` lines from the iOS section to `ios/Podfile`, and the Sellwild Maven repository to the root `android/build.gradle`. See the [React Native guide](https://docs.sellwild.com/guide/react-native) for details, including a Kotlin setting for apps on Kotlin 1.9.
 
 ## Example
 
@@ -146,12 +146,12 @@ Sellwild manages ad placements, demand, refresh and similar settings for your ap
 
 ## Documentation
 
-Everything else is on **[sdk.sellwild.com](https://sdk.sellwild.com)**:
+Everything else is on **[docs.sellwild.com](https://docs.sellwild.com)**:
 
-- [Quick start](https://sdk.sellwild.com/guide/quick-start)
-- [iOS](https://sdk.sellwild.com/guide/ios), [Android](https://sdk.sellwild.com/guide/android), [React Native](https://sdk.sellwild.com/guide/react-native)
-- [Ad events](https://sdk.sellwild.com/guide/ad-events), [ad sizes](https://sdk.sellwild.com/guide/ad-sizes), [privacy](https://sdk.sellwild.com/guide/privacy)
-- [API reference](https://sdk.sellwild.com/guide/api-reference), [troubleshooting](https://sdk.sellwild.com/guide/troubleshooting), [changelog](https://sdk.sellwild.com/guide/changelog)
+- [Quick start](https://docs.sellwild.com/guide/quick-start)
+- [iOS](https://docs.sellwild.com/guide/ios), [Android](https://docs.sellwild.com/guide/android), [React Native](https://docs.sellwild.com/guide/react-native)
+- [Ad events](https://docs.sellwild.com/guide/ad-events), [ad sizes](https://docs.sellwild.com/guide/ad-sizes), [privacy](https://docs.sellwild.com/guide/privacy)
+- [API reference](https://docs.sellwild.com/guide/api-reference), [troubleshooting](https://docs.sellwild.com/guide/troubleshooting), [changelog](https://docs.sellwild.com/guide/changelog)
 
 ## Repository layout
 
@@ -164,7 +164,7 @@ For contributors:
 | `core/` | `@sellwild/sdk-core`: shared TypeScript types, config and API client |
 | `react-native/` | `@sellwild/react-native-sdk`: bridges the native iOS and Android views |
 | `samples/` | Example apps for each platform |
-| `docs-site/` | Source of sdk.sellwild.com (VitePress) |
+| `docs-site/` | Source of docs.sellwild.com (VitePress) |
 
 How the SDK works inside: [ARCHITECTURE.md](./ARCHITECTURE.md). Maintainers: [RELEASING.md](./RELEASING.md) and [DEPLOYMENT.md](./DEPLOYMENT.md).
 

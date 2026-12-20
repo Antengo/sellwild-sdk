@@ -22,8 +22,8 @@ Docs in this repo:
 | `ARCHITECTURE.md` | contributors | How the SDK works inside |
 | `RELEASING.md` | maintainers | Release checklist and Definition of Done |
 | `DEPLOYMENT.md` | maintainers | Publishing each package, CDN setup |
-| `docs-site/DEPLOY.md` | maintainers | Publishing sdk.sellwild.com |
-| `docs-site/guide/`, `docs-site/web/` | app developers and website publishers | The public docs at sdk.sellwild.com |
+| `docs-site/DEPLOY.md` | maintainers | Publishing docs.sellwild.com |
+| `docs-site/guide/`, `docs-site/web/` | app developers and website publishers | The public docs at docs.sellwild.com |
 
 One page owns each topic on the site; link to it instead of repeating it:
 
