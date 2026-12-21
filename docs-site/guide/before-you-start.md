@@ -28,7 +28,7 @@ Sellwild sets these for your app remotely. They load when your app calls `config
 - The listings in the feed, and how the feed looks
 - Optional features, such as video ads in banner slots and ad-quality scanning
 
-To change any of them, ask your Sellwild contact. See [Features you can ask for](/requestable-features) for options Sellwild can turn on for your app.
+To change any of them, ask your Sellwild contact. See [Features you can ask for](/guide/requestable-features) for options Sellwild can turn on for your app.
 
 ## Questions
 
