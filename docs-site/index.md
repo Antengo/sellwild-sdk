@@ -13,8 +13,8 @@ hero:
       text: Add to your app
       link: /guide/
     - theme: alt
-      text: Features you can ask for
-      link: /requestable-features
+      text: Contact us
+      link: mailto:info@antengo.com
 
 features:
   - title: One script for websites

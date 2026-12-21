@@ -25,6 +25,7 @@ export default defineConfig({
         { text: 'Web ad events', link: '/web/events' },
         { text: 'AMP pages', link: '/web/amp' },
         { text: 'Fully managed service', link: '/web/managed-service' },
+        { text: 'Features you can ask for', link: '/web/requestable-features' },
       ]},
       { text: 'Apps', items: [
         { text: 'Overview', link: '/guide/' },
@@ -34,8 +35,9 @@ export default defineConfig({
         { text: 'React Native', link: '/guide/react-native' },
         { text: 'API reference', link: '/guide/api-reference' },
         { text: 'Changelog', link: '/guide/changelog' },
+        { text: 'Features you can ask for', link: '/guide/requestable-features' },
       ]},
-      { text: 'Features you can ask for', link: '/requestable-features' },
+      { text: 'Contact us', link: 'mailto:info@antengo.com' },
     ],
     sidebar: {
       '/web/': [
@@ -52,7 +54,7 @@ export default defineConfig({
           text: 'Working with Sellwild',
           items: [
             { text: 'Fully managed service', link: '/web/managed-service' },
-            { text: 'Features you can ask for', link: '/requestable-features' },
+            { text: 'Features you can ask for', link: '/web/requestable-features' },
           ],
         },
       ],
@@ -94,7 +96,7 @@ export default defineConfig({
             { text: 'API reference', link: '/guide/api-reference' },
             { text: 'Troubleshooting', link: '/guide/troubleshooting' },
             { text: 'Changelog and upgrading', link: '/guide/changelog' },
-            { text: 'Features you can ask for', link: '/requestable-features' },
+            { text: 'Features you can ask for', link: '/guide/requestable-features' },
           ],
         },
       ],
@@ -103,7 +105,7 @@ export default defineConfig({
       { icon: 'github', link: 'https://github.com/Antengo/sellwild-sdk' },
     ],
     footer: {
-      message: 'Questions? Email sdk@sellwild.com',
+      message: 'Technical questions: <a href="mailto:sdk@sellwild.com">sdk@sellwild.com</a>. Everything else: <a href="mailto:info@antengo.com">info@antengo.com</a>',
       copyright: 'Copyright 2026 Sellwild, Inc. All rights reserved.',
     },
     search: {
