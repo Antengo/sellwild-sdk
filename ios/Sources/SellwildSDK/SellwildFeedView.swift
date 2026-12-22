@@ -85,6 +85,16 @@ public final class SellwildFeedView: UIView {
         }
     }
 
+    /// Keep the header text readable on light and dark screens. Off by default:
+    /// the configured header colors are used as they are.
+    ///
+    /// Use `.system` if your app follows the device's dark mode. If it has its
+    /// own theme setting, use `.light` or `.dark`, and set it again when the
+    /// theme changes. A configured color that is already readable is kept.
+    public var colorMode: SellwildColorMode = .unspecified {
+        didSet { applyHeaderColors() }
+    }
+
     /// The feed's current rendered content height in points, for imperative
     /// reads. Also surfaced push-style via `sellwildFeed(_:didChangeContentHeight:)`.
     public var contentHeight: CGFloat { tableView.contentSize.height }
@@ -284,6 +294,23 @@ public final class SellwildFeedView: UIView {
         tableView.backgroundColor = bg
         // Refresh spinner: pick a contrasting tint based on background luminance.
         refreshControl.tintColor = Self.isDark(bg) ? .white : UIColor(white: 0.4, alpha: 1)
+    }
+
+    /// What the header sits on, or `nil` to leave its colors alone.
+    private var headerBackdrop: UIColor? {
+        SellwildTextContrast.backdrop(ownBackground: tableView.backgroundColor,
+                                      darkMode: colorMode.isDark(traitCollection.userInterfaceStyle))
+    }
+
+    private func applyHeaderColors() {
+        for case let header as HeaderCell in tableView.visibleCells {
+            header.applyColors(config: config, backdrop: headerBackdrop)
+        }
+    }
+
+    public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applyHeaderColors()
     }
 
     private static func isDark(_ color: UIColor) -> Bool {
@@ -501,6 +528,7 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
             }, onPoweredByTap: { [weak self] in
                 self?.openURL("https://sellwild.com")
             })
+            cell.applyColors(config: config, backdrop: headerBackdrop)
             return cell
         case .listing(let listing):
             let cell = tableView.dequeueReusableCell(withIdentifier: ListingCardCell.reuseId, for: indexPath) as! ListingCardCell
@@ -575,10 +603,17 @@ private final class HeaderCell: UITableViewCell {
 
     func configure(config: SellwildConfig, onTitleTap: @escaping () -> Void, onPoweredByTap: @escaping () -> Void) {
         titleLabel.text = config.title ?? "Marketplace"
-        titleLabel.textColor = SellwildFeedView.parseColor(config.titleColor) ?? .white
-        poweredByLabel.textColor = SellwildFeedView.parseColor(config.linkColor) ?? UIColor(white: 0.7, alpha: 1)
         self.onTitleTap = onTitleTap
         self.onPoweredByTap = onPoweredByTap
+    }
+
+    /// Configured colors, swapped for light or dark text where they can't be
+    /// read on `backdrop`.
+    func applyColors(config: SellwildConfig, backdrop: UIColor?) {
+        titleLabel.textColor = SellwildTextContrast.readable(
+            SellwildFeedView.parseColor(config.titleColor) ?? .white, on: backdrop)
+        poweredByLabel.textColor = SellwildTextContrast.readable(
+            SellwildFeedView.parseColor(config.linkColor) ?? UIColor(white: 0.7, alpha: 1), on: backdrop)
     }
 
     @objc private func titleTapped() { onTitleTap?() }

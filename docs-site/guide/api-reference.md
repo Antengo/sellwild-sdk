@@ -109,6 +109,7 @@ feed.load()
 | `update(config: SellwildConfig)` | Swaps the config without fetching. |
 | `scrollEnabled: Bool` | Default `true`. Set `false` to embed the feed in your own scroll view. See [Ad sizes and layout](/guide/ad-sizes#feed-inside-a-scroll-view). |
 | `contentHeight: CGFloat` | The rendered height in points. |
+| `colorMode: SellwildColorMode` | 1.12.0 and later. `.unspecified` (default), `.system`, `.light` or `.dark`. Keeps the header text readable on light and dark screens. See [Dark mode](/guide/ios#dark-mode). |
 
 `SellwildFeedViewDelegate` methods all have default implementations; add only the ones you need:
 

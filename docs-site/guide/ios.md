@@ -201,6 +201,22 @@ struct MarketplaceView: View {
 
 To show the feed as part of a longer scrolling screen, set `feed.scrollEnabled = false` and add it to a stack view inside your `UIScrollView`. The feed then sizes itself to its content with Auto Layout, and pull to refresh is off. Code and details: [Ad sizes and layout: Feed inside a scroll view](/guide/ad-sizes#feed-inside-a-scroll-view).
 
+### Dark mode
+
+From 1.12.0, set `colorMode` to keep the feed's header text ("Marketplace" and "Powered by Sellwild") readable on light and dark screens. The header then switches to light or dark text when its own color would be hard to read on the feed's background. It is off unless you set it:
+
+| `colorMode` | Use it when |
+|---|---|
+| `.system` | Your app follows the device's dark mode. |
+| `.light` or `.dark` | Your app has its own theme setting, or only one theme. The device's dark mode is ignored. |
+| `.unspecified` | Default. Nothing changes: the header keeps its configured colors. |
+
+```swift
+feed.colorMode = isDarkTheme ? .dark : .light
+```
+
+With `.light` or `.dark`, set it again if your app changes theme while the feed is on screen. The setting is on `SellwildFeedView`; in SwiftUI, host that view in a `UIViewRepresentable`.
+
 ## Banners
 
 A banner shows one ad in a fixed slot. Pass the ad size and the zone ID Sellwild gave you for that placement. The sizes are `.banner320x50`, `.mrec300x250`, `.leaderboard728x90`, `.halfPage300x600` and `.wideSkyscraper160x600`; see [Ad sizes and layout](/guide/ad-sizes).
@@ -344,5 +360,6 @@ The SDK reads the consent your consent tool stores on the device, and never show
 | The feed has no ads on a first launch without network | Expected: `configure` returned defaults. Ads appear after a later `configure` succeeds. See [Configure](#configure). |
 | The feed is empty (`didBecomeReadyWithListingCount` reports `0`) | Check the partner code and slug. If they're right, contact Sellwild. |
 | The feed has zero height inside a scroll view | Set `scrollEnabled = false`. See [Inside a scroll view](#inside-a-scroll-view). |
+| The feed's title is hard to read in dark mode | Update to 1.12.0 or later and set [`colorMode`](#dark-mode). |
 
 More: [Troubleshooting](/guide/troubleshooting). Questions: [sdk@sellwild.com](mailto:sdk@sellwild.com).
