@@ -363,7 +363,7 @@ A `SellwildAPIClient` keeps fetched listings in memory; call `clearCache()` to f
 
 ## Lifecycle
 
-Banners may refresh on a schedule Sellwild sets.
+Banners may refresh on a schedule Sellwild sets. From 1.12.1, they send no ad requests while your app is in the background.
 
 | Call | Feed (`SellwildFeedView`) | Banner (`SellwildAdView`) |
 |---|---|---|

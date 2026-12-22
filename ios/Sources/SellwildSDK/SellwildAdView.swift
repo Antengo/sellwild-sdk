@@ -326,10 +326,18 @@ public final class SellwildAdView: UIView {
         let interval = max(config.adRefreshInterval, Self.minRefreshIntervalSec)
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             guard let self, self.window != nil else { return }
+            if Self.isAppInBackground { return self.schedulePrebidRefresh() }
             self.prebidBanner?.loadAd()
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
+    }
+
+    /// Our own refresh timers wait while the app is in the background, as
+    /// Prebid's does. They only run there in apps iOS keeps awake (audio,
+    /// location); otherwise the app is suspended.
+    private static var isAppInBackground: Bool {
+        UIApplication.shared.applicationState == .background
     }
 
     // MARK: Detached-refresh pause (default ON — parity with Android)
@@ -813,8 +821,10 @@ public final class SellwildAdView: UIView {
         // .common mode so a due refresh still fires while the table view is being
         // scrolled (default-mode timers are paused during scroll tracking).
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            self?.refreshCount += 1
-            self?.load()
+            guard let self else { return }
+            if Self.isAppInBackground { return self.scheduleRefresh() }
+            self.refreshCount += 1
+            self.load()
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer

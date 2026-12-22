@@ -541,4 +541,4 @@ Helpers on iOS and Android:
 | Banner | `pause()`, `resume()`. Pauses itself when it leaves the window. Released with the view. | `pause()` in `onPause`, `resume()` in `onResume`, `destroy()` in `onDestroy`. Also pauses when detached. | Automatic: loads on mount, released on unmount. |
 | Feed | `load()`, `refresh()`. Released with the view. | `load()`, `refresh()`, `destroy()` in `onDestroy` or `onDestroyView`. | Automatic. |
 
-Banners may refresh on a schedule Sellwild sets. Refresh stops while a banner is paused or off screen.
+Banners may refresh on a schedule Sellwild sets. Refresh stops while a banner is paused or off screen, or while your app is in the background (Android: from 1.12.1).

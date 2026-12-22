@@ -133,7 +133,7 @@ sequenceDiagram
 | `.gamOnly` | Plain Google Mobile Ads request, no Prebid auction. |
 | `.prebidOnly` (default) | Prebid Mobile's own `BannerView` renders the winner, with no Google Mobile Ads request. Prebid refreshes internally; the SDK applies the configured interval and cap. |
 
-Refresh: a cap of 0 means no refresh. The interval defaults to 30 s with a 10 s minimum. Refresh pauses while the view is hidden or paused.
+Refresh: a cap of 0 means no refresh. The interval defaults to 30 s with a 10 s minimum. Refresh pauses while the view is hidden or paused, and while the app is in the background. On Android, `SellwildAppState` tracks that, and an empty slot asks again when the app returns; `MOBILE_PAUSE_IN_BACKGROUND: false` in the remote config turns it off.
 
 The "impression" callbacks fire when a creative renders. They are not billing or viewability counts. When there is no fill, the SDK can show a house ad (unpaid; separate callback). A creative blocked by ad-quality scanning is replaced and reported through the blocked callback.
 
