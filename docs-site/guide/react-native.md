@@ -32,7 +32,7 @@ platform :ios, '15.0'
 target 'MyApp' do
   use_frameworks! :linkage => :static
 
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
   pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
   pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 
@@ -60,7 +60,7 @@ allprojects {
 }
 ```
 
-Without it the build fails with `Could not find com.sellwild:sdk:1.11.2`.
+Without it the build fails with `Could not find com.sellwild:sdk:1.12.0`.
 
 **If your app uses Kotlin 1.9** (`kotlinVersion = "1.9.x"` in `android/build.gradle`), pin the Kotlin standard library to your own Kotlin version, in the same file:
 
@@ -307,7 +307,7 @@ Every type is exported from `@sellwild/react-native-sdk`, including `SellwildCon
 
 ## Troubleshooting
 
-**`Could not find com.sellwild:sdk:1.11.2`.** Add the Maven repository from [Install, Android](#android) to your root `android/build.gradle`.
+**`Could not find com.sellwild:sdk:1.12.0`.** Add the Maven repository from [Install, Android](#android) to your root `android/build.gradle`.
 
 **`was compiled with an incompatible version of Kotlin`.** Your app is on Kotlin 1.9. Add the Kotlin pin from [Install, Android](#android).
 

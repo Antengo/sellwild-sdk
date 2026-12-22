@@ -1,6 +1,6 @@
 # Changelog and upgrading
 
-iOS, Android and React Native share one version number and are released together. The current version is **1.11.2**.
+iOS, Android and React Native share one version number and are released together. The current version is **1.12.0**.
 
 ## Versions
 
@@ -8,6 +8,7 @@ Changes that affect your app. Internal fixes are left out.
 
 | Version | Changes |
 |---|---|
+| **1.12.0** | iOS and Android: new `colorMode` on `SellwildFeedView` keeps the feed's title readable on light and dark screens. It is off unless you set it. See Dark mode for [iOS](/guide/ios#dark-mode) and [Android](/guide/android#dark-mode). |
 | **1.11.2** | iOS: an ad that is still loading when its view scrolls off screen now finishes loading, instead of leaving the slot blank. iOS: the refresh limit Sellwild sets now applies to every banner. CocoaPods: `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` move to tag `1.5.1`. |
 | **1.11.1** | Banners stop refreshing after several failed auctions in a row. React Native: `SellwildBanner` type-checks under TypeScript 6. |
 | **1.11.0** | **iOS minimum is now 15.0.** iOS uses a newer Prebid Mobile (3.4.1). CocoaPods installs now need the `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` lines from the git tag (see [Upgrading](#upgrading)). |
@@ -38,12 +39,12 @@ The CocoaPods trunk no longer accepts new versions, so 1.10.0 and later are not 
 platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
-Then run `pod install --repo-update`. React Native apps add the same lines to `ios/Podfile`. Swift Package Manager users only change the version: `.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.11.2")`.
+Then run `pod install --repo-update`. React Native apps add the same lines to `ios/Podfile`. Swift Package Manager users only change the version: `.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.12.0")`.
 
 ### iOS 15 (1.11.0 and later)
 
@@ -88,7 +89,7 @@ Every row of the feed is native: listing cards, and ads between them. The listin
 
 ### Steps
 
-1. **Upgrade** to 1.11.2. On iOS with CocoaPods, use the [git-tag lines](#cocoapods-use-the-git-tag-lines-1-10-0-and-later).
+1. **Upgrade** to 1.12.0. On iOS with CocoaPods, use the [git-tag lines](#cocoapods-use-the-git-tag-lines-1-10-0-and-later).
 2. **Swap the component.** For React Native:
 
    ```tsx
