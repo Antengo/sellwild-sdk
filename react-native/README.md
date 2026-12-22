@@ -13,7 +13,7 @@ npm install @sellwild/react-native-sdk
 **iOS:** add these lines to `ios/Podfile` (the pods are not on CocoaPods trunk), then run `pod install`:
 
 ```ruby
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```

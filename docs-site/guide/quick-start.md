@@ -12,13 +12,13 @@ Requires iOS 15 or later. These examples use SwiftUI; for UIKit, lifecycle and e
 
 ### 1. Install
 
-**Swift Package Manager:** in Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/Antengo/sellwild-sdk.git`, choose **Up to Next Major Version** from `1.11.2`, and add the **SellwildSDK** library to your app target.
+**Swift Package Manager:** in Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/Antengo/sellwild-sdk.git`, choose **Up to Next Major Version** from `1.12.0`, and add the **SellwildSDK** library to your app target.
 
 **CocoaPods:** add these lines to your `Podfile`, then run `pod install`:
 
 ```ruby
 use_frameworks! :linkage => :static
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.11.2'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
@@ -95,7 +95,7 @@ Add the SDK in `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.11.2")
+    implementation("com.sellwild:sdk:1.12.0")
 }
 ```
 
