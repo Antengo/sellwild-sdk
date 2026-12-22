@@ -207,6 +207,26 @@ fun MarketplaceScreen(config: SellwildConfig) {
 
 By default the feed scrolls itself and should fill the screen. To place it inside your own `ScrollView` or `NestedScrollView`, set `feedView.scrollEnabled = false`. The feed then wraps its content height and pull-to-refresh is off; call `refresh()` yourself when you want new listings. Code and details: [Ad sizes and layout: Feed inside a scroll view](/guide/ad-sizes#feed-inside-a-scroll-view).
 
+### Dark mode
+
+From 1.12.0, the feed's header text ("Marketplace" and "Powered by Sellwild") switches to light or dark text by itself when its color would be hard to read on the feed's background.
+
+If you make the feed's background see-through so that your own screen shows behind it, the feed can't tell how dark your screen is. Set `colorMode` to say whether it should follow the device's dark mode:
+
+| `colorMode` | Use it when |
+|---|---|
+| `SellwildColorMode.SYSTEM` | Your app follows the device's dark mode. |
+| `SellwildColorMode.LIGHT` or `DARK` | Your app has its own theme setting, or only one theme. The device's dark mode is ignored. |
+| `SellwildColorMode.UNSPECIFIED` | Default. The header keeps its configured colors. |
+
+```kotlin
+feedView.setup(config)
+feedView.setBackgroundColor(Color.TRANSPARENT)
+feedView.colorMode = if (isDarkTheme) SellwildColorMode.DARK else SellwildColorMode.LIGHT
+```
+
+With `LIGHT` or `DARK`, set it again if your app changes theme while the feed is on screen. In Compose, host `SellwildFeedView` in an `AndroidView` and set `colorMode` in its `update` block.
+
 ## Banners
 
 `SellwildAdView` shows one ad in a fixed slot. Pass the ad size and the zone ID Sellwild gave you for that placement. Without a zone ID the banner loads nothing and reports `onAdFailed`.
@@ -383,5 +403,7 @@ The SDK ships its own consumer rules. You don't need to add anything to `proguar
 **The feed shows listings but no ads, or banners never load.** Check that the partner code and slug match what Sellwild gave you, and that `configure()` could reach the network at least once (see [If the download fails](#if-the-download-fails)). For banners, check that you passed a zone ID. Set `debug = true` and log `onAdFailed` messages; no fill now and then is normal.
 
 **The feed has zero height inside a scroll view.** Set `scrollEnabled = false` (see [Inside a scrolling screen](#inside-a-scrolling-screen)).
+
+**The feed's title is hard to read in dark mode.** Update to 1.12.0 or later. If you made the feed's background see-through, also set `colorMode` (see [Dark mode](#dark-mode)).
 
 More: [Troubleshooting](/guide/troubleshooting). Questions: [sdk@sellwild.com](mailto:sdk@sellwild.com); include your partner code, slug, SDK version and any Logcat output.

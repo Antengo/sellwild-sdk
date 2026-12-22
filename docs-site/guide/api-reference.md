@@ -161,6 +161,7 @@ feed.load()
 | `listener: SellwildFeedView.Listener?` | Receives events. |
 | `scrollEnabled: Boolean` | Default `true`. Set `false` to embed the feed in your own scroll view. |
 | `contentHeightDp: Int` | The rendered height in dp. |
+| `colorMode: SellwildColorMode` | 1.12.0 and later. `UNSPECIFIED` (default), `SYSTEM`, `LIGHT` or `DARK`. Set it only if you make the feed's background see-through. See [Dark mode](/guide/android#dark-mode). |
 
 `SellwildFeedView.Listener` methods all have default implementations:
 
