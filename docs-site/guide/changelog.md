@@ -8,6 +8,7 @@ Changes that affect your app. Internal fixes are left out.
 
 | Version | Changes |
 |---|---|
+| **1.12.1** | Android: banners send no ad requests while your app is in the background. A slot without an ad asks again as soon as the app reopens. You don't need to change anything. |
 | **1.12.0** | iOS and Android: new `colorMode` on `SellwildFeedView` keeps the feed's title readable on light and dark screens. It is off unless you set it. See Dark mode for [iOS](/guide/ios#dark-mode) and [Android](/guide/android#dark-mode). |
 | **1.11.2** | iOS: an ad that is still loading when its view scrolls off screen now finishes loading, instead of leaving the slot blank. iOS: the refresh limit Sellwild sets now applies to every banner. CocoaPods: `SellwildPrebid` and `SellwildPrebidGAMEventHandlers` move to tag `1.5.1`. |
 | **1.11.1** | Banners stop refreshing after several failed auctions in a row. React Native: `SellwildBanner` type-checks under TypeScript 6. |
