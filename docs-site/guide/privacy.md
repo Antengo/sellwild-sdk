@@ -1,6 +1,6 @@
 # Privacy and consent
 
-Use this page to fill in your App Store privacy details, your Google Play Data safety form and your privacy manifest. It describes SDK 1.12.0. Your app's privacy answers are your responsibility; if something here doesn't match what you see, email sdk@sellwild.com.
+Use this page to fill in your App Store privacy details, your Google Play Data safety form and your privacy manifest. It describes SDK 1.12.1. Your app's privacy answers are your responsibility; if something here doesn't match what you see, email sdk@sellwild.com.
 
 React Native apps run the native iOS and Android SDKs, so the iOS and Android details apply to them too.
 
