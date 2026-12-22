@@ -12,7 +12,7 @@ Full documentation: **[docs.sellwild.com](https://docs.sellwild.com)**
 | Android | `com.sellwild:sdk` | minSdk 23 (compileSdk 36 recommended), JVM 17 |
 | React Native | `@sellwild/react-native-sdk` | React Native 0.70 (tested on 0.74) |
 
-Current version: **1.12.0** on all platforms.
+Current version: **1.12.1** on all platforms.
 
 Sellwild gives you a partner code and an app slug, plus a zone ID for each standalone banner. Replace `YOUR_PARTNER_CODE`, `YOUR_APP_SLUG` and `YOUR_ZONE_ID` below with yours. Your app also needs a Google Mobile Ads app ID; see the platform guides.
 
@@ -23,7 +23,7 @@ Sellwild gives you a partner code and an app slug, plus a zone ID for each stand
 Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.12.0")
+.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.12.1")
 ```
 
 Add the `SellwildSDK` product to your target.
@@ -32,7 +32,7 @@ CocoaPods (these releases are not on CocoaPods trunk, so use the release tags):
 
 ```ruby
 use_frameworks! :linkage => :static
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.1'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
@@ -49,7 +49,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.sellwild:sdk:1.12.0")
+    implementation("com.sellwild:sdk:1.12.1")
 }
 ```
 

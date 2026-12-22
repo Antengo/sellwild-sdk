@@ -1,6 +1,6 @@
 # API reference
 
-The integration API of Sellwild SDK 1.12.0, by platform. What each callback means is in [Ad events](/guide/ad-events); sizing is in [Ad sizes and layout](/guide/ad-sizes).
+The integration API of Sellwild SDK 1.12.1, by platform. What each callback means is in [Ad events](/guide/ad-events); sizing is in [Ad sizes and layout](/guide/ad-sizes).
 
 Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them. Public types and fields not listed here are for Sellwild's own use and can change without notice. Don't set them.
 

@@ -59,14 +59,14 @@ Sellwild's pods are installed from Git tags, not from the CocoaPods trunk. Add a
 
 ```ruby
 use_frameworks! :linkage => :static
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.1'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
 On React Native, the `SellwildSDK` tag must match the version of `@sellwild/react-native-sdk` you installed. The deployment target must be iOS 15 or later.
 
-### Gradle: "Could not find com.sellwild:sdk:1.12.0"
+### Gradle: "Could not find com.sellwild:sdk:1.12.1"
 
 The SDK and its dependencies are published to Sellwild's Maven repository. Add it next to `google()` and `mavenCentral()`, in `settings.gradle` (`dependencyResolutionManagement`) or, for React Native, in the root `android/build.gradle`:
 
@@ -143,7 +143,7 @@ With `debug` on:
 
 Email [sdk@sellwild.com](mailto:sdk@sellwild.com) with:
 
-- SDK version (1.12.0) and platform: iOS, Android or React Native (with the React Native version)
+- SDK version (1.12.1) and platform: iOS, Android or React Native (with the React Native version)
 - Your partner code and app slug
 - The zone ID of the slot, for a banner problem
 - Device model and OS version, and whether it is a simulator or emulator

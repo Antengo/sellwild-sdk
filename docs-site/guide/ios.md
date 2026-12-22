@@ -20,14 +20,14 @@ Use Swift Package Manager or CocoaPods, not both.
 
 1. In Xcode, choose **File > Add Package Dependencies**.
 2. Enter `https://github.com/Antengo/sellwild-sdk.git`.
-3. Choose **Up to Next Major Version** from `1.12.0`.
+3. Choose **Up to Next Major Version** from `1.12.1`.
 4. Add the **SellwildSDK** library to your app target.
 
 Or in a `Package.swift` manifest:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.12.0"),
+    .package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.12.1"),
 ],
 targets: [
     .target(
@@ -47,7 +47,7 @@ platform :ios, '15.0'
 target 'YourApp' do
   use_frameworks! :linkage => :static
 
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.0'
+  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.1'
   pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
   pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 end
@@ -355,7 +355,7 @@ The SDK reads the consent your consent tool stores on the device, and never show
 | Problem | What to check |
 |---|---|
 | The app crashes with a Google Mobile Ads error | Add [`GADApplicationIdentifier`](#gadapplicationidentifier-required) to `Info.plist`. |
-| `pod install` finds an old SellwildSDK, or can't find 1.12.0 | Use the [`:git` and `:tag` lines](#cocoapods) for all three pods. |
+| `pod install` finds an old SellwildSDK, or can't find 1.12.1 | Use the [`:git` and `:tag` lines](#cocoapods) for all three pods. |
 | A banner fails with an error about a missing zone ID | Pass the zone ID Sellwild gave you: `SellwildAdView(config:adSize:zoneId:)`. |
 | The feed has no ads on a first launch without network | Expected: `configure` returned defaults. Ads appear after a later `configure` succeeds. See [Configure](#configure). |
 | The feed is empty (`didBecomeReadyWithListingCount` reports `0`) | Check the partner code and slug. If they're right, contact Sellwild. |

@@ -10,7 +10,7 @@ Add the Sellwild SDK to a native Android app: install, configure, show the feed 
 | `compileSdk` | 36 recommended |
 | Java / JVM target | 17 |
 | Kotlin | 1.9 or later |
-| SDK version | 1.12.0 |
+| SDK version | 1.12.1 |
 
 You also need a partner code and slug from Sellwild, and a zone ID for each banner placement. See [Before you start](/guide/before-you-start).
 
@@ -52,7 +52,7 @@ In `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.sellwild:sdk:1.12.0")
+    implementation("com.sellwild:sdk:1.12.1")
 }
 ```
 
@@ -60,7 +60,7 @@ In `app/build.gradle` (Groovy):
 
 ```groovy
 dependencies {
-    implementation "com.sellwild:sdk:1.12.0"
+    implementation "com.sellwild:sdk:1.12.1"
 }
 ```
 

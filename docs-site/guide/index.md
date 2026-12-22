@@ -29,7 +29,7 @@ There is no interstitial or rewarded ad format.
 | Android | Kotlin | API 23 | Gradle, from `maven.sellwild.com` |
 | React Native | TypeScript | React Native 0.70 | npm |
 
-Current version: **1.12.0**. See the [Changelog](/guide/changelog).
+Current version: **1.12.1**. See the [Changelog](/guide/changelog).
 
 ## Next steps
 
