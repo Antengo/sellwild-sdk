@@ -22,19 +22,19 @@ class SellwildTextContrastTest {
 
     @Test
     fun `black title on the default dark background becomes light`() {
-        assertEquals(LIGHT_TEXT, title(black, 0xFF333333.toInt(), null))
+        assertEquals(LIGHT_TEXT, title(black, 0xFF333333.toInt(), true))
     }
 
     @Test
     fun `white title on a light background becomes dark`() {
-        assertEquals(DARK_TEXT, title(white, 0xFFF5F5F5.toInt(), null))
+        assertEquals(DARK_TEXT, title(white, 0xFFF5F5F5.toInt(), false))
     }
 
     @Test
     fun `a readable configured color is kept`() {
         val brand = 0xFF234966.toInt()
-        assertEquals(brand, title(brand, white, null))
-        assertEquals(black, title(black, white, null))
+        assertEquals(brand, title(brand, white, false))
+        assertEquals(black, title(black, white, false))
     }
 
     @Test
@@ -46,7 +46,9 @@ class SellwildTextContrastTest {
     }
 
     @Test
-    fun `see-through feed with no dark mode set keeps the configured color`() {
+    fun `with no color mode set nothing changes on any background`() {
+        assertEquals(black, title(black, 0xFF333333.toInt(), null))
+        assertEquals(white, title(white, white, null))
         assertEquals(black, title(black, scrim, null))
         assertEquals(white, title(white, null, null))
     }

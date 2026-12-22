@@ -3,12 +3,11 @@ package com.sellwild.sdk
 import android.content.res.Configuration
 
 /**
- * How [SellwildFeedView] decides whether the screen behind it is light or dark.
- * Only matters when the app makes the feed's background see-through; on an
- * opaque background the header text adapts by itself.
+ * Whether [SellwildFeedView] keeps its header text readable on light and dark
+ * screens, and how it knows which one it is on. Off unless the app sets it.
  */
 enum class SellwildColorMode {
-    /** Default. Don't guess: the configured header colors are used as they are. */
+    /** Default. Off: the configured header colors are always used as they are. */
     UNSPECIFIED,
 
     /** Follow the device's (or the activity's own) dark mode, and changes to it. */

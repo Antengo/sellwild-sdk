@@ -16,27 +16,25 @@ internal object SellwildTextContrast {
     const val LIGHT_TEXT = 0xFFFFFFFF.toInt()
     const val DARK_TEXT = 0xFF111827.toInt()
 
-    /** What we assume is behind a see-through feed once the host says which mode it is in. */
+    /** What we assume is behind a see-through feed. */
     private const val DARK_SURFACE = 0xFF121212.toInt()
     private const val LIGHT_SURFACE = 0xFFFFFFFF.toInt()
 
     /**
-     * The color behind the header, or `null` when it can't be known.
+     * The color behind the header, or `null` to leave the header colors alone.
      *
-     * [ownBackground] is the feed's own background color, `null` if it has none
-     * or isn't a plain color. An opaque one is the answer. Through anything else
-     * the host's screen shows, which a view can't see, so only [darkMode] (from
-     * the host's [SellwildColorMode]) can tell. Without it we don't guess from the
-     * device's dark mode: a light-only app on a dark phone would get white on white.
+     * [darkMode] comes from the host's [SellwildColorMode]; `null` means the host
+     * hasn't opted in, so nothing changes. [ownBackground] is the feed's own
+     * background color, `null` if it has none or isn't a plain color. An opaque
+     * one is the answer. Through anything else the host's screen shows, which a
+     * view can't see, so [darkMode] stands in for it.
      */
     fun backdrop(ownBackground: Int?, darkMode: Boolean?): Int? {
-        val own = ownBackground ?: 0
-        if (alpha(own) == 255) return own
         val dark = darkMode ?: return null
-        return over(own, if (dark) DARK_SURFACE else LIGHT_SURFACE)
+        return over(ownBackground ?: 0, if (dark) DARK_SURFACE else LIGHT_SURFACE)
     }
 
-    /** [preferred] if it is readable on [backdrop] (or that is unknown), else light or dark text. */
+    /** [preferred] if it is readable on [backdrop] (or there is none), else light or dark text. */
     fun readable(preferred: Int, backdrop: Int?): Int {
         if (backdrop == null || contrast(over(preferred, backdrop), backdrop) >= MIN_CONTRAST) return preferred
         return if (contrast(LIGHT_TEXT, backdrop) >= contrast(DARK_TEXT, backdrop)) LIGHT_TEXT else DARK_TEXT

@@ -279,15 +279,11 @@ public final class SellwildFeedView: UIView {
     private func applyTheme() {
         // Feed surface: prefer CDN `BG_COLOR` / `BACKGROUND`, otherwise a
         // light neutral so white listing cards aren't floating on near-black.
-        let bg = Self.backgroundColor(for: config)
+        let bg = Self.parseColor(config.bgColor) ?? UIColor(white: 0.96, alpha: 1)
         backgroundColor = bg
         tableView.backgroundColor = bg
         // Refresh spinner: pick a contrasting tint based on background luminance.
         refreshControl.tintColor = Self.isDark(bg) ? .white : UIColor(white: 0.4, alpha: 1)
-    }
-
-    fileprivate static func backgroundColor(for config: SellwildConfig) -> UIColor {
-        parseColor(config.bgColor) ?? UIColor(white: 0.96, alpha: 1)
     }
 
     private static func isDark(_ color: UIColor) -> Bool {
@@ -579,13 +575,8 @@ private final class HeaderCell: UITableViewCell {
 
     func configure(config: SellwildConfig, onTitleTap: @escaping () -> Void, onPoweredByTap: @escaping () -> Void) {
         titleLabel.text = config.title ?? "Marketplace"
-        // Configured colors, swapped for light or dark text where they can't be
-        // read on the feed's background.
-        let background = SellwildFeedView.backgroundColor(for: config)
-        titleLabel.textColor = SellwildTextContrast.readable(
-            SellwildFeedView.parseColor(config.titleColor) ?? .white, on: background)
-        poweredByLabel.textColor = SellwildTextContrast.readable(
-            SellwildFeedView.parseColor(config.linkColor) ?? UIColor(white: 0.7, alpha: 1), on: background)
+        titleLabel.textColor = SellwildFeedView.parseColor(config.titleColor) ?? .white
+        poweredByLabel.textColor = SellwildFeedView.parseColor(config.linkColor) ?? UIColor(white: 0.7, alpha: 1)
         self.onTitleTap = onTitleTap
         self.onPoweredByTap = onPoweredByTap
     }

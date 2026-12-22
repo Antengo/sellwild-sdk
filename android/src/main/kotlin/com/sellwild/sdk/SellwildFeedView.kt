@@ -145,14 +145,13 @@ open class SellwildFeedView @JvmOverloads constructor(
         }
 
     /**
-     * Whether the feed follows the device's dark mode or your app's own choice,
-     * so its header text stays readable. Only needed when you make the feed's
-     * background see-through: a view can't tell what your app draws behind it.
-     * With an opaque background the header adapts by itself.
+     * Keep the header text readable on light and dark screens. Off by default:
+     * the configured header colors are used as they are.
      *
-     * Use [SellwildColorMode.SYSTEM] if your app follows the device. If it has
-     * its own theme setting, use [SellwildColorMode.LIGHT] or
-     * [SellwildColorMode.DARK], and set it again when the theme changes.
+     * Use [SellwildColorMode.SYSTEM] if your app follows the device's dark mode.
+     * If it has its own theme setting, use [SellwildColorMode.LIGHT] or
+     * [SellwildColorMode.DARK], and set it again when the theme changes. A
+     * configured color that is already readable is kept.
      */
     var colorMode: SellwildColorMode = SellwildColorMode.UNSPECIFIED
         set(value) {

@@ -209,19 +209,16 @@ By default the feed scrolls itself and should fill the screen. To place it insid
 
 ### Dark mode
 
-From 1.12.0, the feed's header text ("Marketplace" and "Powered by Sellwild") switches to light or dark text by itself when its color would be hard to read on the feed's background.
-
-If you make the feed's background see-through so that your own screen shows behind it, the feed can't tell how dark your screen is. Set `colorMode` to say whether it should follow the device's dark mode:
+From 1.12.0, set `colorMode` to keep the feed's header text ("Marketplace" and "Powered by Sellwild") readable on light and dark screens. The header then switches to light or dark text when its own color would be hard to read. It is off unless you set it:
 
 | `colorMode` | Use it when |
 |---|---|
 | `SellwildColorMode.SYSTEM` | Your app follows the device's dark mode. |
 | `SellwildColorMode.LIGHT` or `DARK` | Your app has its own theme setting, or only one theme. The device's dark mode is ignored. |
-| `SellwildColorMode.UNSPECIFIED` | Default. The header keeps its configured colors. |
+| `SellwildColorMode.UNSPECIFIED` | Default. Nothing changes: the header keeps its configured colors. |
 
 ```kotlin
 feedView.setup(config)
-feedView.setBackgroundColor(Color.TRANSPARENT)
 feedView.colorMode = if (isDarkTheme) SellwildColorMode.DARK else SellwildColorMode.LIGHT
 ```
 
@@ -404,6 +401,6 @@ The SDK ships its own consumer rules. You don't need to add anything to `proguar
 
 **The feed has zero height inside a scroll view.** Set `scrollEnabled = false` (see [Inside a scrolling screen](#inside-a-scrolling-screen)).
 
-**The feed's title is hard to read in dark mode.** Update to 1.12.0 or later. If you made the feed's background see-through, also set `colorMode` (see [Dark mode](#dark-mode)).
+**The feed's title is hard to read in dark mode.** Update to 1.12.0 or later and set `colorMode` (see [Dark mode](#dark-mode)).
 
 More: [Troubleshooting](/guide/troubleshooting). Questions: [sdk@sellwild.com](mailto:sdk@sellwild.com); include your partner code, slug, SDK version and any Logcat output.
