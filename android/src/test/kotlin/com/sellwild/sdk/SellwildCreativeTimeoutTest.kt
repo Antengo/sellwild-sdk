@@ -36,7 +36,8 @@ class SellwildCreativeTimeoutTest {
 
     @Test
     fun `android key wins over the shared key`() {
-        assertEquals(15000, resolve("MOBILE_CREATIVE_TIMEOUT_MS" to 8000, "MOBILE_CREATIVE_TIMEOUT_MS_ANDROID" to 15000))
+        val both = resolve("MOBILE_CREATIVE_TIMEOUT_MS" to 8000, "MOBILE_CREATIVE_TIMEOUT_MS_ANDROID" to 15000)
+        assertEquals(15000, both)
         // A blank platform key falls through to the shared one.
         assertEquals(8000, resolve("MOBILE_CREATIVE_TIMEOUT_MS" to 8000, "MOBILE_CREATIVE_TIMEOUT_MS_ANDROID" to ""))
         // The iOS key is ignored on Android.

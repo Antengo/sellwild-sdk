@@ -350,7 +350,7 @@ suspend fun loadListings(context: Context, config: SellwildConfig): List<Sellwil
 }
 
 fun describe(listing: SellwildListing, config: SellwildConfig): String {
-    val price = listing.displayPrice?.let { "${listing.currency ?: ""} $it" } ?: ""
+    val price = listing.displayPrice?.let { "${listing.currency.orEmpty()} $it" }.orEmpty()
     val photo = listing.primaryPhotoUrl
     val link = listing.tapUrl(config.partnerCode, config.bhTag)
     return "${listing.title} $price $photo $link"

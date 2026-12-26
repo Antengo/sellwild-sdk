@@ -46,7 +46,11 @@ class SellwildAdViewBackgroundTest {
         CapturedEvents().install()
     }
 
-    private fun adView(vararg overrides: Pair<String, Any?>, zone: String? = "43", ctx: Context = context): SellwildAdView =
+    private fun adView(
+        vararg overrides: Pair<String, Any?>,
+        zone: String? = "43",
+        ctx: Context = context,
+    ): SellwildAdView =
         SellwildAdView(ctx).apply { setup(configWith(*prebidOnly, *overrides), AdSize.MREC_300x250, zone) }
 
     /** The app's last activity stops, and stays stopped. */
@@ -78,7 +82,7 @@ class SellwildAdViewBackgroundTest {
         idleFor(SellwildAppState.BACKGROUND_DELAY_MS)
         assertTrue(SellwildAppState.shared.isBackground)
 
-        activity.start().resume()
+        activity.restart().resume()
         assertFalse(SellwildAppState.shared.isBackground)
         activity.saveInstanceState(android.os.Bundle()).pause().stop().destroy()
         idleFor(SellwildAppState.BACKGROUND_DELAY_MS)

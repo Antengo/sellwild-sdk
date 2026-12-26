@@ -237,12 +237,12 @@ internal object AdFlags {
      * MOBILE_PAUSE_REFRESH_DETACHED, default on. A boolean or number as usual; text is on only
      * for "1"/"true"/"yes"/"on"; any other value (object, array) and no value keep it on.
      */
-    fun pauseRefreshWhenDetached(remote: JSONObject?): Boolean = onUnlessTurnedOff(RemoteValues.optAny(remote, PAUSE_DETACHED))
+    fun pauseRefreshWhenDetached(remote: JSONObject?): Boolean = onUnlessTurnedOff(remote, PAUSE_DETACHED)
 
     /** MOBILE_PAUSE_IN_BACKGROUND, default on. Read as [pauseRefreshWhenDetached] is. */
-    fun pauseInBackground(remote: JSONObject?): Boolean = onUnlessTurnedOff(RemoteValues.optAny(remote, PAUSE_IN_BACKGROUND))
+    fun pauseInBackground(remote: JSONObject?): Boolean = onUnlessTurnedOff(remote, PAUSE_IN_BACKGROUND)
 
-    private fun onUnlessTurnedOff(v: Any?): Boolean = when (v) {
+    private fun onUnlessTurnedOff(o: JSONObject?, key: String): Boolean = when (val v = RemoteValues.optAny(o, key)) {
         null -> true
         is String -> RemoteValues.isOn(v)
         else -> RemoteValues.isNotOff(v)

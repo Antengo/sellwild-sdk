@@ -461,20 +461,18 @@ object SellwildPrebidMobile {
      * Accepts a number or a numeric string, clamped to
      * [MIN_CREATIVE_TIMEOUT_MS, MAX_CREATIVE_TIMEOUT_MS]. Blank or invalid = unset.
      */
-    internal fun resolveCreativeTimeoutMs(remoteRoot: JSONObject?): Int? {
-        remoteRoot ?: return null
-        for (key in listOf("MOBILE_CREATIVE_TIMEOUT_MS_ANDROID", "MOBILE_CREATIVE_TIMEOUT_MS")) {
-            if (!remoteRoot.has(key) || remoteRoot.isNull(key)) continue
-            val ms = when (val v = remoteRoot.get(key)) {
-                is Number -> v.toDouble()
-                is String -> v.trim().toDoubleOrNull()
-                else -> null
-            } ?: continue
-            if (ms.isNaN() || ms <= 0) continue
-            return ms.coerceIn(MIN_CREATIVE_TIMEOUT_MS.toDouble(), MAX_CREATIVE_TIMEOUT_MS.toDouble()).toInt()
-        }
-        return null
-    }
+    internal fun resolveCreativeTimeoutMs(remoteRoot: JSONObject?): Int? =
+        sequenceOf("MOBILE_CREATIVE_TIMEOUT_MS_ANDROID", "MOBILE_CREATIVE_TIMEOUT_MS")
+            .mapNotNull { key ->
+                when (val v = remoteRoot?.opt(key)) {
+                    is Number -> v.toDouble()
+                    is String -> v.trim().toDoubleOrNull()
+                    else -> null // absent, JSON null or another type
+                }
+            }
+            .firstOrNull { it > 0 } // NaN is not above 0
+            ?.coerceIn(MIN_CREATIVE_TIMEOUT_MS.toDouble(), MAX_CREATIVE_TIMEOUT_MS.toDouble())
+            ?.toInt()
 
     /**
      * Push [f] into Prebid targeting and re-emit the global ORTB config.

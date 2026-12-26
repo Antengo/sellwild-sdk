@@ -1,6 +1,8 @@
 package com.sellwild.sdk
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Unit tests for [SellwildAppState]: when the app counts as in the background. */
@@ -8,7 +10,10 @@ class SellwildAppStateTest {
     private var pending: Runnable? = null
     private val events = mutableListOf<String>()
     private val state = SellwildAppState(
-        { r, ms -> assertEquals(SellwildAppState.BACKGROUND_DELAY_MS, ms); pending = r },
+        { r, ms ->
+            assertEquals(SellwildAppState.BACKGROUND_DELAY_MS, ms)
+            pending = r
+        },
         { r -> if (pending === r) pending = null },
     )
     private val listener = object : SellwildAppState.Listener {
@@ -16,7 +21,9 @@ class SellwildAppStateTest {
         override fun onAppForegrounded() { events += "foreground" }
     }.also { state.add(it) }
 
-    private fun delayPasses() { pending?.also { pending = null }?.run() }
+    private fun delayPasses() {
+        pending?.also { pending = null }?.run()
+    }
 
     @Test
     fun `starts in the foreground, even before any activity is seen`() {

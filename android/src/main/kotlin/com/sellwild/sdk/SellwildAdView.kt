@@ -7,7 +7,6 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.browser.customtabs.CustomTabsIntent
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.admanager.AdManagerAdRequest
@@ -221,7 +220,7 @@ open class SellwildAdView @JvmOverloads constructor(
      * every interval for as long as it stays attached. Reset by a render, a
      * fresh load() and a reattach.
      */
-    private var prebidFailedAuctions = 0
+    private val failedAuctions = FailedAuctionStreak()
 
     // Cold-start guard: Prebid Mobile init is async and races the first load().
     // Wait up to ~1.2s (8 × 150ms) for init before falling back to GAM-only, so
@@ -275,7 +274,7 @@ open class SellwildAdView @JvmOverloads constructor(
         isSetUp = true
         config.claimFailurePartner()
         SellwildAppState.install(context) // no-op unless the host removed our init provider
-        SellwildAppState.shared.add(appStateListener)
+        SellwildAppState.shared.add(background)
 
         // Honor the CMS analytics kill switch (EVENTS_ENABLED) and stamp the
         // partner (attributes.code) so events attribute correctly — both before
@@ -297,13 +296,7 @@ open class SellwildAdView @JvmOverloads constructor(
      * multiple times; each call triggers a fresh load.
      */
     fun load() {
-        if (!isSetUp("load")) return
-        isPaused = false
-        if (isInBackground) {
-            onForeground = OnForeground.LOAD
-            return
-        }
-        onForeground = null
+        if (!isSetUp("load") || background.holds(SellwildBackgroundHold.Action.LOAD)) return
         // ad.firstLoad: from the first load() to the first render, once per zone per process.
         if (firstLoadTimer == null && !firstLoadTimed) firstLoadTimer = SellwildTiming.start("ad.firstLoad", zoneLabel)
         // Idempotent — first call wins, the rest are cheap.
@@ -334,9 +327,7 @@ open class SellwildAdView @JvmOverloads constructor(
     fun pause() {
         // Paused mid cold-start wait → the pending first auction is cancelled;
         // flag it so resume() re-issues load() instead of only restarting refresh.
-        if (prebidWaitAttempts > 0 || onForeground == OnForeground.LOAD) needsReloadOnResume = true
-        isPaused = true
-        onForeground = null
+        if (background.pause() || prebidWaitAttempts > 0) needsReloadOnResume = true
         refreshHandler?.removeCallbacksAndMessages(null)
         refreshHandler = null
         cancelPrebidWait()
@@ -345,13 +336,7 @@ open class SellwildAdView @JvmOverloads constructor(
     }
 
     fun resume() {
-        if (!isSetUp("resume")) return
-        isPaused = false
-        if (isInBackground) {
-            if (onForeground != OnForeground.LOAD) onForeground = OnForeground.RESUME
-            return
-        }
-        onForeground = null
+        if (!isSetUp("resume") || background.holds(SellwildBackgroundHold.Action.RESUME)) return
         if (needsReloadOnResume) {
             needsReloadOnResume = false
             load() // the first auction never completed (paused mid cold-start)
@@ -388,12 +373,12 @@ open class SellwildAdView @JvmOverloads constructor(
         ) {
             AdDecisions.Resume.SCHEDULE_REFRESH -> scheduleRefresh()
             AdDecisions.Resume.KEEP_CREATIVE -> {
-                prebidFailedAuctions = 0
+                failedAuctions.reset()
                 schedulePrebidRefresh()
             }
             AdDecisions.Resume.RELOAD_PREBID -> {
-                prebidFailedAuctions = 0
-                prebidBanner?.let { network.loadRendering(it) }
+                failedAuctions.reset()
+                reloadPrebid()
             }
             AdDecisions.Resume.NOTHING -> Unit
         }
@@ -441,81 +426,45 @@ open class SellwildAdView @JvmOverloads constructor(
         val handler = refreshHandler ?: Handler(Looper.getMainLooper()).also { refreshHandler = it }
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({
-            if (isAttachedToWindow) requestPrebidRefresh()
+            if (isAttachedToWindow) background.refresh()
         }, AdDecisions.refreshIntervalMs(config.adRefreshIntervalMs))
     }
 
-    // ── Background pause (default ON) ────────────────────────────────────────
-    // No ad requests while the app is in the background. Prebid already holds the
-    // refresh of a slot that shows an ad until the slot is visible, but it skips
-    // that check after a failed auction, so an empty slot kept asking every
-    // interval. Such a slot stops here and asks again as soon as the app returns.
-    // A slot with an ad is left alone: its creative stays, so it can still be
-    // seen and counted. Set MOBILE_PAUSE_IN_BACKGROUND = false to opt out.
-
-    /** What to do when the app returns, for a request held back in the background. */
-    private enum class OnForeground { LOAD, RESUME, REFILL }
-
-    private var onForeground: OnForeground? = null
-    /** Between pause() and the next resume() or load(). */
-    private var isPaused = false
-    /** The last prebidOnly auction or render failed, so the slot has no ad. */
-    private var prebidSlotFailed = false
-
-    // A field, because SellwildAppState holds its listeners weakly.
-    private val appStateListener = object : SellwildAppState.Listener {
-        override fun onAppBackgrounded() {
-            if (!isInBackground) return
-            if (prebidWaitAttempts > 0) {
-                // The first request is still waiting for Prebid to start: hold it.
-                cancelPrebidWait()
-                onForeground = OnForeground.LOAD
-            } else if (prebidSlotFailed) {
-                holdPrebidRefill()
+    /** Holds this view's ad requests while the app is in the background. */
+    private val background = SellwildBackgroundHold(
+        { AdFlags.pauseInBackground(remoteObject(config.remoteJson)) },
+        object : SellwildBackgroundHold.Slot {
+            override fun load() = this@SellwildAdView.load()
+            override fun resume() = this@SellwildAdView.resume()
+            override fun askAgain() = reloadPrebid()
+            override fun stopAsking() {
+                prebidBanner?.stopRefresh()
             }
-        }
-
-        override fun onAppForegrounded() {
-            val action = onForeground ?: return
-            onForeground = null
-            when (action) {
-                OnForeground.LOAD -> load()
-                OnForeground.RESUME -> resume()
-                OnForeground.REFILL -> if (hasPrebidRefreshBudget) {
-                    prebidFailedAuctions = 0 // a new chance to fill, like a reattach
-                    prebidBanner?.let { network.loadRendering(it) }
-                }
+            override fun refill() {
+                if (!hasPrebidRefreshBudget) return
+                failedAuctions.reset() // a new chance to fill, like a reattach
+                reloadPrebid()
             }
-        }
-    }
+            override fun cancelFirstWait(): Boolean = (prebidWaitAttempts > 0).also { if (it) cancelPrebidWait() }
+        },
+    )
 
-    private val isInBackground: Boolean
-        get() = SellwildAppState.shared.isBackground && pausesInBackground
-
-    private val pausesInBackground: Boolean
-        get() = AdFlags.pauseInBackground(remoteObject(config.remoteJson))
-
-    /** Stop Prebid's retry timer, and ask again when the app returns. */
-    private fun holdPrebidRefill() {
-        prebidBanner?.stopRefresh()
-        if (!isPaused && onForeground == null) onForeground = OnForeground.REFILL
+    private fun reloadPrebid() {
+        prebidBanner?.let { network.loadRendering(it) }
     }
 
     /**
-     * Count a failed auction, and stop refreshing after maxFailedAuctions in a row. Prebid
-     * arms the next refresh before calling the listener, so stopRefresh() here cancels it.
-     * A reattach or load() starts again.
+     * Count a prebidOnly render, and cap Prebid's auto-refresh at effectiveRefreshMax: it is
+     * otherwise unbounded (unlike the counted GAM path). Fires on the initial render + each
+     * refresh; stop once the budget is spent. Fails safe: if this stops firing on refresh,
+     * Prebid refreshes on as it would alone.
      */
-    private fun countFailedAuction(banner: PrebidBannerView?, message: String?) {
-        if (!isFailedAuction(message)) return
-        prebidFailedAuctions++
-        if (!reachedFailedAuctionCap(prebidFailedAuctions, config.maxFailedAuctions)) return
-        SellwildLog.debug { "[prebidOnly] $prebidFailedAuctions failed auctions in a row — refresh stopped, zone $zoneLabel" }
-        banner?.stopRefresh()
-    }
-
-    private fun requestPrebidRefresh() {
-        if (isInBackground) holdPrebidRefill() else prebidBanner?.let { network.loadRendering(it) }
+    private fun countPrebidRender(banner: PrebidBannerView?) {
+        failedAuctions.reset()
+        background.slotRenewed()
+        if (effectiveRefreshMax <= 0) return
+        prebidRefreshCount++
+        if (AdDecisions.prebidRefreshSpent(prebidRefreshCount, effectiveRefreshMax)) banner?.stopRefresh()
     }
 
     // ── Detached-refresh pause (default ON) ──────────────────────────────────
@@ -592,7 +541,7 @@ open class SellwildAdView @JvmOverloads constructor(
     }
 
     fun destroy() {
-        SellwildAppState.shared.remove(appStateListener)
+        SellwildAppState.shared.remove(background)
         pause()
         boltive.stop()
         bannerView?.destroy()
@@ -623,13 +572,14 @@ open class SellwildAdView @JvmOverloads constructor(
             )
         ) {
             is AdDecisions.House.Image -> showHouse().apply {
-                onTap = { openHouseUrl(content.image.clickUrl) }
+                onTap = { SellwildHouseAdLink.open(context, zoneId, content.image.clickUrl) }
                 showImage(content.image)
             }
             is AdDecisions.House.Listing -> showHouse().apply {
                 onTap = {
                     val readerId = SellwildEventQueue.shared(context).uid
-                    openHouseUrl(content.listing.tapUrl(config.partnerCode, config.bhTag, readerId, config.remoteJson))
+                    val url = content.listing.tapUrl(config.partnerCode, config.bhTag, readerId, config.remoteJson)
+                    SellwildHouseAdLink.open(context, zoneId, url)
                 }
                 showListing(content.listing, config)
             }
@@ -712,50 +662,6 @@ open class SellwildAdView @JvmOverloads constructor(
         for (videoView in videoViews(bannerView)) {
             videoView.mute(check.mute)
         }
-    }
-
-    /** Depth-first collect every [PrebidVideoView] in the subtree rooted at
-     *  [root] (mirrors [SellwildAdAudioGuard]'s WebView walk). */
-    private fun videoViews(root: View): List<PrebidVideoView> {
-        if (root is PrebidVideoView) return listOf(root)
-        if (root !is ViewGroup) return emptyList()
-        val found = mutableListOf<PrebidVideoView>()
-        for (i in 0 until root.childCount) {
-            found.addAll(videoViews(root.getChildAt(i)))
-        }
-        return found
-    }
-
-    private fun openHouseUrl(url: String?) {
-        // http/https only — the click URL is remote CMS config; never hand an
-        // arbitrary scheme (intent:/market:/deep link) to an ACTION_VIEW intent.
-        val uri = SellwildSafeUrl.external(url)
-        if (uri == null) {
-            // No click URL configured is not a failure; one that is not http(s) is.
-            if (!url.isNullOrEmpty()) {
-                logHouse(SellwildFailureCode.HOUSE_OPEN_URL_INVALID, message = "the house ad click URL is not http(s)")
-            }
-            return
-        }
-        try {
-            CustomTabsIntent.Builder().build().launchUrl(context, uri)
-        } catch (e: Throwable) {
-            // No browser, or the context cannot start an activity: the tap does nothing.
-            // Throwable, as before this was reported: an Error here must not crash the host.
-            logHouse(SellwildFailureCode.HOUSE_OPEN_URL_EXCEPTION, error = e, url = url)
-        }
-    }
-
-    private fun logHouse(code: String, message: String? = null, error: Throwable? = null, url: String? = null) {
-        SellwildFailures.log(
-            code = code,
-            component = SellwildFailureComponent.HOUSE,
-            severity = SellwildFailureSeverity.WARN,
-            error = error,
-            message = message,
-            url = url,
-            zoneId = zoneId,
-        )
     }
 
     /** Reports an ad failure for this slot. */
@@ -993,9 +899,9 @@ open class SellwildAdView @JvmOverloads constructor(
         }
         prebidWaitAttempts = 0
         prebidRefreshCount = 0
-        prebidFailedAuctions = 0
+        failedAuctions.reset()
         prebidHasRenderedCreative = false
-        prebidSlotFailed = false
+        background.slotRenewed()
         network.loadRendering(prebid)
     }
 
@@ -1183,7 +1089,7 @@ open class SellwildAdView @JvmOverloads constructor(
             refreshCount++
             load()
         } else if (hasPrebidRefreshBudget) {
-            requestPrebidRefresh()
+            background.refresh()
         }
     }
 
@@ -1250,24 +1156,8 @@ open class SellwildAdView @JvmOverloads constructor(
     internal val prebidEvents: BannerViewListener = object : BannerViewListener {
         override fun onAdLoaded(bannerView: PrebidBannerView?) {
             val self = this@SellwildAdView
-            // Cap prebidOnly auto-refresh at effectiveRefreshMax. Prebid's internal
-            // auto-refresh is otherwise unbounded (unlike the counted GAM path).
-            // Fires on the initial render + each refresh; stop once the budget is
-            // spent. Fails safe: if this stops firing on refresh, behavior is today's.
-            if (self.effectiveRefreshMax > 0) {
-                self.prebidRefreshCount++
-                if (AdDecisions.prebidRefreshSpent(
-                        self.prebidRefreshCount,
-                        self.effectiveRefreshMax
-                    )
-                ) {
-                    bannerView?.stopRefresh()
-                }
-            }
+            self.countPrebidRender(bannerView)
             SellwildLog.debug { "[prebidOnly] rendered — zone ${self.zoneId}" }
-            self.prebidFailedAuctions = 0
-            self.prebidSlotFailed = false
-            if (self.onForeground == OnForeground.REFILL) self.onForeground = null // filled meanwhile
             self.prebidHasRenderedCreative = true
             // Visible again after a Boltive block (handleBoltiveBlock hides it).
             bannerView?.visibility = View.VISIBLE
@@ -1334,9 +1224,11 @@ open class SellwildAdView @JvmOverloads constructor(
             // Empty slot — surface the house backdrop (re-shown in case a prior fill
             // hid it) so the slot isn't blank, then record the house impression.
             self.setHouseVisible(true)
-            self.countFailedAuction(bannerView, message)
-            self.prebidSlotFailed = true
-            if (self.isInBackground) self.holdPrebidRefill()
+            if (self.failedAuctions.reachesCap(message, self.config.maxFailedAuctions)) {
+                SellwildLog.debug { "[prebidOnly] refresh stopped after failed auctions, zone ${self.zoneLabel}" }
+                bannerView?.stopRefresh()
+            }
+            self.background.slotFailed()
             self.listener?.onAdFailed(self, message ?: "Prebid ad failed")
             SellwildEventQueue.shared(self.context).track("adError", action = message, label = self.zoneLabel)
             // adError stays for every empty slot (A6). This is how we diagnose why
@@ -1406,18 +1298,10 @@ open class SellwildAdView @JvmOverloads constructor(
     }
 }
 
-/**
- * Whether a prebidOnly failure was the auction itself (no bids, offline, bid
- * request timeout or error), as opposed to a won creative that failed to render.
- * Render failures don't count toward [SellwildConfig.maxFailedAuctions]: on slow
- * phones they are common and the next auction often renders.
- */
-internal fun isFailedAuction(message: String?): Boolean {
-    val m = message ?: return true
-    // Prebid's render failures all name the creative ("Creative factory
-    // Timeout", "Creative Timeout", ...); everything else is the auction.
-    return !m.contains("creative", ignoreCase = true)
+/** Depth-first collect every [PrebidVideoView] in the subtree rooted at
+ *  [root] (mirrors [SellwildAdAudioGuard]'s WebView walk). */
+private fun videoViews(root: View): List<PrebidVideoView> = when (root) {
+    is PrebidVideoView -> listOf(root)
+    is ViewGroup -> (0 until root.childCount).flatMap { videoViews(root.getChildAt(it)) }
+    else -> emptyList()
 }
-
-/** True once [failures] in a row reach [max]. A max of 0 or less never caps. */
-internal fun reachedFailedAuctionCap(failures: Int, max: Int): Boolean = max > 0 && failures >= max
