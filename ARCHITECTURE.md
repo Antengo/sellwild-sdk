@@ -137,6 +137,8 @@ Refresh: a cap of 0 means no refresh. The interval defaults to 30 s with a 10 s 
 
 The "impression" callbacks fire when a creative renders. They are not billing or viewability counts. When there is no fill, the SDK can show a house ad (unpaid; separate callback). A creative blocked by ad-quality scanning is replaced and reported through the blocked callback.
 
+**SDK events.** The native SDKs send events to `events.sellwild.com` in batches: the first event of the process at once, then every 10 s or 100 events, whichever comes first, and when the app goes to the background. Android also sends events that arrive in the background at once. A batch that fails on the network, a 5xx, a 408 or a 429 is sent again; at most 1,000 events are kept, in memory only. Code: `SellwildAPIClient` in `SellwildAPI.swift` (iOS), `SellwildEventBatcher.kt` and `SellwildEventQueue` in `SellwildAPI.kt` (Android).
+
 **What lives where**
 
 | Layer | iOS | Android | RN |

@@ -76,7 +76,7 @@ All SDK traffic uses HTTPS.
 - User IDs you pass with [`setExternalUserIds`](./audience-signals#user-ids-setexternaluserids), and identity-resolution IDs if that is on.
 - Consent signals from your CMP.
 
-**SDK events** go to `events.sellwild.com`: ad rendered, first ad viewed, ad click, ad error, ad blocked by scanning, and ad size or placement problems. Each carries the install ID, a timestamp, the platform, the SDK version and your partner code. Most also carry the zone ID; error events carry the error message.
+**SDK events** go to `events.sellwild.com`: ad rendered, first ad viewed, ad click, ad error, ad blocked by scanning, and ad size or placement problems. Each carries the install ID, a timestamp, the platform, the SDK version and your partner code. Most also carry the zone ID; error events carry the error message. Events are sent in small batches: about every 10 seconds, and when your app goes to the background.
 
 **Settings** come from `widget.sellwild.com`. The request carries the SDK version and platform.
 
