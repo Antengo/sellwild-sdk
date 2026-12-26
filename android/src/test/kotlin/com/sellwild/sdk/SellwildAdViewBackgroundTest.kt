@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.sellwild.prebid.api.exceptions.AdException
 import com.sellwild.sdk.failures.FailuresRule
+import com.sellwild.sdk.failures.SellwildLog
 import com.sellwild.sdk.support.NetworkBlockRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -296,9 +297,11 @@ class SellwildAdViewBackgroundTest {
         view.prebidEvents.onAdLoaded(banner)
         view.prebidEvents.onAdFailed(banner, noBids())
         assertEquals(0, banner.stopped)
+        SellwildLog.enabled = true
         view.prebidEvents.onAdFailed(banner, noBids())
 
         assertEquals(1, banner.stopped)
+        assertTrue(failures.lines.any { it.contains("refresh stopped after failed auctions, zone 43") })
     }
 
     @Test

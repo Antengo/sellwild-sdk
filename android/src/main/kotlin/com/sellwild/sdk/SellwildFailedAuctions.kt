@@ -18,8 +18,7 @@ internal fun reachedFailedAuctionCap(failures: Int, max: Int): Boolean = max > 0
 
 /** One slot's failed auctions in a row. */
 internal class FailedAuctionStreak {
-    var count = 0
-        private set
+    private var count = 0
 
     fun reset() {
         count = 0

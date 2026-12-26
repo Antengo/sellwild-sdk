@@ -274,6 +274,21 @@ final class SellwildFeedFetchTests: XCTestCase {
         wait(for: [done], timeout: 3)
     }
 
+    /// The session's own timeout only counts idle time, so a file that keeps
+    /// trickling in is stopped by the fetcher's deadline.
+    func testFetcherTimesOutAFileThatTricklesIn() {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TricklingURLProtocol.self]
+        let fetcher = SellwildURLSessionFetcher(session: URLSession(configuration: config))
+        let done = expectation(description: "timed out")
+        fetcher.fetchJSON(URL(string: "https://cache.example/trickle.json")!, timeout: 0.5) { outcome, ms in
+            if case .timeout = outcome {} else { XCTFail("expected a timeout, got \(outcome)") }
+            XCTAssertGreaterThanOrEqual(ms, 490)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+    }
+
     func testFetcherReportsHttpAndBadBodies() {
         QueuedURLProtocol.enqueue("https://cache.example/b.json", status: 500, body: "{}")
         QueuedURLProtocol.enqueue("https://cache.example/c.json", status: 200, body: "<html>")
@@ -287,5 +302,32 @@ final class SellwildFeedFetchTests: XCTestCase {
             if case .bad = outcome { bad.fulfill() }
         }
         wait(for: [http, bad], timeout: 3)
+    }
+}
+
+/// Answers with a byte every 50 ms and never finishes.
+private final class TricklingURLProtocol: URLProtocol {
+    private var timer: DispatchSourceTimer?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let timer = DispatchSource.makeTimerSource(queue: .global())
+        timer.schedule(deadline: .now(), repeating: .milliseconds(50))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.client?.urlProtocol(self, didLoad: Data(" ".utf8))
+        }
+        self.timer = timer
+        timer.resume()
+    }
+
+    override func stopLoading() {
+        timer?.cancel()
+        timer = nil
     }
 }
