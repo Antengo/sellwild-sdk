@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -283,9 +281,13 @@ class SellwildEventQueue(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences("sellwild_sdk", Context.MODE_PRIVATE)
     private val eventsUrl = "https://events.sellwild.com/events/queue"
-    private val queue = mutableListOf<SellwildEvent>()
-    // Pending delayed re-flush after a failed POST (guarded by `queue`).
-    private var retryJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val batcher = SellwildEventBatcher(scope, ::post)
+    // Held here because SellwildAppState keeps only a weak reference.
+    private val appStateListener = object : SellwildAppState.Listener {
+        override fun onAppBackgrounded() = batcher.onAppBackgrounded()
+        override fun onAppForegrounded() = batcher.onAppForegrounded()
+    }
 
     /**
      * Analytics kill switch. Defaults on; [SellwildAdView] sets this from the
@@ -310,55 +312,16 @@ class SellwildEventQueue(context: Context) {
         }
     }
 
+    /** Queue one event without sending it; [track] is the usual way in. */
     fun push(event: String, action: String? = null, label: String? = null) {
-        // track() pushes on the caller (main) thread while flush() drains on an
-        // IO coroutine — guard the shared list so concurrent ad callbacks can't
-        // trigger a ConcurrentModificationException / drop events.
-        synchronized(queue) {
-            queue.add(SellwildEvent(event = event, action = action, label = label, uid = uid))
-            trimLocked()
-        }
+        batcher.add(SellwildEvent(event = event, action = action, label = label, uid = uid))
     }
 
-    /** Put a failed batch back at the head of the queue (oldest first). */
-    private fun requeue(batch: List<SellwildEvent>) {
-        synchronized(queue) {
-            queue.addAll(0, batch)
-            trimLocked()
-        }
-    }
+    /** Send everything queued now, without waiting for the next batch. */
+    suspend fun flush(): Unit = withContext(Dispatchers.IO) { batcher.flush() }
 
-    // Drop oldest so a persistently-failing endpoint can't grow unbounded
-    // (in-memory only; matches the iOS / web cap). Caller holds `queue`.
-    private fun trimLocked() {
-        if (queue.size > MAX_QUEUE) queue.subList(0, queue.size - MAX_QUEUE).clear()
-    }
-
-    /** Re-flush after [RETRY_DELAY_MS] so an outage recovers without a new event. */
-    private fun scheduleRetry() {
-        synchronized(queue) {
-            if (retryJob?.isActive == true) return
-            retryJob = scope.launch {
-                delay(RETRY_DELAY_MS)
-                // Clear first so a failure of THIS flush can schedule the next retry.
-                synchronized(queue) { retryJob = null }
-                flush()
-            }
-        }
-    }
-
-    suspend fun flush(): Unit = withContext(Dispatchers.IO) {
-        // At most MAX_BATCH per POST: after an outage the queue can hold up to
-        // MAX_QUEUE re-queued events, and one oversized body rejected with a 4xx
-        // would drop them all. The rest go out in follow-up POSTs below.
-        val batch = synchronized(queue) {
-            val head = queue.subList(0, minOf(queue.size, MAX_BATCH))
-            val snapshot = head.toList()
-            head.clear()
-            snapshot
-        }
-        if (batch.isEmpty()) return@withContext
-
+    /** POST one batch. Returns whether it failed in a way worth retrying. */
+    private suspend fun post(batch: List<SellwildEvent>): Boolean = withContext(Dispatchers.IO) {
         // Retry on transport failure or a retryable status (see [isRetryableStatus]).
         // Stays false for a failure BEFORE the POST (e.g. JSON build) so a poison
         // batch is dropped instead of retried forever.
@@ -416,31 +379,27 @@ class SellwildEventQueue(context: Context) {
             (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.use { it.readBytes() }
         }
-        if (retry) {
-            requeue(batch)
-            scheduleRetry()
-        } else if (synchronized(queue) { queue.isNotEmpty() }) {
-            flush() // drain the remainder, one bounded batch at a time
-        }
+        retry
     }
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
     /**
-     * Fire-and-forget: queue one event and flush immediately. Mirrors iOS
-     * `SellwildAPIClient.sendEvent` — call sites don't need their own scope.
+     * Fire-and-forget: queue one event for the next batch (see [SellwildEventBatcher]).
+     * Mirrors iOS `SellwildAPIClient.sendEvent` — call sites don't need their own scope.
      */
     fun track(event: String, action: String? = null, label: String? = null) {
         if (!enabled) return
-        push(event, action, label)
-        scope.launch { flush() }
+        batcher.track(SellwildEvent(event = event, action = action, label = label, uid = uid))
+    }
+
+    /** Send what's queued when the app goes to the background. App state is main thread only. */
+    private fun watchAppState() {
+        scope.launch(Dispatchers.Main) {
+            SellwildAppState.shared.add(appStateListener)
+            if (SellwildAppState.shared.isBackground) appStateListener.onAppBackgrounded()
+        }
     }
 
     companion object {
-        private const val MAX_QUEUE = 1000
-        private const val MAX_BATCH = 100 // matches iOS maxEventBatch
-        private const val RETRY_DELAY_MS = 10_000L
-
         /**
          * Whether a batch that got HTTP [code] should be re-queued: any non-2xx
          * except 4xx, which is a permanent rejection (dropped) — other than
@@ -454,7 +413,10 @@ class SellwildEventQueue(context: Context) {
         /** Process-wide queue, keyed to the application context. */
         fun shared(context: Context): SellwildEventQueue =
             instance ?: synchronized(this) {
-                instance ?: SellwildEventQueue(context.applicationContext).also { instance = it }
+                instance ?: SellwildEventQueue(context.applicationContext).also {
+                    instance = it
+                    it.watchAppState()
+                }
             }
     }
 }
