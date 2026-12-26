@@ -1,6 +1,6 @@
 # Sellwild SDK architecture
 
-How the SDK works inside, for contributors. Current as of 1.12.1. For how to integrate the SDK in an app, see [docs.sellwild.com](https://docs.sellwild.com).
+How the SDK works inside, for contributors. Current as of 1.12.2. For how to integrate the SDK in an app, see [docs.sellwild.com](https://docs.sellwild.com).
 
 ---
 
@@ -257,9 +257,9 @@ flowchart TD
 
 | Platform | Package | Registry | Version |
 |---|---|---|---|
-| TS core | `@sellwild/sdk-core` | npm | 1.12.1 |
-| React Native | `@sellwild/react-native-sdk` | npm | 1.12.1 |
-| iOS | `SellwildSDK` | Swift Package Manager; CocoaPods from the git tag (trunk stops at 1.9.0) | 1.12.1 |
-| Android | `com.sellwild:sdk` | `https://maven.sellwild.com/releases` | 1.12.1 |
+| TS core | `@sellwild/sdk-core` | npm | 1.12.2 |
+| React Native | `@sellwild/react-native-sdk` | npm | 1.12.2 |
+| iOS | `SellwildSDK` | Swift Package Manager; CocoaPods from the git tag (trunk stops at 1.9.0) | 1.12.2 |
+| Android | `com.sellwild:sdk` | `https://maven.sellwild.com/releases` | 1.12.2 |
 
 How to release: [RELEASING.md](./RELEASING.md) and [DEPLOYMENT.md](./DEPLOYMENT.md).
