@@ -399,7 +399,7 @@ publishing {
         register<MavenPublication>("release") {
             groupId = "com.sellwild"
             artifactId = "sdk"
-            version = "1.11.0"
+            version = "1.12.1"
 
             afterEvaluate {
                 from(components["release"])

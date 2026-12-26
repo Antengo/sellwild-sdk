@@ -831,6 +831,31 @@
       "description": "Mute autoplaying ad audio.",
       "$ref": "#/$defs/flag"
     },
+    "MOBILE_PAUSE_IN_BACKGROUND": {
+      "description": "Hold ad requests while the app is in the background (default true).",
+      "$ref": "#/$defs/flag"
+    },
+    "MOBILE_CREATIVE_TIMEOUT_MS": {
+      "description": "How long a won banner creative may take to load, in milliseconds.",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "MOBILE_CREATIVE_TIMEOUT_MS_ANDROID": {
+      "description": "MOBILE_CREATIVE_TIMEOUT_MS for Android only.",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "MOBILE_CREATIVE_TIMEOUT_MS_IOS": {
+      "description": "MOBILE_CREATIVE_TIMEOUT_MS for iOS only.",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
     "MOBILE_PAUSE_REFRESH_DETACHED": {
       "description": "Pause refresh while the ad view is detached.",
       "$ref": "#/$defs/flag"

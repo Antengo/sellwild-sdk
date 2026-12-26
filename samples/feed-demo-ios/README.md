@@ -13,7 +13,7 @@ The native iOS sample app. It is also what the iOS e2e flows drive (`e2e/README.
 
 1. `SellwildSDK.configure(partnerCode: "sellwild", slug: "sellwild-sample")` runs at launch.
 2. There is no CDN config for that slug (it answers 403). So the SDK keeps its built-in config and Google's test ad units. That is expected.
-3. The app sets `listingsUrl` to `https://cache.sellwild.com/listings-img-data-sm-avif-fandom`, plus COL1 and zone ids when the CDN has none.
+3. The app sets `listingsUrl` to a demo listings file, plus COL1 and zone ids when the CDN has none.
 4. Everything is in `SellwildSample/SampleModel.swift`.
 
 ## Build and run

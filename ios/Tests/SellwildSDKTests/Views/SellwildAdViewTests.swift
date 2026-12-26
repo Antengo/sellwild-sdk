@@ -63,6 +63,7 @@ final class SellwildAdViewTests: ViewTestCase {
         XCTAssertTrue(live.events === SellwildAPIClient.shared)
         XCTAssertTrue(live.network is SellwildLiveAdNetwork)
         live.resolveGrowthCode(try adConfig(), "43")
+        XCTAssertFalse(live.isAppInBackground())
         capture.none()
     }
 

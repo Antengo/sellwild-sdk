@@ -20,6 +20,7 @@ enum SellwildPrebidConfig {
         var storeURL: String?
         var publisherId: String?
         var cats: [String]?
+        var creativeTimeoutMs: Int?
 
         /// Fill fields this value leaves nil from `base`.
         func overlaying(_ base: Fields?) -> Fields {
@@ -30,7 +31,8 @@ enum SellwildPrebidConfig {
                 timeout: timeout ?? base.timeout,
                 storeURL: storeURL ?? base.storeURL,
                 publisherId: publisherId ?? base.publisherId,
-                cats: cats ?? base.cats
+                cats: cats ?? base.cats,
+                creativeTimeoutMs: creativeTimeoutMs ?? base.creativeTimeoutMs
             )
         }
     }
@@ -46,7 +48,8 @@ enum SellwildPrebidConfig {
             timeout: server?.timeout,
             storeURL: config.appStoreUrl,
             publisherId: publisherId(remoteValues: config.remoteValues),
-            cats: config.iabCats.isEmpty ? nil : config.iabCats
+            cats: config.iabCats.isEmpty ? nil : config.iabCats,
+            creativeTimeoutMs: SellwildCreativeTimeout.resolveMs(remoteValues: config.remoteValues)
         )
     }
 

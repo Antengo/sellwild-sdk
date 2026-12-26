@@ -199,7 +199,7 @@ function shuffle<T>(arr: T[], rng: () => number): T[] {
 }
 
 /**
- * @deprecated since 1.12.0: the feed loader (`loadSellwildFeed`) inserts local
+ * @deprecated the feed loader (`loadSellwildFeed`) inserts local
  * listings with `insertEveryNth` / `insertShuffled`, which never replace a
  * feed listing and never show one twice, as the web widget does.
  *

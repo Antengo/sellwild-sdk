@@ -1,5 +1,4 @@
 import UIKit
-import AVFoundation
 import GoogleMobileAds
 import SellwildPrebidSDK
 
@@ -140,6 +139,11 @@ public final class SellwildAdView: UIView {
     // .prebidOnly renders (initial + auto-refreshes). Caps Prebid's internal
     // auto-refresh at effectiveRefreshMax, which it otherwise ignores.
     private var prebidRefreshCount = 0
+    // .prebidOnly failed auctions in a row (no bids, offline, request timeout).
+    // Prebid keeps refreshing after a failure and prebidRefreshCount counts only
+    // renders, so without this a slot that keeps failing re-auctions every
+    // interval while attached. Reset by a render, a fresh load and a reattach.
+    private var failedAuctions = SellwildFailedAuctions.Streak()
     // True once the .prebidOnly BannerView has rendered a creative at least once.
     // Gates reattach behavior: with a rendered creative present, a reattach keeps
     // it (so its viewability tracker can fire the impression/burl) rather than
@@ -280,15 +284,17 @@ public final class SellwildAdView: UIView {
     /// current creative stays); prebidOnly best-effort re-enables Prebid's
     /// internal auto-refresh. (Also closes the iOS↔Android lifecycle-API gap.)
     ///
-    /// On .prebidOnly, setting refreshInterval alone doesn't re-arm: pause()'s
-    /// stopRefresh() latched the banner (the fork clears that only on a new bid
-    /// request). By default a fresh loadAd() un-latches it, but that discards the
-    /// current creative before its viewability tracker fires, so burl (the
+    /// On .prebidOnly, setting refreshInterval alone doesn't re-arm after
+    /// pause()'s stopRefresh(); only loadAd() does. A load that was in progress
+    /// when we paused still finishes (Prebid fork 1.5.1+), and loadAd() during it
+    /// turns refresh back on. By default that is a fresh loadAd(), but it discards
+    /// the current creative before its viewability tracker fires, so burl (the
     /// viewable impression) almost never fires on a scrolling feed. With
     /// `MOBILE_PREBID_KEEP_CREATIVE_ON_REATTACH` on, the rendered creative stays
     /// and the cadence resumes on a DELAYED refresh instead. Either way only while
     /// the refresh cap has budget: once it is spent, a reattach starts no new
-    /// auction and the last creative stays.
+    /// auction and the last creative stays. A reattach is a new chance to fill, so
+    /// it also clears the failed-auction streak.
     public func resume() {
         let action = SellwildAdPolicy.resumeAction(
             needsReload: needsReloadOnResume,
@@ -304,8 +310,10 @@ public final class SellwildAdView: UIView {
         case .scheduleRefresh:
             scheduleRefresh()
         case .keepPrebidCreative:
+            failedAuctions = .init()
             schedulePrebidRefresh()
         case .reloadPrebid:
+            failedAuctions = .init()
             if let prebidBanner { environment.network.loadPrebid(prebidBanner) }
         case .none:
             break
@@ -338,6 +346,8 @@ public final class SellwildAdView: UIView {
 
     private func reloadPrebidIfAttached() {
         guard window != nil, let prebidBanner else { return }
+        // In the background, wait one more interval (see Environment.isAppInBackground).
+        guard !environment.isAppInBackground() else { return schedulePrebidRefresh() }
         environment.network.loadPrebid(prebidBanner)
     }
 
@@ -384,7 +394,7 @@ public final class SellwildAdView: UIView {
         let banner = ensureGAMBanner()
         // Re-resolve the GAM ad unit each load() in case `config` was swapped.
         banner.adUnitID = resolveGAMAdUnitID()
-        banner.rootViewController = nearestViewController()
+        banner.rootViewController = SellwildViewTree.nearestViewController(to: self)
 
         // .gamOnly: a plain GAM request, no auction.
         guard runAuction else {
@@ -478,7 +488,7 @@ public final class SellwildAdView: UIView {
         v.translatesAutoresizingMaskIntoConstraints = false
         v.delegate = self
         v.adUnitID = resolveGAMAdUnitID()
-        v.rootViewController = nearestViewController()
+        v.rootViewController = SellwildViewTree.nearestViewController(to: self)
         gamBanner = v
         addPinned(v)
         return v
@@ -519,6 +529,7 @@ public final class SellwildAdView: UIView {
         banner.refreshInterval = SellwildAdPolicy.prebidAutoRefreshInterval(refreshMax: effectiveRefreshMax,
                                                                            configured: config.adRefreshInterval)
         prebidRefreshCount = 0
+        failedAuctions = .init()
         prebidHasRenderedCreative = false
         environment.network.loadPrebid(banner)
     }
@@ -653,6 +664,10 @@ public final class SellwildAdView: UIView {
 
     private func addPinned(_ child: UIView) {
         addSubview(child)
+        pinToEdges(child)
+    }
+
+    private func pinToEdges(_ child: UIView) {
         NSLayoutConstraint.activate([
             child.topAnchor.constraint(equalTo: topAnchor),
             child.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -695,12 +710,7 @@ public final class SellwildAdView: UIView {
         let v = SellwildHouseAdView(frame: bounds)
         v.translatesAutoresizingMaskIntoConstraints = false
         insertSubview(v, at: 0) // behind any paid creative
-        NSLayoutConstraint.activate([
-            v.topAnchor.constraint(equalTo: topAnchor),
-            v.bottomAnchor.constraint(equalTo: bottomAnchor),
-            v.leadingAnchor.constraint(equalTo: leadingAnchor),
-            v.trailingAnchor.constraint(equalTo: trailingAnchor),
-        ])
+        pinToEdges(v)
         houseView = v
         return v
     }
@@ -738,18 +748,9 @@ public final class SellwildAdView: UIView {
             SellwildFailures.log(code: .adPlacementInvalid, component: .banner, severity: .warn,
                                  message: "a video creative won a banner-only zone", zoneId: zoneId)
         }
-        for layer in playerLayers(in: bannerView) {
+        for layer in SellwildViewTree.playerLayers(in: bannerView) {
             layer.player?.isMuted = placement.muted
         }
-    }
-
-    /// Depth-first collect every `AVPlayerLayer`-backed view in the subtree
-    /// rooted at `root` (mirrors `SellwildAdAudioGuard.webViews(in:)`).
-    private func playerLayers(in root: UIView) -> [AVPlayerLayer] {
-        var found: [AVPlayerLayer] = []
-        if let layer = root.layer as? AVPlayerLayer { found.append(layer) }
-        for sub in root.subviews { found.append(contentsOf: playerLayers(in: sub)) }
-        return found
     }
 
     private func openHouseListing(_ listing: SellwildListing) {
@@ -790,6 +791,8 @@ public final class SellwildAdView: UIView {
     }
 
     private func refreshNow() {
+        // In the background, wait one more interval (see Environment.isAppInBackground).
+        guard !environment.isAppInBackground() else { return scheduleRefresh() }
         refreshCount += 1
         load()
     }
@@ -805,15 +808,6 @@ public final class SellwildAdView: UIView {
                                  zoneId: zoneId)
         }
         return unit.id
-    }
-
-    private func nearestViewController() -> UIViewController? {
-        var responder: UIResponder? = self
-        while let r = responder {
-            if let vc = r as? UIViewController { return vc }
-            responder = r.next
-        }
-        return nil
     }
 }
 
@@ -870,7 +864,7 @@ extension SellwildAdView: GoogleMobileAds.BannerViewDelegate {
 extension SellwildAdView: PrebidBannerViewDelegate {
 
     public func bannerViewPresentationController() -> UIViewController? {
-        let vc = nearestViewController()
+        let vc = SellwildViewTree.nearestViewController(to: self)
         if vc == nil {
             SellwildFailures.log(code: .adPresenterMissing, component: .banner, severity: .warn,
                                  message: "no view controller to present the Prebid rendering banner; add the ad view to a live view controller before load()",
@@ -892,6 +886,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
                 bannerView.stopRefresh()
             }
         }
+        failedAuctions = .init()
         prebidHasRenderedCreative = true
         // Un-hide after a Boltive block (handleBoltiveBlock hides the banner).
         bannerView.isHidden = false
@@ -932,6 +927,13 @@ extension SellwildAdView: PrebidBannerViewDelegate {
         // No-fill — surface the house backdrop (re-shown in case a prior fill
         // hid it) so the slot isn't blank, then record the house impression.
         houseView?.isHidden = false
+        // Stop refreshing after maxFailedAuctions failed auctions in a row. The
+        // fork checks the stop flag before its next refresh request; a reattach
+        // or load() clears it.
+        if failedAuctions.reachesCap(with: error.localizedDescription, max: config.maxFailedAuctions) {
+            SellwildLog.debug("[prebidOnly] \(failedAuctions.count) failed: refresh stopped, zone \(zoneLabel)")
+            bannerView.stopRefresh()
+        }
         delegate?.sellwildAdView?(self, didFailWithError: error)
         environment.events.sendEvent(SellwildEvent(event: "adError", action: error.localizedDescription, label: zoneLabel))
         // No-bids stays on adError (FAILURES.md 4.3); anything else is a failure.

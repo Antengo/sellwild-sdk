@@ -160,6 +160,15 @@ class SellwildPrebidMobileTest {
         assertEquals(emptyList<String>(), events.codes)
     }
 
+    @Test
+    fun `bootstrap sets the creative timeout, and a later config without it keeps it`() {
+        SellwildPrebidMobile.bootstrap(context, configWith("MOBILE_CREATIVE_TIMEOUT_MS" to 12_000))
+        assertEquals(12_000, SellwildPrebid.getCreativeFactoryTimeout())
+
+        SellwildPrebidMobile.bootstrap(context, configWith("PUBLISHER_ID" to "pub-2"))
+        assertEquals(12_000, SellwildPrebid.getCreativeFactoryTimeout())
+    }
+
     private fun s2sConfig(s2s: String, vararg more: Pair<String, Any?>): SellwildConfig =
         configFrom(AppConfigFactory.checked(mapOf("S2S_CONFIG" to s2s, *more)))
 

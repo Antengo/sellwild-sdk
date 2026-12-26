@@ -183,6 +183,8 @@ class ViewTestCase: FailureCapturingTestCase {
     var scheduler: ManualScheduler!
     var recorder: EventRecorder!
     var opened: [URL] = []
+    /// What the views are told about the app being in the background.
+    var appInBackground = false
     var growthCodeZones: [String?] = []
     /// Native auctions the views asked for, answered by hand.
     var nativeFetches: [(request: NativeRequest, done: (BidInfo) -> Void)] = []
@@ -200,8 +202,10 @@ class ViewTestCase: FailureCapturingTestCase {
             network: network,
             scheduler: scheduler,
             resolveGrowthCode: { [weak self] _, zone in self?.growthCodeZones.append(zone) },
-            openURL: { [weak self] url in self?.opened.append(url) }
+            openURL: { [weak self] url in self?.opened.append(url) },
+            isAppInBackground: { [weak self] in self?.appInBackground ?? false }
         )
+        appInBackground = false
         nativeFetches = []
         SellwildNativeAdView.environment = SellwildNativeAdView.Environment(
             fetchDemand: { [weak self] request, done in self?.nativeFetches.append((request, done)) },

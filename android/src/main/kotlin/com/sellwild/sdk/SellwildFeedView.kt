@@ -1,11 +1,14 @@
 package com.sellwild.sdk
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.text.SpannableStringBuilder
@@ -161,6 +164,24 @@ open class SellwildFeedView @JvmOverloads constructor(
             refreshLayout.layoutParams = refreshLayout.layoutParams.also { it.height = h }
             recycler.requestLayout()
         }
+
+    /**
+     * Keep the header text readable on light and dark screens. Off by default:
+     * the configured header colors are used as they are.
+     *
+     * Use [SellwildColorMode.SYSTEM] if your app follows the device's dark mode.
+     * If it has its own theme setting, use [SellwildColorMode.LIGHT] or
+     * [SellwildColorMode.DARK], and set it again when the theme changes. A
+     * configured color that is already readable is kept.
+     */
+    var colorMode: SellwildColorMode = SellwildColorMode.UNSPECIFIED
+        set(value) {
+            field = value
+            applyHeaderColors()
+        }
+
+    /** The header row on screen, so a background or [colorMode] change can recolor it. */
+    private var boundHeader: HeaderView? = null
 
     /**
      * The feed's current rendered content height in dp, for imperative reads.
@@ -632,6 +653,32 @@ open class SellwildFeedView @JvmOverloads constructor(
         layout(0, 0, w, h)
     }
 
+    // Hosts change the background after setup() too, so recolor the header each
+    // time. Both overrides are needed: View.setBackgroundColor() edits an
+    // existing ColorDrawable in place without calling setBackground().
+    override fun setBackground(background: Drawable?) {
+        super.setBackground(background)
+        applyHeaderColors()
+    }
+
+    override fun setBackgroundColor(color: Int) {
+        super.setBackgroundColor(color)
+        applyHeaderColors()
+    }
+
+    /** No-op until a header is bound, which covers calls from View's constructor. */
+    private fun applyHeaderColors() {
+        val header = boundHeader ?: return
+        val dark = colorMode.isDark(resources.configuration.uiMode)
+        header.applyColors(colors, SellwildTextContrast.backdrop((background as? ColorDrawable)?.color, dark))
+    }
+
+    /** Dark mode switched while on screen, in an activity that handles `uiMode` itself. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyHeaderColors()
+    }
+
     // -----------------------------------------------------------------
     // Row scheduler (FeedSchedule)
     // -----------------------------------------------------------------
@@ -719,7 +766,10 @@ open class SellwildFeedView @JvmOverloads constructor(
         }
 
         private fun bindRow(holder: RecyclerView.ViewHolder, row: FeedRow, position: Int, cfg: SellwildConfig) = when (row) {
-            is FeedRow.Header -> (holder as HeaderHolder).view.bind(cfg, colors, ::openUrl)
+            is FeedRow.Header -> {
+                boundHeader = (holder as HeaderHolder).view.also { it.bind(cfg, ::openUrl) }
+                applyHeaderColors()
+            }
             is FeedRow.Listing -> {
                 firstListingBound()
                 (holder as ListingHolder).view.bind(row.listing, colors.price, cardHooks)
@@ -904,15 +954,19 @@ open class SellwildFeedView @JvmOverloads constructor(
             addView(poweredByView)
         }
 
-        fun bind(config: SellwildConfig, colors: FeedColors, openUrl: (String?) -> Unit) {
+        fun bind(config: SellwildConfig, openUrl: (String?) -> Unit) {
             titleView.text = config.title ?: "Marketplace"
-            titleView.setTextColor(colors.title)
-            poweredByView.setTextColor(colors.poweredBy)
             val partnerUrl = config.partnerUrl
             titleView.setOnClickListener(
                 if (!partnerUrl.isNullOrEmpty()) View.OnClickListener { openUrl(partnerUrl) } else null
             )
             poweredByView.setOnClickListener { openUrl("https://sellwild.com") }
+        }
+
+        /** Configured colors, swapped for light or dark text where they can't be read on [backdrop]. */
+        fun applyColors(colors: FeedColors, backdrop: Int?) {
+            titleView.setTextColor(SellwildTextContrast.readable(colors.title, backdrop))
+            poweredByView.setTextColor(SellwildTextContrast.readable(colors.poweredBy, backdrop))
         }
     }
 

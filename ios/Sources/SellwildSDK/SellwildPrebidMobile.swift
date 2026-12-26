@@ -257,6 +257,9 @@ public enum SellwildPrebidMobile {
     private static func apply(_ f: SellwildPrebidConfig.Fields, updateHost: Bool) {
         if let acct = f.accountId { SellwildPrebid.shared.prebidServerAccountId = acct }
         if let t = f.timeout { SellwildPrebid.shared.timeoutMillis = t }
+        if let ms = f.creativeTimeoutMs {
+            SellwildPrebid.shared.creativeFactoryTimeout = TimeInterval(ms) / 1000
+        }
         if updateHost, let url = f.serverURL {
             do {
                 try Host.shared.setHostURL(url, nonTrackingURLString: nil)

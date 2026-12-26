@@ -2,30 +2,33 @@
 layout: home
 
 hero:
-  name: Sellwild SDK
-  text: Server-Side Header Bidding for Mobile Apps
-  tagline: Two strings — partner code and slug — and the SDK is fully configured. All your demand partners. Sub-200ms auctions.
+  name: Sellwild
+  text: Ads and marketplace listings for your website or app
+  tagline: Add one script to your site, or one SDK to your app, with the codes Sellwild gives you. Sellwild runs the auction and manages the ad setup for you.
   actions:
     - theme: brand
-      text: Get Started
+      text: Add to your website
+      link: /web/
+    - theme: brand
+      text: Add to your app
       link: /guide/
     - theme: alt
-      text: View on GitHub
-      link: https://github.com/Antengo/sellwild-sdk
+      text: Contact us
+      link: mailto:info@antengo.com
 
 features:
-  - title: Native Banner Ads
-    details: Banner auctions run through Prebid Mobile and render in AdManagerBannerView (iOS) / AdManagerAdView (Android). No WebView in the ad path, no on-device waterfall. Sub-200ms response times across all SSPs.
-  - title: One Integration
-    details: Replace 10-40 individual ad SDKs with a single lightweight package. iOS (Swift), Android (Kotlin), and React Native. Under 2 MB added to your app.
-  - title: 400+ SSP Adapters
-    details: AppNexus, PubMatic, Magnite, Index Exchange, OpenX, TripleLift, Sharethrough, InMobi, Smaato, Yieldmo, and hundreds more — all available on day one.
-  - title: Full Transparency
-    details: See every bid, every response time, every error. Real-time auction telemetry with per-SSP breakdowns. No black boxes.
-  - title: Privacy Compliant
-    details: IAB TCF v2, GPP, and CCPA enforcement built into Prebid Server. GDPR consent flows handled server-side. ATT and IDFA pass-through for iOS.
-  - title: Marketplace Revenue
-    details: Native listing cards from the Sellwild marketplace add incremental CPA/affiliate revenue alongside your programmatic ads.
-  - title: Remote Config
-    details: Change ad zones, partners, refresh intervals, and compliance flags without an app update. `SellwildSDK.configure(partnerCode, slug)` fetches everything from the Sellwild CDN at launch.
+  - title: One script for websites
+    details: One script tag and HTML tags for a listings grid, ad slots, a sticky ad or a flip card. AMP pages too.
+    link: /web/
+  - title: One SDK for apps
+    details: The same SDK for iOS (Swift), Android (Kotlin) and React Native, with ads in native ad views.
+    link: /guide/
+  - title: One auction, many buyers
+    details: Sellwild runs the auction across its demand partners for every slot. You don't sign up with each ad network.
+  - title: Managed remotely
+    details: Sellwild sets your placements, demand and refresh remotely, so changes need no code change or app release.
+  - title: Marketplace listings
+    details: A grid on your site or a native feed in your app, with ads mixed in. Apps can also get listing data to build their own cards.
+  - title: Your consent tool
+    details: Apps read the IAB TCF, GPP and US Privacy strings your consent tool stores. On websites, Sellwild can connect ads to your consent tool.
 ---

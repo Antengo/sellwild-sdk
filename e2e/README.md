@@ -64,7 +64,7 @@ Flags each app's flow sets in `env` (the string `"true"` turns one on):
 1. Every sample uses partner code `sellwild` and slug `sellwild-sample`.
 2. The CDN has no app config for that slug. It answers 403.
 3. So the SDK keeps its built-in config and Google's test ad units, and reports `config.fetch.http` once a launch. That is expected.
-4. Listings come from `https://cache.sellwild.com/listings-img-data-sm-avif-fandom`, passed as `listingsUrl`.
+4. Listings come from a demo listings file, passed as `listingsUrl`.
 5. Events still go to events.sellwild.com under code `sellwild`.
 
 ## Apps

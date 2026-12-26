@@ -8,12 +8,15 @@ import android.net.Uri
 /**
  * Captures the application Context at app start (manifest-merged from the AAR,
  * the same auto-init pattern Firebase / WorkManager use) so [SellwildSDK.configure]
- * can pre-warm the native ad stack without taking a Context parameter. It does
- * no other work and never serves data.
+ * can pre-warm the native ad stack without taking a Context parameter, and starts
+ * [SellwildAppState] before any activity. It does no other work and never serves data.
  */
 internal class SellwildInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
-        context?.applicationContext?.let { SellwildSDK.appContext = it }
+        context?.applicationContext?.let {
+            SellwildSDK.appContext = it
+            SellwildAppState.install(it)
+        }
         return true
     }
 

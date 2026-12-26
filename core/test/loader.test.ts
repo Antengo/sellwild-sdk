@@ -805,3 +805,39 @@ describe('sports', () => {
     expect(r.session.load.state).toBeNull()
   })
 })
+
+// ── Lists that change between loads (sections 2.3, 3.4, 4.1) ─────────────────
+
+describe('lists of slices that change between loads', () => {
+  // UID starts at 0 of 3 and of 1, at 1 of 2.
+  const lists: Array<[string, string[], string, number]> = [
+    ['three', ['a1', 'b2', 'c3'], 'a1', 0],
+    ['the same three in another order', ['c3', 'a1', 'b2'], 'c3', 0],
+    ['a shorter list', ['b2', 'a1'], 'a1', 0],
+    ['one new slice', ['z9'], 'z9', 0],
+    ['a shorter list, one slice seen', ['b2', 'a1'], 'b2', 1],
+    ['one slice, more seen than it holds', ['z9'], 'z9', 250],
+  ]
+
+  it('feed, car and sports slices follow each load\'s list, its order and its length', async () => {
+    const storage = testStorage({ _sw_uid: UID })
+    const carKey = `_sw_slice_step:${LANE}:tx`
+    for (const [name, list, want, step] of lists) {
+      for (const key of ['_sw_slice_step:slices:examplepub', carKey, '_sw_slice_step:sports:tx']) storage.items.set(key, String(step))
+      const f = scriptedFetcher({
+        [FEED]: body(feedFile([1, 2, 3, 4])),
+        [MANIFEST]: body({ slices: list.map((id) => `s-${id}`) }),
+        [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: list.map((id) => `car-${id}`) }),
+        [`${BASE}/sports-slices/states/tx.json`]: body({ v: 1, lane: 'sports', state: 'tx', slices: list.map((id) => `sport-${id}`) }),
+        [slice(`s-${want}`)]: body(feedFile([10, 11, 12, 13])),
+        [carSlice(`car-${want}`)]: body(carFile('c', 1)),
+        [`${BASE}/sports-slices/s/sport-${want}.json`]: body(feedFile(['p1'])),
+      })
+      const remote = { SLICES: true, ...carsRemote(), LOCALIZED_LISTINGS: { baseUrl: `${BASE}/`, urlTemplate: sdk.SPORTS_TEMPLATE, frequency: 50 } }
+      const l = (await load(config(remote, { geo: { state: 'TX' } }), options(f, { storage }))).session.load
+      expect(l.tag.swr, name).toBe(`s-${want}`)
+      expect(l.sliceReads, name).toEqual({ cars: 'ok', local: 'ok' })
+    }
+    expect(feedFailures()).toEqual([])
+  })
+})

@@ -688,4 +688,44 @@ class SellwildFeedLoaderTest {
         val two = JSONObject("""{"LOCAL_CAR_LANES":[{"lane":"a","percent":50},{"lane":"b","percent":50}]}""")
         assertTrue(loader.load(config(two)).getOrThrow().hasCarLanes)
     }
+
+    /** [ids] as a state manifest of [lane], each id starting with [prefix]. */
+    private fun stateManifest(lane: String, prefix: String, ids: List<String>) =
+        """{"v":1,"lane":"$lane","state":"tx","slices":${JSONArray(ids.map { prefix + it })}}"""
+
+    @Test
+    fun `feed, car and sports slices follow each load's list, its order and its length`() = runTest {
+        // The reader starts at 0 of 3 and of 1, at 1 of 2. Each row: the list, slices seen, the slice shown.
+        val rows = listOf(
+            Triple(listOf("a1", "b2", "c3"), 0, "a1"),
+            Triple(listOf("c3", "a1", "b2"), 0, "c3"),
+            Triple(listOf("b2", "a1"), 0, "a1"),
+            Triple(listOf("z9"), 0, "z9"),
+            Triple(listOf("b2", "a1"), 1, "b2"),
+            Triple(listOf("z9"), 250, "z9"),
+        )
+        val remote = sportsRemote().put("SLICES", true).put("LOCAL_CAR_LANES", lanes.getJSONArray("LOCAL_CAR_LANES"))
+        val store = MapStore()
+        for ((list, step, want) in rows) {
+            for (key in listOf("slices:examplepub", "examplecars:tx", "sports:tx")) {
+                store.putString("_sw_slice_step:$key", step.toString())
+            }
+            val f = FakeFetcher(
+                feedUrl to feed("1"),
+                manifest to """{"slices":${JSONArray(list.map { "s-$it" })}}""",
+                carManifest to stateManifest("examplecars", "car-", list),
+                sportsManifest to stateManifest("sports", "sport-", list),
+                slice("s-$want") to feed("10", "11", "12", "13"),
+                carSlice("car-$want") to feed("c1"),
+                sportsSlice("sport-$want") to feed("p1"),
+            )
+            val load = Rig(f, store = store, readerId = uid, state = "TX").loader.load(config(remote)).getOrThrow()
+            assertEquals("$list after $step", "s-$want", load.tag.swr)
+            assertEquals(
+                "$list after $step",
+                mapOf(SellwildLocalKind.CARS to "ok", SellwildLocalKind.LOCAL to "ok"),
+                load.sliceReads
+            )
+        }
+    }
 }

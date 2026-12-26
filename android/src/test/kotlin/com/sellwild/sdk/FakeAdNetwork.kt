@@ -143,7 +143,7 @@ internal class FakeBoltiveSession(
 
 /**
  * Installs a [FakeAdNetwork] and resets every process-wide seam the view shells use, before
- * and after each test: the Prebid bootstrap latch and readiness, the house and feed image
+ * and after each test: the Prebid bootstrap latch and readiness, the app state, the house and feed image
  * loaders, GrowthCode, the feed's API client factory and the stored geo. Use with
  * NetworkBlockRule and FailuresRule.
  */
@@ -161,6 +161,7 @@ class AdNetworkRule : ExternalResource() {
 
     private fun reset() {
         SellwildPrebidMobile.resetForTesting()
+        SellwildAppState.resetForTesting()
         SellwildHouseAd.resetForTests()
         FeedImages.resetForTests()
         SellwildGrowthCode.resetForTesting()

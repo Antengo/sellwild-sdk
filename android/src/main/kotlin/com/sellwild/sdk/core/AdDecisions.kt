@@ -221,6 +221,7 @@ internal object AdDecisions {
 internal object AdFlags {
     private const val KEEP_CREATIVE = "MOBILE_PREBID_KEEP_CREATIVE_ON_REATTACH"
     private const val PAUSE_DETACHED = "MOBILE_PAUSE_REFRESH_DETACHED"
+    private const val PAUSE_IN_BACKGROUND = "MOBILE_PAUSE_IN_BACKGROUND"
     private const val SELF_HEAL = "MOBILE_LAYOUT_SELF_HEAL"
 
     /**
@@ -236,7 +237,12 @@ internal object AdFlags {
      * MOBILE_PAUSE_REFRESH_DETACHED, default on. A boolean or number as usual; text is on only
      * for "1"/"true"/"yes"/"on"; any other value (object, array) and no value keep it on.
      */
-    fun pauseRefreshWhenDetached(remote: JSONObject?): Boolean = when (val v = RemoteValues.optAny(remote, PAUSE_DETACHED)) {
+    fun pauseRefreshWhenDetached(remote: JSONObject?): Boolean = onUnlessTurnedOff(RemoteValues.optAny(remote, PAUSE_DETACHED))
+
+    /** MOBILE_PAUSE_IN_BACKGROUND, default on. Read as [pauseRefreshWhenDetached] is. */
+    fun pauseInBackground(remote: JSONObject?): Boolean = onUnlessTurnedOff(RemoteValues.optAny(remote, PAUSE_IN_BACKGROUND))
+
+    private fun onUnlessTurnedOff(v: Any?): Boolean = when (v) {
         null -> true
         is String -> RemoteValues.isOn(v)
         else -> RemoteValues.isNotOff(v)

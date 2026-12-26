@@ -35,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.IOException
 import java.util.Locale
@@ -841,6 +842,52 @@ class SellwildFeedViewTest {
         idleFor(50)
 
         assertEquals("Two", feed.rows().first().texts().first())
+    }
+
+    private fun SellwildFeedView.headerColors(): List<Int> =
+        (rows().first() as ViewGroup).childrenList().map { (it as TextView).currentTextColor }
+
+    @Test
+    fun `the header keeps its colors by default, and colorMode swaps the ones that cannot be read`() {
+        val feed = feed(config("TITLE_COLOR" to "#111827", "LINK_COLOR" to "#6b7280"))
+        feed.setBackgroundColor(0)
+        load(feed, StubResponse(200, body(listing("l1"))))
+        show(feed)
+        val configured = feed.headerColors()
+
+        feed.colorMode = SellwildColorMode.LIGHT
+        assertEquals("both read well on a light screen", configured, feed.headerColors())
+        feed.colorMode = SellwildColorMode.DARK
+        assertEquals(SellwildTextContrast.LIGHT_TEXT, feed.headerColors().first())
+
+        feed.setBackgroundColor(0xFFFFFFFF.toInt())
+        assertEquals("the feed's own white background is what is behind it", configured, feed.headerColors())
+        feed.background = ColorDrawable(0xFF000000.toInt())
+        assertEquals(SellwildTextContrast.LIGHT_TEXT, feed.headerColors().first())
+        feed.background = null
+        assertEquals("the dark screen shows through", SellwildTextContrast.LIGHT_TEXT, feed.headerColors().first())
+
+        feed.colorMode = SellwildColorMode.UNSPECIFIED
+        assertEquals(configured, feed.headerColors())
+    }
+
+    @Test
+    fun `a header that follows the system is recolored when dark mode switches`() {
+        val feed = feed(config("TITLE_COLOR" to "#111827"))
+        feed.setBackgroundColor(0)
+        feed.colorMode = SellwildColorMode.SYSTEM
+        load(feed, StubResponse(200, body(listing("l1"))))
+        show(feed)
+        val configured = feed.headerColors()
+
+        RuntimeEnvironment.setQualifiers("+night")
+        val night = activity.resources.configuration
+        feed.dispatchConfigurationChanged(night)
+        assertEquals(SellwildTextContrast.LIGHT_TEXT, feed.headerColors().first())
+
+        RuntimeEnvironment.setQualifiers("+notnight")
+        feed.dispatchConfigurationChanged(activity.resources.configuration)
+        assertEquals(configured, feed.headerColors())
     }
 
     // ── No listener, and a listener that overrides nothing ───────────────────

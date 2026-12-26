@@ -65,6 +65,15 @@ final class SellwildPrebidReapplyTests: FailureCapturingTestCase {
         capture.none()
     }
 
+    func testTheCreativeTimeoutIsSetAndALaterConfigWithoutItKeepsIt() throws {
+        let before = SellwildPrebid.shared.creativeFactoryTimeout
+        defer { SellwildPrebid.shared.creativeFactoryTimeout = before }
+        SellwildPrebidMobile.bootstrap(with: try config("", ["MOBILE_CREATIVE_TIMEOUT_MS": 12_000]))
+        XCTAssertEqual(SellwildPrebid.shared.creativeFactoryTimeout, 12)
+        SellwildPrebidMobile.bootstrap(with: try config("", ["PUBLISHER_ID": "pub-2"]))
+        XCTAssertEqual(SellwildPrebid.shared.creativeFactoryTimeout, 12)
+    }
+
     func testAHostThatCannotBeSetIsReportedAndTheOldOneStays() throws {
         SellwildPrebidMobile.bootstrap(with: try config("{ endpoint: 'https://pbs.example.com/a' }"))
         try prebidHost.setHostURL("https://pbs.example.com/a", nonTrackingURLString: nil)

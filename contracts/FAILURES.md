@@ -76,7 +76,7 @@ The debug echo line is:
 
 The parameters are the same everywhere: `code`, `component`, `severity?`, `error?`, `message?`, `httpStatus?`, `url?`, `zoneId?`, `context?`.
 
-`context` (fv 2) is a small map the call site fills with what helps debug it, for example `{ file: 'listings-weatherbug.json', attempt: 2 }`: at most 8 keys matching `^[a-z][a-zA-Z0-9_]{0,31}$`, values strings or finite numbers (section 7.7). Never listing text, keywords or other PII (7.6). Call sites pass a file name, not a URL: `urlFileName(url)` in each shell gives the last path segment without query or fragment. logFailure returns nothing (Dart too: `void`, not a `Future`).
+`context` (fv 2) is a small map the call site fills with what helps debug it, for example `{ file: 'listings-examplepub.json', attempt: 2 }`: at most 8 keys matching `^[a-z][a-zA-Z0-9_]{0,31}$`, values strings or finite numbers (section 7.7). Never listing text, keywords or other PII (7.6). Call sites pass a file name, not a URL: `urlFileName(url)` in each shell gives the last path segment without query or fragment. logFailure returns nothing (Dart too: `void`, not a `Future`).
 
 ### 3.2 Context
 
@@ -244,7 +244,7 @@ One element of the existing events array. No server change.
   "action": "listings.fetch.http",
   "label": "listings",
   "attributes": {
-    "code": "weatherbug", "client": "ios", "clientVersion": "1.7.7", "severity": "error", "fv": "2",
+    "code": "examplepub", "client": "ios", "clientVersion": "1.7.7", "severity": "error", "fv": "2",
     "msg": "HTTP 503", "httpStatus": "503", "host": "cache.sellwild.com", "zoneId": "43", "seq": "1", "repeat": "1"
   },
   "uid": "8F2C1C1E-1B7B-4E0E-9A57-6C3E7C3F4E11",
@@ -358,7 +358,7 @@ All lengths are Unicode code points (not UTF-16 units, not grapheme clusters).
    2. `after` = the match after the prefix and after the authority (the longest prefix of the rest made of authority characters, 7.3 step 3, stopping at `/`, `?` or `#`). Userinfo and port are thereby gone; the host is `h`.
    3. `lc` = the trailing `(:[0-9]+){1,2}$` of `after` (`:line` or `:line:col`, which V8 and Firefox put after any query), else empty. Remove it from `after`.
    4. `path` = the rest of `after` up to its first `?` or `#` (query and fragment removed). In `path`, one left-to-right pass masks emails → `<email>`, UUIDs → `<id>`, IPv4s → `<ip>` (groups 4, 5, 6 above; group 3 does not apply inside a URL path).
-   5. Replacement: `prefix + h + path + lc`. Example: `at Ve (https://widget.sellwild.com/fandom/fandom-fandom.js?cb=1:2:48211)` → `at Ve (https://widget.sellwild.com/fandom/fandom-fandom.js:2:48211)`; Firefox `Ve@https://widget.sellwild.com/a.js:2:5` keeps its URL the same way. A third-party URL still becomes its host: `at f (https://cdn.example.com/x.js:1:2)` → `at f (cdn.example.com)`.
+   5. Replacement: `prefix + h + path + lc`. Example: `at Ve (https://widget.sellwild.com/examplepub/examplepub-site.js?cb=1:2:48211)` → `at Ve (https://widget.sellwild.com/examplepub/examplepub-site.js:2:48211)`; Firefox `Ve@https://widget.sellwild.com/a.js:2:5` keeps its URL the same way. A third-party URL still becomes its host: `at f (https://cdn.example.com/x.js:1:2)` → `at f (cdn.example.com)`.
 
    React Native bundle frames carry no URL and pass through as before: Hermes `at f (address at index.android.bundle:1:2345)` stays whole, and `address at /data/app/…/index.android.bundle:1:9` loses only its directories (group 7).
 

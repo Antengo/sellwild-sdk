@@ -26,31 +26,30 @@
     },
     "ios/Sources/SellwildSDK/Failures/SellwildFailuresCore.swift": {
       "cyclomatic_complexity: Function should have complexity # or less; currently complexity is #": [
-        26
+        24
       ],
       "file_length: File should contain # lines or less excluding comments and whitespaces: currently contains #": [
-        597
+        565
       ],
       "function_body_length: Function body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        73
+        62
       ],
       "line_length: Line should be # characters or less; currently it has # characters": [
         121
       ],
       "trailing_comma: Collection literals should not have trailing commas": 4,
       "type_body_length: Enum body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        594
+        562
       ]
     },
     "ios/Sources/SellwildSDK/SellwildAPI.swift": {
       "comma: There should be no space before and one after any comma": 1,
       "file_length: File should contain # lines or less excluding comments and whitespaces: currently contains #": [
-        429
+        428
       ],
       "identifier_name: Enum element name 'has_photo' should only contain alphanumeric and other allowed characters": 1,
       "identifier_name: Variable name 'has_photo' should only contain alphanumeric and other allowed characters": 1,
       "line_length: Line should be # characters or less; currently it has # characters": [
-        129,
         126,
         122,
         122,
@@ -72,7 +71,7 @@
     },
     "ios/Sources/SellwildSDK/SellwildAdView.swift": {
       "file_length: File should contain # lines or less excluding comments and whitespaces: currently contains #": [
-        588
+        582
       ],
       "line_length: Line should be # characters or less; currently it has # characters": [
         182,
@@ -87,9 +86,9 @@
         123,
         121
       ],
-      "trailing_comma: Collection literals should not have trailing commas": 3,
+      "trailing_comma: Collection literals should not have trailing commas": 2,
       "type_body_length: Class body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        456
+        446
       ]
     },
     "ios/Sources/SellwildSDK/SellwildConfig.swift": {
@@ -100,20 +99,13 @@
     },
     "ios/Sources/SellwildSDK/SellwildFeedView.swift": {
       "file_length: File should contain # lines or less excluding comments and whitespaces: currently contains #": [
-        492
-      ],
-      "function_parameter_count: Function should have # parameters or less: it currently has #": [
-        6
+        457
       ],
       "line_length: Line should be # characters or less; currently it has # characters": [
         155,
         128,
-        128,
-        125,
-        121,
-        121
-      ],
-      "trailing_comma: Collection literals should not have trailing commas": 5
+        128
+      ]
     },
     "ios/Sources/SellwildSDK/SellwildGeo.swift": {
       "cyclomatic_complexity: Function should have complexity # or less; currently complexity is #": [
@@ -176,11 +168,7 @@
       ],
       "function_body_length: Function body should span # lines or less excluding comments and whitespace: currently spans # lines": [
         65
-      ],
-      "line_length: Line should be # characters or less; currently it has # characters": [
-        127
-      ],
-      "opening_brace: Opening braces should be preceded by a single space and on the same line as the declaration": 28
+      ]
     },
     "ios/Sources/SellwildSDK/SellwildS2SConfig.swift": {
       "cyclomatic_complexity: Function should have complexity # or less; currently complexity is #": [
@@ -194,19 +182,8 @@
       "trailing_comma: Collection literals should not have trailing commas": 1
     },
     "ios/Tests/DocsVerifyTests/DocsVerifyTests.swift": {
-      "identifier_name: Function name 'DocsIos_b#_L#_requestTrackingAuthorization()' should start with a lowercase character": 1,
-      "identifier_name: Variable name '_DocsQuickStart_b#_L#_config' should only contain alphanumeric and other allowed characters": 1,
-      "private_over_fileprivate: Prefer `private` over `fileprivate` declarations": 1,
-      "trailing_comma: Collection literals should not have trailing commas": 1,
       "type_name: Type name 'DocsIos_b#_L#' should only contain alphanumeric and other allowed characters": 7,
-      "type_name: Type name 'DocsIos_b#_L#_AdContentView' should only contain alphanumeric and other allowed characters": 1,
-      "type_name: Type name 'DocsIos_b#_L#_AdViewController' should only contain alphanumeric and other allowed characters": 1,
-      "type_name: Type name 'DocsIos_b#_L#_ListingsViewController' should only contain alphanumeric and other allowed characters": 1,
-      "type_name: Type name 'DocsIos_b#_L#_VC' should only contain alphanumeric and other allowed characters": 3,
-      "type_name: Type name 'DocsIos_b#_L#_View' should only contain alphanumeric and other allowed characters": 1,
-      "type_name: Type name 'DocsQuickStart_b#_L#' should only contain alphanumeric and other allowed characters": 2,
-      "type_name: Type name 'DocsQuickStart_b#_L#_ContentView' should only contain alphanumeric and other allowed characters": 1,
-      "type_name: Type name 'DocsQuickStart_b#_L#_VC' should only contain alphanumeric and other allowed characters": 1
+      "type_name: Type name 'DocsQuickStart_b#_L#' should only contain alphanumeric and other allowed characters": 2
     },
     "ios/Tests/SellwildSDKTests/Events/SellwildEventQueueTests.swift": {
       "line_length: Line should be # characters or less; currently it has # characters": [
@@ -324,19 +301,6 @@
         121,
         121
       ]
-    },
-    "ios/Tests/SellwildSDKTests/Logic/SellwildAdSizesTests.swift": {
-      "line_length: Line should be # characters or less; currently it has # characters": [
-        142,
-        133,
-        131,
-        130,
-        128,
-        127,
-        125,
-        123
-      ],
-      "trailing_comma: Collection literals should not have trailing commas": 1
     },
     "ios/Tests/SellwildSDKTests/Logic/SellwildAudioGuardFailureTests.swift": {
       "line_length: Line should be # characters or less; currently it has # characters": [
@@ -499,7 +463,6 @@
         160,
         159,
         157,
-        156,
         152,
         148,
         148,
@@ -513,13 +476,10 @@
         136,
         136,
         135,
-        135,
         132,
         129,
         128,
         128,
-        128,
-        127,
         127,
         127,
         125,
@@ -547,13 +507,10 @@
         136,
         135,
         133,
-        131,
-        130,
         130,
         128,
         127,
         125,
-        124,
         124,
         122,
         122,
@@ -561,7 +518,7 @@
       ],
       "trailing_comma: Collection literals should not have trailing commas": 2,
       "type_body_length: Class body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        315
+        297
       ]
     },
     "ios/Tests/SellwildSDKTests/SellwildAdAudioGuardTests.swift": {
@@ -576,12 +533,6 @@
       "trailing_comma: Collection literals should not have trailing commas": 2
     },
     "ios/Tests/SellwildSDKTests/SellwildBehaviorFixTests.swift": {
-      "line_length: Line should be # characters or less; currently it has # characters": [
-        131,
-        130,
-        126,
-        121
-      ],
       "trailing_comma: Collection literals should not have trailing commas": 1
     },
     "ios/Tests/SellwildSDKTests/SellwildConfigureTests.swift": {
@@ -594,10 +545,7 @@
         123
       ],
       "static_over_final_class: Prefer `static` over `class` in a final class": 2,
-      "trailing_comma: Collection literals should not have trailing commas": 2,
-      "type_body_length: Class body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        284
-      ]
+      "trailing_comma: Collection literals should not have trailing commas": 2
     },
     "ios/Tests/SellwildSDKTests/SellwildEventRetryTests.swift": {
       "line_length: Line should be # characters or less; currently it has # characters": [
@@ -705,7 +653,7 @@
     },
     "ios/Tests/SellwildSDKTests/Views/SellwildAdViewTests.swift": {
       "file_length: File should contain # lines or less excluding comments and whitespaces: currently contains #": [
-        531
+        528
       ],
       "line_length: Line should be # characters or less; currently it has # characters": [
         133,
@@ -714,35 +662,27 @@
         121
       ],
       "type_body_length: Class body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        523
+        520
       ]
     },
     "ios/Tests/SellwildSDKTests/Views/SellwildFeedViewTests.swift": {
-      "file_length: File should contain # lines or less excluding comments and whitespaces: currently contains #": [
-        466
-      ],
       "line_length: Line should be # characters or less; currently it has # characters": [
-        138,
-        138,
         137,
         135,
         135,
         131,
         129,
         128,
-        128,
         125,
         125,
         125,
         125,
-        124,
         123,
         123
       ],
       "type_body_length: Class body should span # lines or less excluding comments and whitespace: currently spans # lines": [
-        443
-      ],
-      "unused_closure_parameter: Unused parameter in a closure should be replaced with _": 1
+        300
+      ]
     },
     "ios/Tests/SellwildSDKTests/Views/SellwildHouseAdViewTests.swift": {
       "line_length: Line should be # characters or less; currently it has # characters": [

@@ -12,7 +12,7 @@ The React Native sample app. It has the same four tabs as the iOS and Android sa
 ## What it passes to the SDK
 
 1. Partner code `sellwild`, slug `sellwild-sample`. The CDN has no config for that slug (403), so the source is "fallback" and `config.fetch.http` is reported once a launch. That is expected.
-2. Listings from `https://cache.sellwild.com/listings-img-data-sm-avif-fandom` (`listingsUrl`).
+2. Listings from a demo listings file (`listingsUrl`).
 3. Zones `sellwild-sample-banner` and `sellwild-sample-mrec` when the config has none.
 4. The failure codes come from a failure sink: `setFailureContext({ sink })` from `@sellwild/sdk-core`. It records each code, then sends the event on to the SDK's events queue. It sees what React Native JS and core report, not what the native SDKs report.
 

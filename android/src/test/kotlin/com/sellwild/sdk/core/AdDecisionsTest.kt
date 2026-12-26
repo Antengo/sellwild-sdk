@@ -285,4 +285,15 @@ class AdDecisionsTest {
         // A value of another type keeps the default.
         assertTrue(AdFlags.pauseRefreshWhenDetached(AppConfigFactory.offSchema(mapOf("MOBILE_PAUSE_REFRESH_DETACHED" to JSONObject()))))
     }
+
+    @Test
+    fun `pause-in-background reads its key as pause-when-detached does`() {
+        assertTrue(AdFlags.pauseInBackground(null))
+        assertTrue(AdFlags.pauseInBackground(remote("MOBILE_PAUSE_REFRESH_DETACHED" to false)))
+        assertTrue(AdFlags.pauseInBackground(remote("MOBILE_PAUSE_IN_BACKGROUND" to true)))
+        assertTrue(AdFlags.pauseInBackground(remote("MOBILE_PAUSE_IN_BACKGROUND" to "yes")))
+        assertFalse(AdFlags.pauseInBackground(remote("MOBILE_PAUSE_IN_BACKGROUND" to false)))
+        assertFalse(AdFlags.pauseInBackground(remote("MOBILE_PAUSE_IN_BACKGROUND" to 0)))
+        assertFalse(AdFlags.pauseInBackground(remote("MOBILE_PAUSE_IN_BACKGROUND" to "false")))
+    }
 }

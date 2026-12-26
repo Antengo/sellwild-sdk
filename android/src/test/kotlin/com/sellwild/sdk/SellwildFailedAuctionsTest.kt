@@ -1,0 +1,34 @@
+package com.sellwild.sdk
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SellwildFailedAuctionsTest {
+
+    @Test
+    fun auctionFailuresCount() {
+        listOf(
+            "No bids: There are no bids or bids don't have required targeting keywords",
+            "Failed to load bids: No internet connection detected",
+            "Failed to load bids: timeout",
+            "SDK internal error: Invalid bid response: Initialization failed: No internet connection detected",
+        ).forEach { assertTrue(it, isFailedAuction(it)) }
+        assertTrue(isFailedAuction(null))
+    }
+
+    @Test
+    fun renderFailuresDoNotCount() {
+        assertFalse(isFailedAuction("SDK internal error: Creative factory Timeout"))
+        assertFalse(isFailedAuction("SDK internal error: Creative Timeout"))
+    }
+
+    @Test
+    fun cap() {
+        assertFalse(reachedFailedAuctionCap(2, 3))
+        assertTrue(reachedFailedAuctionCap(3, 3))
+        assertTrue(reachedFailedAuctionCap(4, 3))
+        assertFalse(reachedFailedAuctionCap(100, 0))
+        assertFalse(reachedFailedAuctionCap(100, -1))
+    }
+}

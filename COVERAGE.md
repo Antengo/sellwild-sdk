@@ -202,7 +202,7 @@ From each unit's report. Every change was made with a test written first.
 1. `android/src/main/kotlin/com/sellwild/sdk/SellwildSDK.kt`: prewarm calls SellwildFailures.attach(context) first, then bootstraps.
 1. `android/src/main/kotlin/com/sellwild/sdk/failures/SellwildFailures.kt`: At attach, held calls are dropped when the current EVENTS_ENABLED value coerces to off. Call-time EVENTS_ENABLED off still drops through the gate, so the stricter of the two wins. FAILURES_ENABLED and the sample rate still come from the call-time context.
 1. `android/src/main/kotlin/com/sellwild/sdk/failures/SellwildFailures.kt`: That printer failure also increments internalErrorCount. It is not echoed again.
-1. Fixed: JSON null remote_url parsed to the text "null" on a device (Android org.json optString), so tapUrl opened "null" for dataSourceId 31 listings. Confirmed by a Robolectric test on the real weatherbug listings sample (7 affected ids).
+1. Fixed: JSON null remote_url parsed to the text "null" on a device (Android org.json optString), so tapUrl opened "null" for dataSourceId 31 listings. Confirmed by a Robolectric test on a real listings sample (7 affected ids).
 1. Fixed: A JSON null remote_url became the text "null" on a device (org.json optString), and tapUrl opened "null" for dataSourceId 31 listings.
 1. Fixed: A feed-only or listings-only app never attached logFailure, so the config.fetch.* failures held since configure() were never sent.
 1. Fixed: Held failures replayed when shared() created the queue went out before SellwildAdView set queue.enabled, so they bypassed an EVENTS_ENABLED=false loaded after the failure.
@@ -698,7 +698,7 @@ From each unit's report. Every change was made with a test written first.
 1. Fixed: Attribute values were not HTML-escaped. A CMS LINK_TEXT with double quotes cut off the <sellwild-widget> tag and dropped every later attribute.
 1. Fixed: The partner.js script src was not escaped. A host widgetJsUrl with a double quote was cut, and a character reference was decoded (red run this round).
 1. Fixed: The RN iOS glue did not compile at HEAD. prewarm called SellwildBannerViewManager.configFromMap, which does not exist (it is on SellwildBannerHostView). Every RN iOS host build since 72dec3b would fail.
-1. Fixed: getString on bannerZid/bottomBannerZid/mobileBannerZid (and on mobileZids entries) threw UnexpectedNativeTypeException for the number JS sent: core's default bannerZid 0, which the real weatherbug config also has. This crashed the Android feed. Fixed in JS (nativeZoneId) and in the glue (typed read, dropped and reported).
+1. Fixed: getString on bannerZid/bottomBannerZid/mobileBannerZid (and on mobileZids entries) threw UnexpectedNativeTypeException for the number JS sent: core's default bannerZid 0, which a real partner config also has. This crashed the Android feed. Fixed in JS (nativeZoneId) and in the glue (typed read, dropped and reported).
 1. Fixed: buildPrebidPreConfigScript put JSON.stringify output into an inline <script>. A value holding '</script>' (appStoreUrl, tcString, prebidServer fields) ended the script and broke the page.
 1. Fixed: configFromMap uses getBoolean/getInt/getString without type checks, so a wrong type or a null (new architecture) throws. It is now caught and reported as bridge.config.invalid in banner, feed and prewarm instead of crashing the host.
 1. Fixed: [earlier round] A size label that is not an AdSize threw a TypeError in render.

@@ -55,10 +55,17 @@ final class SellwildFeedHeaderCell: UITableViewCell, SellwildFeedReusableCell {
 
     func configure(config: SellwildConfig, onTitleTap: @escaping () -> Void, onPoweredByTap: @escaping () -> Void) {
         titleLabel.text = config.title ?? "Marketplace"
-        titleLabel.textColor = SellwildFormat.color(config.titleColor) ?? .white
-        poweredByLabel.textColor = SellwildFormat.color(config.linkColor) ?? UIColor(white: 0.7, alpha: 1)
         self.onTitleTap = onTitleTap
         self.onPoweredByTap = onPoweredByTap
+    }
+
+    /// Configured colors, swapped for light or dark text where they can't be
+    /// read on `backdrop`.
+    func applyColors(config: SellwildConfig, backdrop: UIColor?) {
+        titleLabel.textColor = SellwildTextContrast.readable(
+            SellwildFormat.color(config.titleColor) ?? .white, on: backdrop)
+        poweredByLabel.textColor = SellwildTextContrast.readable(
+            SellwildFormat.color(config.linkColor) ?? UIColor(white: 0.7, alpha: 1), on: backdrop)
     }
 
     @objc private func titleTapped() { onTitleTap?() }

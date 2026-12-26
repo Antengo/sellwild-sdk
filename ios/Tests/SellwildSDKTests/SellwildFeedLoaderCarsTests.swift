@@ -120,4 +120,44 @@ final class SellwildFeedLoaderCarsTests: SellwildFeedLoaderTestCase {
         XCTAssertEqual(load.sliceReads, [.cars: "mnone"])
         XCTAssertEqual(fetcher.requested, [cdn + "vehicles/examplecars/vehicles-img-data-sm-xx1-15.json"])
     }
+
+    // MARK: Lists that change between loads
+
+    /// A list of slices, how many the reader has seen, and the one a load shows.
+    private struct ListRow {
+        let list: [String]
+        let seen: Int
+        let want: String
+    }
+
+    func testSlicesFollowEachLoadsListItsOrderAndItsLength() throws {
+        // The reader starts at 0 of 3 and of 1, at 1 of 2.
+        let rows = [
+            ListRow(list: ["a1", "b2", "c3"], seen: 0, want: "a1"),
+            ListRow(list: ["c3", "a1", "b2"], seen: 0, want: "c3"),
+            ListRow(list: ["b2", "a1"], seen: 0, want: "a1"),
+            ListRow(list: ["z9"], seen: 0, want: "z9"),
+            ListRow(list: ["b2", "a1"], seen: 1, want: "b2"),
+            ListRow(list: ["z9"], seen: 250, want: "z9")
+        ]
+        let remote = cars.merging(sports) { $1 }.merging(["SLICES": true]) { $1 }
+        for row in rows {
+            fetcher = StubFetcher()
+            for key in ["slices:examplepub", "examplecars:tx", "sports:tx"] {
+                store.values["_sw_slice_step:" + key] = String(row.seen)
+            }
+            fetcher[manifestUrl] = .json(["slices": row.list.map { "s-" + $0 }])
+            fetcher[carManifest] = .json(["v": 1, "lane": "examplecars", "state": "tx",
+                                          "slices": row.list.map { "car-" + $0 }])
+            fetcher[cdn + "sports-slices/states/tx.json"] = .json(["v": 1, "lane": "sports", "state": "tx",
+                                                                   "slices": row.list.map { "sport-" + $0 }])
+            fetcher[cdn + "slices/s-\(row.want)-avif"] = .json(feedFile(["10", "11", "12", "13"]))
+            fetcher[cdn + "vehicles/examplecars/s/car-\(row.want).json"] = .json(feedFile(["c1"]))
+            fetcher[cdn + "sports-slices/s/sport-\(row.want).json"] = .json(feedFile(["p1"]))
+            let load = try run(remote)
+            XCTAssertEqual(load.tag.swr, "s-" + row.want, "\(row)")
+            XCTAssertEqual(load.sliceReads, [.cars: "ok", .local: "ok"], "\(row)")
+        }
+        XCTAssertTrue(reporter.failures.isEmpty)
+    }
 }

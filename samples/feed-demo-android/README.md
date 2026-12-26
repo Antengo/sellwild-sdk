@@ -13,7 +13,7 @@ The native Android sample app (Jetpack Compose). It is also what the Android e2e
 
 1. `SellwildSDK.configure(partnerCode = "sellwild", slug = "sellwild-sample")` runs at launch. Then `SellwildSDK.prewarm` starts the ad stack.
 2. There is no CDN config for that slug (it answers 403). So the SDK keeps its built-in config and Google's test ad units. That is expected.
-3. The app sets `listingsUrl` to `https://cache.sellwild.com/listings-img-data-sm-avif-fandom`, plus COL1 and zone ids when the CDN has none.
+3. The app sets `listingsUrl` to a demo listings file, plus COL1 and zone ids when the CDN has none.
 4. Everything is in `app/src/main/java/com/sellwild/sample/SampleModel.kt`.
 5. Debug builds call `WebView.setWebContentsDebuggingEnabled(true)`. Release builds do not.
 

@@ -101,4 +101,74 @@ final class SellwildAdViewOriginFixTests: ViewTestCase {
         host.add(view)
         XCTAssertEqual(scheduler.pending, [30], "the reattach restarts it")
     }
+
+    // MARK: In the background (f5fd1e2)
+
+    func testAGAMRefreshWaitsWhileTheAppIsInTheBackground() throws {
+        network.ready = true
+        var config = try adConfig(["AD_STACK": "gamOnly"])
+        config.adRefreshMaxMobile = 1
+        let (view, _) = makeView(config)
+        view.load()
+        view.bannerViewDidReceiveAd(try XCTUnwrap(gam(view)))
+        appInBackground = true
+        scheduler.fire()
+        XCTAssertEqual(network.gamLoads.count, 1)
+        XCTAssertEqual(scheduler.pending, [30], "it waits one more interval")
+
+        appInBackground = false
+        scheduler.fire()
+        XCTAssertEqual(network.gamLoads.count, 2, "the wait did not spend the refresh")
+    }
+
+    func testAKeptPrebidCreativesRefreshWaitsWhileTheAppIsInTheBackground() throws {
+        network.ready = true
+        var config = try adConfig(["AD_STACK": "prebidOnly", "MOBILE_PREBID_KEEP_CREATIVE_ON_REATTACH": true])
+        config.adRefreshMaxMobile = 3
+        let (view, _) = makeView(config)
+        let host = Host()
+        host.add(view)
+        view.load()
+        view.bannerView(try XCTUnwrap(prebid(view)), didReceiveAdWithAdSize: CGSize(width: 300, height: 250))
+        view.resume()
+        appInBackground = true
+        scheduler.fire()
+        XCTAssertEqual(network.prebidLoads.count, 1)
+        XCTAssertEqual(scheduler.pending, [30])
+
+        appInBackground = false
+        scheduler.fire()
+        XCTAssertEqual(network.prebidLoads.count, 2)
+    }
+
+    // MARK: MAX_FAILED_AUCTIONS (origin 1.12.0)
+
+    /// The "refresh stopped" traces while `failures` reach `view` in turn.
+    private func stops(_ view: SellwildAdView, _ banner: PrebidBannerView, _ failures: [String]) -> Int {
+        debugLines {
+            for message in failures {
+                view.bannerView(banner, didFailToReceiveAdWith: NSError(
+                    domain: "prebid", code: 1, userInfo: [NSLocalizedDescriptionKey: message]))
+            }
+        }.filter { $0.contains("refresh stopped") }.count
+    }
+
+    func testRefreshStopsAfterFailedAuctionsInARowUntilARenderOrAReattach() throws {
+        network.ready = true
+        var config = try adConfig(["AD_STACK": "prebidOnly"])
+        config.adRefreshMaxMobile = 5
+        config.maxFailedAuctions = 2
+        let (view, _) = makeView(config)
+        view.load()
+        let banner = try XCTUnwrap(prebid(view))
+        let noBids = "No bids: There are no bids"
+
+        XCTAssertEqual(stops(view, banner, [noBids, "SDK internal error: Creative factory Timeout"]), 0,
+                       "a creative that did not render is not a failed auction")
+        view.bannerView(banner, didReceiveAdWithAdSize: CGSize(width: 300, height: 250))
+        XCTAssertEqual(stops(view, banner, [noBids]), 0, "a render starts the count again")
+        view.resume()
+        XCTAssertEqual(stops(view, banner, [noBids]), 0, "so does a reattach")
+        XCTAssertEqual(stops(view, banner, [noBids]), 1)
+    }
 }

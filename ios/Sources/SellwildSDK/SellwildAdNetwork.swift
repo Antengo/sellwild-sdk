@@ -94,13 +94,18 @@ extension SellwildAdView {
         var resolveGrowthCode: (SellwildConfig, String?) -> Void
         /// Opens a house-ad click URL outside the app.
         var openURL: (URL) -> Void
+        /// Our own refresh timers wait while the app is in the background, as
+        /// Prebid's does. They only run there in apps iOS keeps awake (audio,
+        /// location); otherwise the app is suspended.
+        var isAppInBackground: () -> Bool
 
         static let live = Environment(
             events: .shared,
             network: SellwildLiveAdNetwork(),
             scheduler: SellwildRunLoopScheduler(),
             resolveGrowthCode: SellwildGrowthCode.resolveIfNeeded,
-            openURL: SellwildLiveAdNetwork.openOutside
+            openURL: SellwildLiveAdNetwork.openOutside,
+            isAppInBackground: { UIApplication.shared.applicationState == .background }
         )
     }
 

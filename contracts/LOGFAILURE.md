@@ -120,7 +120,7 @@ FAILURES.md 6. One element of the events array:
   "action": "listings.fetch.http",
   "label": "listings",
   "attributes": {
-    "code": "weatherbug", "client": "ios", "clientVersion": "1.7.7", "severity": "error", "fv": "2",
+    "code": "examplepub", "client": "ios", "clientVersion": "1.7.7", "severity": "error", "fv": "2",
     "msg": "HTTP 503", "httpStatus": "503", "host": "cache.sellwild.com", "zoneId": "43", "seq": "1", "repeat": "1"
   },
   "uid": "8F2C1C1E-1B7B-4E0E-9A57-6C3E7C3F4E11",
