@@ -1,0 +1,5 @@
+ReleaseCheck.xcodeproj/
+ReleaseCheck.xcworkspace/
+Podfile.lock
+App/Info.plist
+build/
