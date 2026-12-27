@@ -245,8 +245,15 @@ open class SellwildFeedView @JvmOverloads constructor(
         this.schedule = (config.col1?.takeIf { it.isNotBlank() }
             ?: DEFAULT_SCHEDULE).uppercase()
         applyBackground(config)
+        // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
+        // stand-ins for the listings, so their auctions don't wait for the
+        // listings fetch. Off (default): the header alone, as before.
+        if (adsBeforeListings && !loadSucceeded && listings.isEmpty()) adapter.showPlaceholders()
         adapter.notifyDataSetChanged()
     }
+
+    private val adsBeforeListings: Boolean
+        get() = SellwildAdRules.flag(config?.remoteJson, SellwildAdRules.KEY_FEED_ADS_BEFORE_LISTINGS)
 
     /**
      * Fetch listings and render the feed. If the fetch fails before any load
@@ -451,6 +458,9 @@ open class SellwildFeedView @JvmOverloads constructor(
     internal sealed class Row {
         object Header : Row()
         data class Listing(val listing: SellwildListing) : Row()
+        // A blank stand-in for the nth listing, shown until listings arrive
+        // (MOBILE_FEED_ADS_BEFORE_LISTINGS only).
+        data class Placeholder(val index: Int) : Row()
         // Ad rows carry the resolved GPID value for their slot (base, or base#n
         // when the same base is shared by more than one slot on this screen).
         data class GamAd(val zoneId: String, val gpid: String? = null) : Row()
@@ -495,8 +505,33 @@ open class SellwildFeedView @JvmOverloads constructor(
         fun rebuild(skipIfUnchanged: Boolean = false) {
             val next = buildRows()
             if (skipIfUnchanged && next == rows) return
+            val changes = if (adsBeforeListings) {
+                SellwildFeedDiff.changes(SellwildFeedScheduler.keys(rows), SellwildFeedScheduler.keys(next))
+            } else {
+                null
+            }
             rows = next
-            notifyDataSetChanged()
+            if (changes == null) {
+                notifyDataSetChanged()
+                return
+            }
+            // Take out and put in only the rows that changed, so the ad rows
+            // already on screen keep their views and their ads. Highest index
+            // first for removals, lowest first for insertions.
+            changes.removed.asReversed().forEach { notifyItemRemoved(it) }
+            changes.inserted.forEach { notifyItemInserted(it) }
+            // Kept ad rows: rebind in place (a payload reuses the holder) so
+            // they pick up their new row and a listing to fall back on.
+            val inserted = changes.inserted.toSet()
+            next.forEachIndexed { index, row ->
+                val isAd = row is Row.GamAd || row is Row.DirectAd || row is Row.Banner
+                if (isAd && index !in inserted) notifyItemChanged(index, REBIND)
+            }
+        }
+
+        /** The first ad rows among listing stand-ins; see [SellwildFeedScheduler.placeholderRows]. */
+        fun showPlaceholders() {
+            rows = SellwildFeedScheduler.placeholderRows(config, schedule)
         }
 
         override fun getItemCount(): Int = rows.size
@@ -504,6 +539,7 @@ open class SellwildFeedView @JvmOverloads constructor(
         override fun getItemViewType(position: Int): Int = when (rows[position]) {
             is Row.Header -> TYPE_HEADER
             is Row.Listing -> TYPE_LISTING
+            is Row.Placeholder -> TYPE_PLACEHOLDER
             is Row.GamAd -> TYPE_GAM
             is Row.DirectAd -> TYPE_DIRECT
             is Row.Banner -> TYPE_BANNER
@@ -513,6 +549,14 @@ open class SellwildFeedView @JvmOverloads constructor(
             return when (viewType) {
                 TYPE_HEADER -> HeaderHolder(HeaderView(parent.context))
                 TYPE_LISTING -> ListingHolder(ListingCardView(parent.context))
+                TYPE_PLACEHOLDER -> PlaceholderHolder(
+                    View(parent.context).apply {
+                        layoutParams = RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            dp(parent.context, PLACEHOLDER_HEIGHT_DP),
+                        )
+                    },
+                )
                 TYPE_GAM, TYPE_DIRECT -> AdHolder(AdRowView(parent.context, AdSize.MREC_300x250).also { adRows += it })
                 TYPE_BANNER -> AdHolder(AdRowView(parent.context, AdSize.BANNER_320x50).also { adRows += it })
                 else -> throw IllegalArgumentException("Unknown viewType=$viewType")
@@ -533,6 +577,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                     applyHeaderColors()
                 }
                 is Row.Listing -> (holder as ListingHolder).view.bind(cfg, row.listing, ::handleFeedListingTap)
+                is Row.Placeholder -> Unit
                 // MREC can house-backfill with a full-width listing card (same as
                 // organic listings) when no CMS image is set; a 320x50 banner is
                 // too small for a card, so it gets none.
@@ -545,6 +590,7 @@ open class SellwildFeedView @JvmOverloads constructor(
 
     private class HeaderHolder(val view: HeaderView) : RecyclerView.ViewHolder(view)
     private class ListingHolder(val view: ListingCardView) : RecyclerView.ViewHolder(view)
+    private class PlaceholderHolder(view: View) : RecyclerView.ViewHolder(view)
     private class AdHolder(val view: AdRowView) : RecyclerView.ViewHolder(view)
 
     private fun onAdImpression(zoneId: String) {
@@ -991,6 +1037,14 @@ open class SellwildFeedView @JvmOverloads constructor(
         private const val TYPE_GAM = 2
         private const val TYPE_DIRECT = 3
         private const val TYPE_BANNER = 4
+        private const val TYPE_PLACEHOLDER = 5
+
+        // About the height of a listing card, so the feed barely moves when
+        // the listings replace their stand-ins.
+        private const val PLACEHOLDER_HEIGHT_DP = 280
+
+        // notifyItemChanged payload: rebind the same holder, no change animation.
+        private val REBIND = Any()
 
         private const val DEFAULT_SCHEDULE = "LLGLLGLLG"
 
@@ -1022,10 +1076,57 @@ open class SellwildFeedView @JvmOverloads constructor(
  */
 internal object SellwildFeedScheduler {
 
+    /** How many listing stand-ins [placeholderRows] shows. */
+    const val PLACEHOLDER_LISTINGS = 4
+
+    /**
+     * The top of the feed before any listing has arrived: the schedule's rows
+     * with a blank stand-in for each listing, cut off after
+     * [PLACEHOLDER_LISTINGS] of them. Ad rows get the GPID they will have in
+     * the full feed. Just the header when that stretch holds no ad row, since
+     * the only point is to start those ads early.
+     */
+    fun placeholderRows(
+        config: SellwildConfig?,
+        schedule: String,
+        count: Int = PLACEHOLDER_LISTINGS,
+    ): List<Row> {
+        val full = buildRows(config, schedule, emptyList(), placeholders = true)
+        val cut = full.indexOfFirst { it is Row.Placeholder && it.index >= count }
+        val top = if (cut < 0) full else full.subList(0, cut)
+        val hasAd = top.any { it is Row.GamAd || it is Row.DirectAd || it is Row.Banner }
+        return if (hasAd && count > 0) top else listOf(Row.Header)
+    }
+
+    /**
+     * A name for each row that stays the same while the row does: ad rows by
+     * their order among the ads (and zone), listings by id, stand-ins by
+     * number. Used by [SellwildFeedDiff].
+     */
+    fun keys(rows: List<Row>): List<String> {
+        var ad = 0
+        val seen = mutableMapOf<String, Int>()
+        return rows.map { row ->
+            when (row) {
+                is Row.Header -> "header"
+                is Row.Listing -> {
+                    val n = (seen[row.listing.id] ?: 0) + 1
+                    seen[row.listing.id] = n
+                    "listing:${row.listing.id}#$n"
+                }
+                is Row.Placeholder -> "placeholder:${row.index}"
+                is Row.GamAd -> "ad:${ad++}:G:${row.zoneId}"
+                is Row.DirectAd -> "ad:${ad++}:D:${row.zoneId}"
+                is Row.Banner -> "ad:${ad++}:B:${row.zoneId}"
+            }
+        }
+    }
+
     fun buildRows(
         config: SellwildConfig?,
         schedule: String,
         listings: List<SellwildListing>,
+        placeholders: Boolean = false,
     ): List<Row> {
         val cfg = config ?: return listOf(Row.Header)
         val rows = mutableListOf<Row>(Row.Header)
@@ -1036,6 +1137,7 @@ internal object SellwildFeedScheduler {
         val bannerZone = listOf(cfg.mobileBannerZid, cfg.bannerZid, cfg.bottomBannerZid)
             .firstOrNull { !it.isNullOrBlank() }
         var gamIdx = 0
+        var placeholderCount = 0
 
         // First pass: emit rows and, for each ad slot, resolve its GPID base (no
         // suffix yet). Track the base per ad row and count how many ad slots
@@ -1054,7 +1156,9 @@ internal object SellwildFeedScheduler {
 
         for (token in schedule) {
             when (token) {
-                'L' -> if (listingsIterator.hasNext()) {
+                'L' -> if (placeholders) {
+                    rows.add(Row.Placeholder(placeholderCount++))
+                } else if (listingsIterator.hasNext()) {
                     rows.add(Row.Listing(listingsIterator.next()))
                 }
                 'G' -> {

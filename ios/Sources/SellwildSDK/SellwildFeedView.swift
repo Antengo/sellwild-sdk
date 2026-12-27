@@ -133,8 +133,24 @@ public final class SellwildFeedView: UIView {
         super.init(frame: .zero)
         setupTableView()
         applyTheme()
-        rows = [.header]
+        // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
+        // stand-ins for the listings, so their auctions don't wait for the
+        // listings fetch. Off (default): the header alone, as before.
+        rows = adsBeforeListings ? placeholderRows() : [.header]
         tableView.reloadData()
+    }
+
+    private var adsBeforeListings: Bool {
+        SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyFeedAdsBeforeListings)
+    }
+
+    /// The first ad rows among listing stand-ins (see the static
+    /// `placeholderRows`), with the GPIDs those ad rows have in the full feed.
+    private func placeholderRows() -> [Row] {
+        let full = Self.buildRows(schedule: schedule, listings: [], config: config, placeholders: true)
+        let top = Self.placeholderRows(schedule: schedule, config: config)
+        gpidByRowIndex = computeGpids(for: full).filter { $0.key < top.count }
+        return top
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(config:)") }
@@ -253,7 +269,8 @@ public final class SellwildFeedView: UIView {
     /// stay untouched (no reload, so on-screen ads aren't torn down). The next
     /// successful `load()` / pull-to-refresh replaces the rows as usual.
     private func renderAdsAfterListingsFailure() {
-        guard rows.count <= 1 else { return }
+        let showsPlaceholders = rows.contains { if case .placeholder = $0 { return true } else { return false } }
+        guard rows.count <= 1 || showsPlaceholders else { return }
         rebuildRows()
         NSLog("[Sellwild] listings failed; ads-only rows -> rowCount=%d", rows.count)
     }
@@ -270,6 +287,7 @@ public final class SellwildFeedView: UIView {
         tableView.register(HeaderCell.self, forCellReuseIdentifier: HeaderCell.reuseId)
         tableView.register(ListingCardCell.self, forCellReuseIdentifier: ListingCardCell.reuseId)
         tableView.register(AdRowCell.self, forCellReuseIdentifier: AdRowCell.reuseId)
+        tableView.register(PlaceholderCell.self, forCellReuseIdentifier: PlaceholderCell.reuseId)
         tableView.refreshControl = refreshControl
         refreshControl.addTarget(self, action: #selector(refresh), for: .valueChanged)
         // Observe content size so we can report height changes to the host
@@ -326,15 +344,98 @@ public final class SellwildFeedView: UIView {
     enum Row {
         case header
         case listing(SellwildListing)
+        /// A blank stand-in for the nth listing, shown until listings arrive
+        /// (MOBILE_FEED_ADS_BEFORE_LISTINGS only).
+        case placeholder(Int)
         case gamAd(zoneId: String)
         case directAd(zoneId: String)
         case banner(zoneId: String)
     }
 
     private func rebuildRows() {
+        let old = rows
         rows = buildRows()
         gpidByRowIndex = computeGpids(for: rows)
-        tableView.reloadData()
+        // MOBILE_FEED_ADS_BEFORE_LISTINGS: take out and put in only the rows
+        // that changed, so the ad rows already on screen keep their cells and
+        // their ads. Anything unexpected falls back to a full reload.
+        guard adsBeforeListings,
+              tableView.window != nil,
+              tableView.numberOfRows(inSection: 0) == old.count,
+              let changes = SellwildFeedDiff.changes(old: Self.keys(old), new: Self.keys(rows))
+        else {
+            tableView.reloadData()
+            return
+        }
+        UIView.performWithoutAnimation {
+            tableView.performBatchUpdates({
+                tableView.deleteRows(at: changes.removed.map { IndexPath(row: $0, section: 0) }, with: .none)
+                tableView.insertRows(at: changes.inserted.map { IndexPath(row: $0, section: 0) }, with: .none)
+            })
+        }
+        // Kept ad rows: configure in place so they pick up their new row and a
+        // listing to fall back on.
+        for indexPath in tableView.indexPathsForVisibleRows ?? [] {
+            guard indexPath.row < rows.count,
+                  let cell = tableView.cellForRow(at: indexPath) as? AdRowCell else { continue }
+            configureAdCell(cell, at: indexPath)
+        }
+    }
+
+    /// How many listing stand-ins `placeholderRows` shows.
+    static let placeholderListings = 4
+
+    /// The top of the feed before any listing has arrived: the schedule's rows
+    /// with a blank stand-in for each listing, cut off after
+    /// `placeholderListings` of them. Just the header when that stretch holds
+    /// no ad row, since the only point is to start those ads early.
+    static func placeholderRows(
+        schedule: String,
+        config: SellwildConfig,
+        count: Int = placeholderListings
+    ) -> [Row] {
+        let full = buildRows(schedule: schedule, listings: [], config: config, placeholders: true)
+        let cut = full.firstIndex { row in
+            if case .placeholder(let n) = row { return n >= count }
+            return false
+        }
+        let top = Array(full[..<(cut ?? full.count)])
+        let hasAd = top.contains { row in
+            switch row {
+            case .gamAd, .directAd, .banner: return true
+            default: return false
+            }
+        }
+        return hasAd && count > 0 ? top : [.header]
+    }
+
+    /// A name for each row that stays the same while the row does: ad rows by
+    /// their order among the ads (and zone), listings by id, stand-ins by
+    /// number. Used by `SellwildFeedDiff`.
+    static func keys(_ rows: [Row]) -> [String] {
+        var ad = 0
+        var seen: [String: Int] = [:]
+        return rows.map { row in
+            switch row {
+            case .header:
+                return "header"
+            case .listing(let listing):
+                let n = (seen[listing.id] ?? 0) + 1
+                seen[listing.id] = n
+                return "listing:\(listing.id)#\(n)"
+            case .placeholder(let n):
+                return "placeholder:\(n)"
+            case .gamAd(let zone):
+                defer { ad += 1 }
+                return "ad:\(ad):G:\(zone)"
+            case .directAd(let zone):
+                defer { ad += 1 }
+                return "ad:\(ad):D:\(zone)"
+            case .banner(let zone):
+                defer { ad += 1 }
+                return "ad:\(ad):B:\(zone)"
+            }
+        }
     }
 
     /// Compute the effective GPID for every ad row on this screen, keyed by row
@@ -373,9 +474,11 @@ public final class SellwildFeedView: UIView {
     static func buildRows(
         schedule: String,
         listings: [SellwildListing],
-        config: SellwildConfig
+        config: SellwildConfig,
+        placeholders: Bool = false
     ) -> [Row] {
         var out: [Row] = [.header]
+        var placeholderCount = 0
         var listingsIter = listings.makeIterator()
         let gamZones = config.mobileZids.filter { !$0.isEmpty }
         // First non-blank zone: the CDN can ship MOBILE_BANNER_ZID as "", which
@@ -388,7 +491,10 @@ public final class SellwildFeedView: UIView {
         for token in schedule.uppercased() {
             switch token {
             case "L":
-                if let listing = listingsIter.next() {
+                if placeholders {
+                    out.append(.placeholder(placeholderCount))
+                    placeholderCount += 1
+                } else if let listing = listingsIter.next() {
                     out.append(.listing(listing))
                 }
             case "G":
@@ -534,20 +640,29 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
             let cell = tableView.dequeueReusableCell(withIdentifier: ListingCardCell.reuseId, for: indexPath) as! ListingCardCell
             cell.configure(config: config, listing: listing)
             return cell
-        case .gamAd(let zone), .directAd(let zone):
+        case .placeholder:
+            return tableView.dequeueReusableCell(withIdentifier: PlaceholderCell.reuseId, for: indexPath)
+        case .gamAd, .directAd, .banner:
             let cell = tableView.dequeueReusableCell(withIdentifier: AdRowCell.reuseId, for: indexPath) as! AdRowCell
+            configureAdCell(cell, at: indexPath)
+            return cell
+        }
+    }
+
+    fileprivate func configureAdCell(_ cell: AdRowCell, at indexPath: IndexPath) {
+        switch rows[indexPath.row] {
+        case .gamAd(let zone), .directAd(let zone):
             // MREC can house-backfill with a listing when no CMS image is set.
             cell.configure(config: config, adSize: .mrec300x250, zoneId: zone, owner: self,
                            houseListing: houseListing(for: indexPath.row),
                            gpid: gpidByRowIndex[indexPath.row], row: indexPath.row)
-            return cell
         case .banner(let zone):
-            let cell = tableView.dequeueReusableCell(withIdentifier: AdRowCell.reuseId, for: indexPath) as! AdRowCell
             // 320x50 is too small for a listing card — CMS house image only.
             cell.configure(config: config, adSize: .banner320x50, zoneId: zone, owner: self,
                            houseListing: nil,
                            gpid: gpidByRowIndex[indexPath.row], row: indexPath.row)
-            return cell
+        default:
+            break
         }
     }
 
@@ -557,6 +672,28 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
             handleListingTap(listing)
         }
     }
+}
+
+// MARK: - PlaceholderCell (blank stand-in for a listing that has not arrived)
+
+private final class PlaceholderCell: UITableViewCell {
+    static let reuseId = "SellwildFeedPlaceholderCell"
+
+    /// About the height of a listing card, so the feed barely moves when the
+    /// listings replace their stand-ins.
+    private static let height: CGFloat = 280
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+        selectionStyle = .none
+        let height = contentView.heightAnchor.constraint(equalToConstant: Self.height)
+        height.priority = UILayoutPriority(999)
+        height.isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 // MARK: - HeaderCell (title + Powered by Sellwild)
