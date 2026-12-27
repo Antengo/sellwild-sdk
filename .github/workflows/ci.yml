@@ -144,3 +144,71 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # The Prebid fork resolves from maven.sellwild.com (settings.gradle.kts).
       - run: ./gradlew testDebugUnitTest --stacktrace
+
+  # The React Native bridges (react-native/android, react-native/ios) are
+  # native code that only a host app compiles. These two jobs build them
+  # through samples/demo-app against the SDK in this checkout, so a bridge
+  # that no longer matches the SDK fails here and not in a partner's build.
+  react-native-android-bridge:
+    name: react-native bridge (android compile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: samples/demo-app/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+      # The bridge takes the SDK as a Maven dependency (its Kotlin differs
+      # from React Native's, see samples/demo-app/android/settings.gradle).
+      # Publish this checkout's SDK to the local Maven folder under a version
+      # that is never released, and point the bridge and the demo app at it.
+      - name: Publish this checkout's SDK locally as 0.0.0-ci
+        run: |
+          sed -i -E 's/^( *version = )"[0-9][^"]*"/\1"0.0.0-ci"/' android/build.gradle.kts
+          sed -i -E 's/com\.sellwild:sdk:[0-9][^"]*/com.sellwild:sdk:0.0.0-ci/' \
+            react-native/android/build.gradle samples/demo-app/android/app/build.gradle
+          grep -n '0.0.0-ci' android/build.gradle.kts react-native/android/build.gradle samples/demo-app/android/app/build.gradle
+          cd android && ./gradlew publishReleasePublicationToMavenLocal
+      - run: npm ci --no-audit --no-fund
+        working-directory: samples/demo-app
+      - name: Compile the bridge
+        working-directory: samples/demo-app/android
+        run: ./gradlew :sellwild-react-native-sdk:compileDebugKotlin --stacktrace
+
+  react-native-ios-bridge:
+    name: react-native bridge (ios build)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: samples/demo-app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: samples/demo-app
+      # The Podfile takes the SDK and the bridge from this checkout by path.
+      - run: pod install
+        working-directory: samples/demo-app/ios
+      - name: Build the demo app (compiles the bridge)
+        working-directory: samples/demo-app/ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace SellwildDemo.xcworkspace \
+            -scheme SellwildDemo \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO | tail -n 400

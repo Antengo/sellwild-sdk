@@ -5,7 +5,8 @@ require Pod::Executable.execute_command('node', ['-p',
     {paths: [process.argv[1]]},
   )', __dir__]).strip
 
-platform :ios, min_ios_version_supported
+# The SDK and its bridge need iOS 15 (SellwildSDK.podspec).
+platform :ios, '15.0'
 prepare_react_native_project!
 
 linkage = ENV['USE_FRAMEWORKS']
@@ -38,6 +39,11 @@ target 'SellwildDemo' do
   # paths (for pod trunk push from repo root); we've fixed it to
   # use podspec-local paths instead, and now invoke trunk pushes
   # from the ios/ directory.
+  # The Prebid fork's pods are not on CocoaPods trunk (it stopped taking new
+  # podspecs), so a host app names them by git tag, as the install guide says.
+  # Keep the tag equal to the version in SellwildSDK.podspec.
+  pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
+  pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
   pod 'SellwildSDK',    :path => '../../../',                 :modular_headers => true
   pod 'SellwildSDK-RN', :path => '../../../react-native', :modular_headers => true
 

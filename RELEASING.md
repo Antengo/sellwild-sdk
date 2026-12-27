@@ -120,6 +120,11 @@ Publish **after** the iOS pod and Android AAR are live: the RN bridge compiles
 against them (`react-native/android/build.gradle` pins `com.sellwild:sdk`, and
 `SellwildSDK-RN.podspec` requires `SellwildSDK >= <this version>`).
 
+CI compiles both bridges on every pull request (`react-native bridge` jobs in
+`.github/workflows/ci.yml`), through `samples/demo-app` and against the SDK in
+the checkout, not the published one. So a bridge that calls an SDK method newer
+than its pin passes CI and still needs the pin raised at release.
+
 ```bash
 # 1. Versions in lockstep with the native release:
 #    - core/package.json            "version"
