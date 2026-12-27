@@ -89,11 +89,15 @@ internal object SellwildAdAudioGuard {
 
     /** JS mute shim, run in the WebView's main frame. Idempotent (guards against
      *  re-install), patches `HTMLMediaElement.play` to force-mute, mutes existing
-     *  media, and installs a MutationObserver to mute media added later. */
+     *  media, and installs a MutationObserver to mute media added later.
+     *  The observer must never see its own writes: it does not watch `muted`,
+     *  and the attribute is only written when missing. Writing an attribute the
+     *  observer watches queues a new record even when the value is unchanged, so
+     *  the callback would run again without end and stall the creative. */
     const val MUTE_SCRIPT: String = """
     (function(){
       try {
-        var mute = function(m){ try { m.muted = true; m.volume = 0; m.setAttribute('muted',''); } catch(e){} };
+        var mute = function(m){ try { m.muted = true; m.volume = 0; if (!m.hasAttribute('muted')) m.setAttribute('muted',''); } catch(e){} };
         var muteAll = function(){
           try {
             var els = document.querySelectorAll('video, audio');
@@ -109,7 +113,7 @@ internal object SellwildAdAudioGuard {
           }
           try {
             var mo = new MutationObserver(muteAll);
-            mo.observe(document.documentElement || document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src','autoplay','muted'] });
+            mo.observe(document.documentElement || document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src','autoplay'] });
           } catch(e){}
         }
         muteAll();

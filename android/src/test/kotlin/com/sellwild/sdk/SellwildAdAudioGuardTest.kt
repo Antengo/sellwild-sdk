@@ -34,4 +34,17 @@ class SellwildAdAudioGuardTest {
         assertTrue(js.contains("__swAudioGuard"))
         assertTrue(js.contains("video, audio"))
     }
+
+    /**
+     * The observer's callback writes the `muted` attribute. If the observer
+     * also watched that attribute, each write would queue another callback
+     * and the page would never get to run anything else.
+     */
+    @Test
+    fun `mute script observer cannot trigger itself`() {
+        val js = SellwildAdAudioGuard.MUTE_SCRIPT
+        assertTrue(js.contains("attributeFilter: ['src','autoplay']"))
+        assertFalse(js.contains("'autoplay','muted'"))
+        assertTrue(js.contains("if (!m.hasAttribute('muted')) m.setAttribute('muted','')"))
+    }
 }

@@ -63,4 +63,14 @@ final class SellwildAdAudioGuardTests: XCTestCase {
         XCTAssertTrue(js.contains("__swAudioGuard"))   // idempotency guard
         XCTAssertTrue(js.contains("video, audio"))
     }
+
+    /// The observer's callback writes the `muted` attribute. If the observer
+    /// also watched that attribute, each write would queue another callback
+    /// and the page would never get to run anything else.
+    func testMuteScriptObserverCannotTriggerItself() {
+        let js = SellwildAdAudioGuard.muteScript
+        XCTAssertTrue(js.contains("attributeFilter: ['src','autoplay']"))
+        XCTAssertFalse(js.contains("'autoplay','muted'"))
+        XCTAssertTrue(js.contains("if (!m.hasAttribute('muted')) m.setAttribute('muted','')"))
+    }
 }
