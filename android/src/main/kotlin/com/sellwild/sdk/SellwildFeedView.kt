@@ -245,12 +245,16 @@ open class SellwildFeedView @JvmOverloads constructor(
         this.schedule = (config.col1?.takeIf { it.isNotBlank() }
             ?: DEFAULT_SCHEDULE).uppercase()
         applyBackground(config)
+        sendsBannerPos = SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_BANNER_POS)
         // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
         // stand-ins for the listings, so their auctions don't wait for the
         // listings fetch. Off (default): the header alone, as before.
         if (adsBeforeListings && !loadSucceeded && listings.isEmpty()) adapter.showPlaceholders()
         adapter.notifyDataSetChanged()
     }
+
+    // MOBILE_BANNER_POS, read once per config rather than on every row bind.
+    private var sendsBannerPos = false
 
     private val adsBeforeListings: Boolean
         get() = SellwildAdRules.flag(config?.remoteJson, SellwildAdRules.KEY_FEED_ADS_BEFORE_LISTINGS)
@@ -581,9 +585,9 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // MREC can house-backfill with a full-width listing card (same as
                 // organic listings) when no CMS image is set; a 320x50 banner is
                 // too small for a card, so it gets none.
-                is Row.GamAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position)
-                is Row.DirectAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position)
-                is Row.Banner -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, null, ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position)
+                is Row.GamAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
+                is Row.DirectAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
+                is Row.Banner -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, null, ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
             }
         }
     }
@@ -899,6 +903,7 @@ open class SellwildFeedView @JvmOverloads constructor(
             onRowResize: () -> Unit,
             surfaceGuard: SellwildFirstAdViewedGuard,
             row: Int,
+            bannerPos: Int?,
         ) {
             this.config = config
             this.houseListing = houseListing
@@ -915,9 +920,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // nothing. Refresh the fallback content if it's currently showing.
                 if (boundRow != row) {
                     boundRow = row
-                    adView?.bannerPosition = SellwildAdRules.bannerPosition(
-                        SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_BANNER_POS), row,
-                    )
+                    adView?.bannerPosition = bannerPos
                     adView?.beginNewPlacement(gpid)
                 } else {
                     adView?.gpidOverride = gpid
@@ -952,9 +955,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // Inject the feed-computed GPID (base, or base#n for a shared
                 // base) before setup() so the prebidOnly imp-ext picks it up.
                 gpidOverride = gpid
-                bannerPosition = SellwildAdRules.bannerPosition(
-                    SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_BANNER_POS), row,
-                )
+                bannerPosition = bannerPos
                 listener = object : SellwildAdView.Listener {
                     override fun onAdLoaded(adView: SellwildAdView) {
                         // Paid creative filled — show the ad slot (shrink the row

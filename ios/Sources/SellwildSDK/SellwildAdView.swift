@@ -157,6 +157,17 @@ public final class SellwildAdView: UIView {
     private var prebidHasRenderedCreative = false
     /// The last .prebidOnly request left the slot without an ad.
     private var prebidSlotFailed = false
+    /// The SellwildAdRules switches of the current config, parsed once per
+    /// config (`config.remoteValues` parses the whole payload on every read).
+    private var switchesSource: Data?
+    private var cachedSwitches: SellwildAdRules.Switches?
+    private var switches: SellwildAdRules.Switches {
+        if let cached = cachedSwitches, switchesSource == config.remoteJSON { return cached }
+        let parsed = SellwildAdRules.switches(config.remoteValues)
+        cachedSwitches = parsed
+        switchesSource = config.remoteJSON
+        return parsed
+    }
     /// When this slot last rendered an ad. An old one restarts the refresh cap:
     /// see `restartRefreshBudgetIfStale`.
     private var lastRenderAt: Date?
@@ -320,7 +331,7 @@ public final class SellwildAdView: UIView {
     /// True when load() must wait: the switch is on and the slot is far away.
     private func defersFirstLoad() -> Bool {
         if firstLoadStarted { return false }
-        if !SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyLazyFirstLoad) || isNearScreen {
+        if !switches.lazyFirstLoad || isNearScreen {
             firstLoadStarted = true
             lazyLoadPending = false
             stopLazyWatch()
@@ -444,7 +455,7 @@ public final class SellwildAdView: UIView {
     private func retryNoFillOnReattach() {
         guard resolvedAdStack == .prebidOnly, let banner = prebidBanner,
               SellwildAdRules.retriesNoFillOnReattach(
-                enabled: SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyRetryNoFillOnReattach),
+                enabled: switches.retryNoFillOnReattach,
                 refreshMax: effectiveRefreshMax,
                 slotFailed: prebidSlotFailed
               )
@@ -461,7 +472,7 @@ public final class SellwildAdView: UIView {
     private func restartRefreshBudgetIfStale(requestIfStopped: Bool) {
         guard effectiveRefreshMax > 0,
               SellwildAdRules.budgetResets(
-                resetSec: SellwildAdRules.refreshBudgetResetSec(config.remoteValues),
+                resetSec: switches.refreshBudgetResetSec,
                 lastRenderAt: lastRenderAt, now: Date()
               )
         else { return }
@@ -490,7 +501,7 @@ public final class SellwildAdView: UIView {
     /// fails to render too, the slot waits for its normal refresh.
     private func scheduleRenderRetry(auctionFailed: Bool, wasRetry: Bool) {
         guard SellwildAdRules.retriesAfterRenderFailure(
-            enabled: SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyRenderRetry),
+            enabled: switches.renderRetry,
             auctionFailed: auctionFailed,
             wasRetry: wasRetry,
             attached: window != nil,

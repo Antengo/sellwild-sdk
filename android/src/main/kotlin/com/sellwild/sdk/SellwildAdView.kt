@@ -205,6 +205,19 @@ open class SellwildAdView @JvmOverloads constructor(
     private val lazyScrollListener = android.view.ViewTreeObserver.OnScrollChangedListener { checkLazyLoad() }
     private val lazyLayoutListener = android.view.ViewTreeObserver.OnGlobalLayoutListener { checkLazyLoad() }
 
+    // The SellwildAdRules switches of the current config, parsed once per config.
+    private var switchesSource: String? = null
+    private var cachedSwitches: SellwildAdRules.Switches? = null
+    private val switches: SellwildAdRules.Switches
+        get() {
+            val source = config.remoteJson
+            cachedSwitches?.takeIf { switchesSource == source }?.let { return it }
+            return SellwildAdRules.switches(source).also {
+                cachedSwitches = it
+                switchesSource = source
+            }
+        }
+
     // Boltive ad-quality monitor (remote-gated, default off). See SellwildBoltive.
     private val boltive = SellwildBoltiveController()
     // What the monitored creative was (bidder, or "gam") — the adBlocked action.
@@ -403,7 +416,7 @@ open class SellwildAdView @JvmOverloads constructor(
     /** True when load() must wait: the switch is on and the slot is far away. */
     private fun defersFirstLoad(): Boolean {
         if (firstLoadStarted) return false
-        if (!SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_LAZY_FIRST_LOAD) || isNearScreen()) {
+        if (!switches.lazyFirstLoad || isNearScreen()) {
             firstLoadStarted = true
             lazyLoadPending = false
             stopLazyWatch()
@@ -530,7 +543,7 @@ open class SellwildAdView @JvmOverloads constructor(
      */
     private fun retryNoFillOnReattach() {
         if (!::config.isInitialized || nativeEnabled || resolvedAdStack != SellwildAdStack.PREBID_ONLY) return
-        val enabled = SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_RETRY_NOFILL_ON_REATTACH)
+        val enabled = switches.retryNoFillOnReattach
         if (!SellwildAdRules.retriesNoFillOnReattach(enabled, effectiveRefreshMax, prebidSlotFailed)) return
         prebidSlotFailed = false
         requestPrebidRefresh()
@@ -544,7 +557,7 @@ open class SellwildAdView @JvmOverloads constructor(
      */
     private fun restartRefreshBudgetIfStale(requestIfStopped: Boolean) {
         if (!::config.isInitialized || effectiveRefreshMax <= 0 || nativeEnabled) return
-        val resetMs = SellwildAdRules.refreshBudgetResetMs(config.remoteJson)
+        val resetMs = switches.refreshBudgetResetMs
         if (!SellwildAdRules.budgetResets(resetMs, lastRenderAtMs, android.os.SystemClock.elapsedRealtime())) return
         lastRenderAtMs = null // once per render
         when (resolvedAdStack) {
@@ -1456,7 +1469,7 @@ open class SellwildAdView @JvmOverloads constructor(
      */
     private fun scheduleRenderRetry(auctionFailed: Boolean, wasRetry: Boolean) {
         val retries = SellwildAdRules.retriesAfterRenderFailure(
-            enabled = SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_RENDER_RETRY),
+            enabled = switches.renderRetry,
             auctionFailed = auctionFailed,
             wasRetry = wasRetry,
             attached = isAttachedToWindow,

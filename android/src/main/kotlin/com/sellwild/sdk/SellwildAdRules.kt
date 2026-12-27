@@ -36,9 +36,30 @@ internal object SellwildAdRules {
     const val POS_ABOVE_THE_FOLD = 1
     const val POS_BELOW_THE_FOLD = 3
 
-    private fun value(remoteJson: String?, key: String): Any? {
-        val obj = remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
-        return if (obj.has(key) && !obj.isNull(key)) obj.get(key) else null
+    private fun parse(remoteJson: String?): JSONObject? =
+        remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    private fun value(obj: JSONObject?, key: String): Any? =
+        if (obj != null && obj.has(key) && !obj.isNull(key)) obj.get(key) else null
+
+    private fun value(remoteJson: String?, key: String): Any? = value(parse(remoteJson), key)
+
+    /** The ad view's switches, read once per config so a reattach parses nothing. */
+    data class Switches(
+        val refreshBudgetResetMs: Long = 0,
+        val retryNoFillOnReattach: Boolean = false,
+        val renderRetry: Boolean = false,
+        val lazyFirstLoad: Boolean = false,
+    )
+
+    fun switches(remoteJson: String?): Switches {
+        val obj = parse(remoteJson) ?: return Switches()
+        return Switches(
+            refreshBudgetResetMs = resetMs(value(obj, KEY_REFRESH_BUDGET_RESET_MINUTES)),
+            retryNoFillOnReattach = truthy(value(obj, KEY_RETRY_NOFILL_ON_REATTACH)),
+            renderRetry = truthy(value(obj, KEY_RENDER_RETRY)),
+            lazyFirstLoad = truthy(value(obj, KEY_LAZY_FIRST_LOAD)),
+        )
     }
 
     /** A switch written as true/false, 1/0, or the text "true", "1", "yes", "on". */
@@ -60,8 +81,11 @@ internal object SellwildAdRules {
     }?.takeIf { it.isFinite() }
 
     /** [KEY_REFRESH_BUDGET_RESET_MINUTES] in milliseconds. 0 (off) when unset, not a number, or negative. */
-    fun refreshBudgetResetMs(remoteJson: String?): Long {
-        val minutes = number(value(remoteJson, KEY_REFRESH_BUDGET_RESET_MINUTES)) ?: return 0
+    fun refreshBudgetResetMs(remoteJson: String?): Long =
+        resetMs(value(remoteJson, KEY_REFRESH_BUDGET_RESET_MINUTES))
+
+    private fun resetMs(value: Any?): Long {
+        val minutes = number(value) ?: return 0
         if (minutes <= 0 || minutes > 100_000) return 0
         return (minutes * 60_000).toLong()
     }

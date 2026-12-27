@@ -140,6 +140,9 @@ public final class SellwildFeedView: UIView {
         tableView.reloadData()
     }
 
+    /// MOBILE_BANNER_POS, read once per config rather than on every cell.
+    fileprivate lazy var sendsBannerPos = SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos)
+
     private var adsBeforeListings: Bool {
         SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyFeedAdsBeforeListings)
     }
@@ -161,6 +164,7 @@ public final class SellwildFeedView: UIView {
     public func update(config: SellwildConfig) {
         self.config = config
         self.schedule = Self.normalizeSchedule(config.col1)
+        sendsBannerPos = SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos)
         applyTheme()
         rebuildRows()
     }
@@ -1026,9 +1030,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
             // GPID; the same row again (a reload) changes nothing.
             if boundRow != row {
                 boundRow = row
-                adView?.bannerPosition = SellwildAdRules.bannerPosition(
-                    enabled: SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos), rowIndex: row
-                )
+                adView?.bannerPosition = SellwildAdRules.bannerPosition(enabled: owner.sendsBannerPos, rowIndex: row)
                 adView?.beginNewPlacement(gpid: gpid)
             }
             // Refresh the fallback content if it's currently showing.
@@ -1058,9 +1060,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         // Inject the feed-computed GPID (base, or base#n when the base repeats on
         // this screen). nil ⇒ the ad view auto-resolves the bare base from config.
         ad.gpidOverride = gpid
-        ad.bannerPosition = SellwildAdRules.bannerPosition(
-            enabled: SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos), rowIndex: row
-        )
+        ad.bannerPosition = SellwildAdRules.bannerPosition(enabled: owner.sendsBannerPos, rowIndex: row)
         ad.translatesAutoresizingMaskIntoConstraints = false
         ad.delegate = self
         contentView.addSubview(ad)

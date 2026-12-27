@@ -44,6 +44,23 @@ enum SellwildAdRules {
         truthy(remoteValues?[key])
     }
 
+    /// The ad view's switches, read once per config so a reattach parses nothing.
+    struct Switches: Equatable {
+        var refreshBudgetResetSec: TimeInterval = 0
+        var retryNoFillOnReattach = false
+        var renderRetry = false
+        var lazyFirstLoad = false
+    }
+
+    static func switches(_ remoteValues: [String: Any]?) -> Switches {
+        Switches(
+            refreshBudgetResetSec: refreshBudgetResetSec(remoteValues),
+            retryNoFillOnReattach: flag(remoteValues, keyRetryNoFillOnReattach),
+            renderRetry: flag(remoteValues, keyRenderRetry),
+            lazyFirstLoad: flag(remoteValues, keyLazyFirstLoad)
+        )
+    }
+
     /// `keyRefreshBudgetResetMinutes` in seconds. 0 (off) when unset, not a
     /// number, or negative. Reads a number or text.
     static func refreshBudgetResetSec(_ remoteValues: [String: Any]?) -> TimeInterval {

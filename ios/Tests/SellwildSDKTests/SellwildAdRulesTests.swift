@@ -43,6 +43,26 @@ final class SellwildAdRulesTests: XCTestCase {
         XCTAssertEqual(SellwildAdRules.refreshBudgetResetSec(values), 1800)
     }
 
+    func testAdViewSwitchesReadInOnePass() {
+        XCTAssertEqual(SellwildAdRules.switches(nil), SellwildAdRules.Switches())
+        XCTAssertEqual(SellwildAdRules.switches([:]), SellwildAdRules.Switches())
+        XCTAssertEqual(
+            SellwildAdRules.switches([
+                "MOBILE_REFRESH_BUDGET_RESET_MINUTES": "30",
+                "MOBILE_RETRY_NOFILL_ON_REATTACH": "true",
+                "MOBILE_RENDER_RETRY": 1,
+                "MOBILE_LAZY_FIRST_LOAD": true,
+            ]),
+            SellwildAdRules.Switches(
+                refreshBudgetResetSec: 1800, retryNoFillOnReattach: true, renderRetry: true, lazyFirstLoad: true
+            )
+        )
+        XCTAssertEqual(
+            SellwildAdRules.switches(["MOBILE_RENDER_RETRY": true, "MOBILE_LAZY_FIRST_LOAD": "off"]),
+            SellwildAdRules.Switches(renderRetry: true)
+        )
+    }
+
     func testResetMinutesReadAsNumberOrText() {
         let key = SellwildAdRules.keyRefreshBudgetResetMinutes
         XCTAssertEqual(SellwildAdRules.refreshBudgetResetSec([key: 30]), 1800)

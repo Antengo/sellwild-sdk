@@ -126,6 +126,10 @@ Sellwild manages ad placements, demand, refresh and similar settings for your ap
 - If there are none yet (a first launch with no network), it returns defaults. The feed then shows listings but no ads until a later `configure` succeeds.
 - If Sellwild has removed your app's settings, it deletes the saved copy and returns defaults.
 
+### Start without waiting for the download
+
+By default `configure` waits for the download before it returns. Pass `useCachedConfigFirst: true` to get the settings saved by an earlier launch at once; the SDK then downloads the current ones in the background and saves them for the next `configure` call. A change Sellwild makes to your settings therefore reaches your app one call later, usually on the next launch. On a first launch, with nothing saved, the call waits as usual.
+
 ## Marketplace feed
 
 The feed is a full-screen, scrolling list of marketplace listings with ads between them. Sellwild sets which listings appear, where the ads go and how the feed looks.

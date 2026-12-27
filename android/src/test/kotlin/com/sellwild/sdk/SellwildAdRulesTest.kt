@@ -43,6 +43,29 @@ class SellwildAdRulesTest {
     }
 
     @Test
+    fun `the ad view's switches read in one pass`() {
+        assertEquals(SellwildAdRules.Switches(), SellwildAdRules.switches(null))
+        assertEquals(SellwildAdRules.Switches(), SellwildAdRules.switches("{}"))
+        assertEquals(SellwildAdRules.Switches(), SellwildAdRules.switches("not json"))
+        assertEquals(
+            SellwildAdRules.Switches(
+                refreshBudgetResetMs = 1_800_000,
+                retryNoFillOnReattach = true,
+                renderRetry = true,
+                lazyFirstLoad = true,
+            ),
+            SellwildAdRules.switches(
+                """{"MOBILE_REFRESH_BUDGET_RESET_MINUTES":"30","MOBILE_RETRY_NOFILL_ON_REATTACH":"true",""" +
+                    """"MOBILE_RENDER_RETRY":1,"MOBILE_LAZY_FIRST_LOAD":true}""",
+            ),
+        )
+        assertEquals(
+            SellwildAdRules.Switches(renderRetry = true),
+            SellwildAdRules.switches("""{"MOBILE_RENDER_RETRY":true,"MOBILE_LAZY_FIRST_LOAD":"off"}"""),
+        )
+    }
+
+    @Test
     fun `reset minutes read as a number or text`() {
         val key = SellwildAdRules.KEY_REFRESH_BUDGET_RESET_MINUTES
         assertEquals(1_800_000L, SellwildAdRules.refreshBudgetResetMs("""{"$key":30}"""))
