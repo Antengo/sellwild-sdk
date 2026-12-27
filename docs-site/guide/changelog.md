@@ -1,6 +1,6 @@
 # Changelog and upgrading
 
-iOS, Android and React Native share one version number and are released together. The current version is **1.12.2**.
+iOS, Android and React Native share one version number and are released together. The current version is **1.13.0**.
 
 ## Versions
 
@@ -8,6 +8,7 @@ Changes that affect your app. Internal fixes are left out.
 
 | Version | Changes |
 |---|---|
+| **1.13.0** | iOS and Android: `configure` takes a new `useCachedConfigFirst` option that returns the settings saved by an earlier launch at once, without waiting for the download. It is off unless you set it; not available in React Native yet. See [iOS](/guide/ios) and [Android](/guide/android). Android: new `updateConfig` on `SellwildAdView` replaces a banner's config without asking for a new ad. Fixes: ads with video or audio no longer keep the page busy while muted; each ad row in a feed keeps its own refresh limit when rows are reused; a slot that stopped after repeated failed requests starts again when it returns to the screen; one failed settings download no longer discards the saved settings. React Native: the banner keeps its ad when unrelated `config` values change, and the Android banner applies the same remote settings as the feed. Several new ad settings are off until Sellwild switches them on for your app. You don't need to change anything. |
 | **1.12.2** | Android: the SDK sends its analytics events in batches, at most 10 seconds apart, as iOS already does, so it opens fewer network connections. Events still waiting are sent when your app goes to the background. You don't need to change anything. |
 | **1.12.1** | Android: banners send no ad requests while your app is in the background. A slot without an ad asks again as soon as the app reopens. You don't need to change anything. |
 | **1.12.0** | iOS and Android: new `colorMode` on `SellwildFeedView` keeps the feed's title readable on light and dark screens. It is off unless you set it. See Dark mode for [iOS](/guide/ios#dark-mode) and [Android](/guide/android#dark-mode). |
@@ -41,12 +42,12 @@ The CocoaPods trunk no longer accepts new versions, so 1.10.0 and later are not 
 platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.12.2'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.13.0'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
-Then run `pod install --repo-update`. React Native apps add the same lines to `ios/Podfile`. Swift Package Manager users only change the version: `.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.12.2")`.
+Then run `pod install --repo-update`. React Native apps add the same lines to `ios/Podfile`. Swift Package Manager users only change the version: `.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.13.0")`.
 
 ### iOS 15 (1.11.0 and later)
 
@@ -91,7 +92,7 @@ Every row of the feed is native: listing cards, and ads between them. The listin
 
 ### Steps
 
-1. **Upgrade** to 1.12.2. On iOS with CocoaPods, use the [git-tag lines](#cocoapods-use-the-git-tag-lines-1-10-0-and-later).
+1. **Upgrade** to 1.13.0. On iOS with CocoaPods, use the [git-tag lines](#cocoapods-use-the-git-tag-lines-1-10-0-and-later).
 2. **Swap the component.** For React Native:
 
    ```tsx
