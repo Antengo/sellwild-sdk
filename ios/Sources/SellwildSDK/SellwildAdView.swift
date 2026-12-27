@@ -249,6 +249,35 @@ public final class SellwildAdView: UIView {
         }
     }
 
+    /// The feed moved this view to another row of the same zone (a reused
+    /// cell). The refresh cap is per placement, so the new row starts with a
+    /// full one, its own GPID, and a clean failure streak. The ad on screen
+    /// stays and the refresh cadence carries on: nothing new is requested
+    /// unless this view had stopped (cap spent, or too many failed auctions),
+    /// in which case the new row would otherwise never get an ad of its own.
+    /// With refresh off (cap 0) nothing changes.
+    func beginNewPlacement(gpid: String?) {
+        gpidOverride = gpid
+        guard effectiveRefreshMax > 0 else { return }
+        switch resolvedAdStack {
+        case .prebidOnly:
+            guard let banner = prebidBanner else { return }
+            if let ortbExt = SellwildGpid.impExtJSON(gpid: resolvedGpid) {
+                banner.setImpORTBConfig(ortbExt)
+            }
+            let hadStopped = !hasPrebidRefreshBudget || prebidStoppedByFailures
+            prebidRefreshCount = 0
+            prebidFailedAuctions = 0
+            prebidStoppedByFailures = false
+            // Paused for detach: resume() asks when the cell is back on screen.
+            if hadStopped, !isPausedForDetach, !needsReloadOnResume { banner.loadAd() }
+        case .both, .gamOnly:
+            let hadStopped = refreshCount >= effectiveRefreshMax
+            refreshCount = 0
+            if hadStopped { scheduleRefresh() }
+        }
+    }
+
     /// Stop refresh. The currently displayed ad (if any) stays.
     public func pause() {
         // Paused mid cold-start wait → the pending first auction is cancelled;

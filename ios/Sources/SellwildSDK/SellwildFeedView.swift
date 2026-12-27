@@ -539,14 +539,14 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
             // MREC can house-backfill with a listing when no CMS image is set.
             cell.configure(config: config, adSize: .mrec300x250, zoneId: zone, owner: self,
                            houseListing: houseListing(for: indexPath.row),
-                           gpid: gpidByRowIndex[indexPath.row])
+                           gpid: gpidByRowIndex[indexPath.row], row: indexPath.row)
             return cell
         case .banner(let zone):
             let cell = tableView.dequeueReusableCell(withIdentifier: AdRowCell.reuseId, for: indexPath) as! AdRowCell
             // 320x50 is too small for a listing card — CMS house image only.
             cell.configure(config: config, adSize: .banner320x50, zoneId: zone, owner: self,
                            houseListing: nil,
-                           gpid: gpidByRowIndex[indexPath.row])
+                           gpid: gpidByRowIndex[indexPath.row], row: indexPath.row)
             return cell
         }
     }
@@ -833,6 +833,9 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
     // it's pixel-identical, and it grows the row to its natural height.
     private let fallbackCard = SellwildListingCardView()
     private var boundZoneId: String?
+    // The feed row this cell last showed. Cells are reused, rows are not: the
+    // refresh cap and the GPID belong to the row.
+    private var boundRow: Int?
     private weak var owner: SellwildFeedView?
     private var config: SellwildConfig?
     private var houseListing: SellwildListing?
@@ -873,7 +876,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(config: SellwildConfig, adSize: AdSize, zoneId: String, owner: SellwildFeedView,
-                   houseListing: SellwildListing?, gpid: String?) {
+                   houseListing: SellwildListing?, gpid: String?, row: Int) {
         self.owner = owner
         self.config = config
         self.houseListing = houseListing
@@ -882,6 +885,12 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         ) != nil
         if boundZoneId == zoneId, adView != nil {
             // Reused for the same zone: keep the ad view (and its refresh cadence).
+            // For another row of that zone, the row gets its own refresh cap and
+            // GPID; the same row again (a reload) changes nothing.
+            if boundRow != row {
+                boundRow = row
+                adView?.beginNewPlacement(gpid: gpid)
+            }
             // Refresh the fallback content if it's currently showing.
             if !fallbackCard.isHidden, let listing = houseListing {
                 fallbackCard.configure(config: config, listing: listing)
@@ -889,6 +898,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
             return
         }
         boundZoneId = zoneId
+        boundRow = row
         adView?.removeFromSuperview()
 
         let ad = SellwildAdView(config: config, adSize: adSize, zoneId: zoneId)
