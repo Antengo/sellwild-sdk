@@ -194,6 +194,23 @@ public enum SellwildSDK {
         return config
     }
 
+    /// A JSON number, or a numeric string, as a Double. Booleans, blank or
+    /// non-numeric text, and values too large for an Int give nil, so the
+    /// caller keeps its current value.
+    static func number(_ value: Any?) -> Double? {
+        let parsed: Double?
+        switch value {
+        case let n as NSNumber where !(n === kCFBooleanTrue || n === kCFBooleanFalse):
+            parsed = n.doubleValue
+        case let s as String:
+            parsed = Double(s.trimmingCharacters(in: .whitespaces))
+        default:
+            parsed = nil
+        }
+        guard let parsed, parsed.isFinite, abs(parsed) < 1e15 else { return nil }
+        return parsed
+    }
+
     /// Maps CONSTANT_CASE CDN keys onto the corresponding `SellwildConfig`
     /// fields. Public so the React Native bridge (separate Swift module
     /// via cocoapods) can rebuild a feed-ready config from the JS-resolved
@@ -263,14 +280,15 @@ public enum SellwildSDK {
         if let v = raw["AD_DISABLE_DISPLAY"] as? Bool     { c.adDisableDisplay = v }
 
         // Refresh
-        if let v = raw["AD_REFRESH_MAX"]        as? Int { c.adRefreshMax = v }
-        if let v = raw["AD_REFRESH_MAX_MOBILE"] as? Int { c.adRefreshMaxMobile = v }
+        // Numbers may arrive as text ("3", "30000"); Android reads those too.
+        if let v = number(raw["AD_REFRESH_MAX"])        { c.adRefreshMax = Int(v) }
+        if let v = number(raw["AD_REFRESH_MAX_MOBILE"]) { c.adRefreshMaxMobile = Int(v) }
         // AD_REFRESH_INTERVAL is milliseconds (matches web + TS core); the iOS
         // API (`adRefreshInterval`, a TimeInterval) is seconds — convert.
-        if let v = raw["AD_REFRESH_INTERVAL"]   as? Double {
+        if let v = number(raw["AD_REFRESH_INTERVAL"]) {
             c.adRefreshInterval = v / 1000.0
         }
-        if let v = raw["MAX_FAILED_AUCTIONS"] as? Int { c.maxFailedAuctions = v }
+        if let v = number(raw["MAX_FAILED_AUCTIONS"]) { c.maxFailedAuctions = Int(v) }
 
         // Compliance
         if let v = raw["GPP_ENABLED"] as? Bool     { c.gppEnabled = v }
