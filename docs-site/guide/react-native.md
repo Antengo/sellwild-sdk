@@ -40,6 +40,8 @@ target 'MyApp' do
 end
 ```
 
+The SDK needs iOS 15.0 or later. If your Podfile already sets a later version, keep it: recent React Native versions set `platform :ios, min_ios_version_supported`, which is above 15.0, and lowering it makes `pod install` fail with "required a higher minimum deployment target".
+
 Then run:
 
 ```bash

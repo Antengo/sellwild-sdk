@@ -33,7 +33,11 @@ edit('ios/Podfile', (text) => {
   const target = `target '${appName}' do`
   if (!text.includes(target)) return text
   return text
-    .replace(/^platform :ios,.*$/m, `platform :ios, '15.0'`)
+    // At least 15.0, which the SDK needs; a newer React Native asks for more.
+    .replace(/^platform :ios,\s*(.+)$/m, (line, current) =>
+      current.trim() === 'min_ios_version_supported'
+        ? `platform :ios, [min_ios_version_supported, '15.0'].max_by { |v| Gem::Version.new(v.to_s) }`
+        : line)
     .replace(target, `${target}\n${pods}\n`)
 })
 
