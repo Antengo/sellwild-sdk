@@ -63,6 +63,8 @@ git tag -a X.Y.Z <merge-sha> -F <message-file> && git push origin refs/tags/X.Y.
 - **SPM:** a package with `.package(url: "https://github.com/Antengo/sellwild-sdk.git", exact: "X.Y.Z")`; `swift package resolve` must pin the tagged commit, and a simulator build must succeed.
 - **CocoaPods:** a Podfile with `use_frameworks! :linkage => :static`, `pod 'PrebidMobile', '~> 3.0'` and the git-tag `SellwildSDK` line, plus an Objective-C file that `@import`s both `PrebidMobile` and `SellwildPrebidSDK` and uses types from each. `pod install --repo-update` must install X.Y.Z and the build must have 0 errors.
 
+The CocoaPods check runs on GitHub, so it needs no CocoaPods on the release machine: **Actions > Release check (CocoaPods) > Run workflow**, with the version, after the tag is pushed (`gh workflow run release-check-cocoapods.yml -f version=X.Y.Z`). It installs the tag into the scratch app in [`release-checks/cocoapods`](./release-checks/cocoapods), checks the installed version, and builds it with the Objective-C dual-import file.
+
 **Xcode 27:** pods that target iOS below 15 fail to build for the simulator. Scratch Podfiles need `platform :ios, '15.0'` and a `post_install` hook that raises every pod target's `IPHONEOS_DEPLOYMENT_TARGET` to 15.0.
 
 ## Android Release Steps
