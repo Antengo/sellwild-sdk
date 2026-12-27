@@ -25,4 +25,13 @@ final class SellwildFailedAuctionsTests: XCTestCase {
         XCTAssertFalse(SellwildFailedAuctions.reachedCap(100, max: 0))
         XCTAssertFalse(SellwildFailedAuctions.reachedCap(100, max: -1))
     }
+
+    func testOnlyAStoppedSlotWithBudgetRestartsOnReattach() {
+        XCTAssertTrue(SellwildFailedAuctions.restartsOnReattach(stoppedByFailures: true, hasRefreshBudget: true))
+        // Still refreshing: a reattach must not add an auction.
+        XCTAssertFalse(SellwildFailedAuctions.restartsOnReattach(stoppedByFailures: false, hasRefreshBudget: true))
+        // Refresh cap spent: the last ad stays.
+        XCTAssertFalse(SellwildFailedAuctions.restartsOnReattach(stoppedByFailures: true, hasRefreshBudget: false))
+        XCTAssertFalse(SellwildFailedAuctions.restartsOnReattach(stoppedByFailures: false, hasRefreshBudget: false))
+    }
 }

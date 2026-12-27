@@ -31,4 +31,14 @@ class SellwildFailedAuctionsTest {
         assertFalse(reachedFailedAuctionCap(100, 0))
         assertFalse(reachedFailedAuctionCap(100, -1))
     }
+
+    @Test
+    fun onlyAStoppedSlotWithBudgetRestartsOnReattach() {
+        assertTrue(restartsOnReattach(stoppedByFailures = true, hasRefreshBudget = true))
+        // Still refreshing: a reattach must not add an auction.
+        assertFalse(restartsOnReattach(stoppedByFailures = false, hasRefreshBudget = true))
+        // Refresh cap spent: the last ad stays.
+        assertFalse(restartsOnReattach(stoppedByFailures = true, hasRefreshBudget = false))
+        assertFalse(restartsOnReattach(stoppedByFailures = false, hasRefreshBudget = false))
+    }
 }

@@ -179,6 +179,16 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
             cfg.adRefreshInterval = v.doubleValue / 1000.0
         }
 
+        // Settings the JS payload has no field for are read from the raw CDN
+        // payload with the SDK's own decoder, as the feed bridge does. Without
+        // them the banner used the built-in defaults whatever the remote
+        // config said.
+        if let remote = map["remote"] as? [String: Any] {
+            let fromRemote = SellwildSDK.apply(remote, to: SellwildConfig(partnerCode: partnerCode))
+            cfg.maxFailedAuctions = fromRemote.maxFailedAuctions
+            cfg.iabCats = fromRemote.iabCats
+        }
+
         if let prebid = map["prebidServer"] as? NSDictionary,
            let accountId = prebid["accountId"] as? String,
            let endpoint = prebid["endpoint"] as? String {

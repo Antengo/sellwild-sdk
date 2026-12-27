@@ -45,6 +45,48 @@ final class SellwildRemoteConfigTests: XCTestCase {
         XCTAssertEqual(merged.interstitialsPerSession, 2)
     }
 
+    func testApplyReadsRefreshNumbersSentAsText() {
+        let base = SellwildConfig(partnerCode: "example")
+        let merged = SellwildSDK.apply([
+            "AD_REFRESH_MAX": "5",
+            "AD_REFRESH_MAX_MOBILE": " 3 ",
+            "AD_REFRESH_INTERVAL": "30000",
+            "MAX_FAILED_AUCTIONS": "10",
+        ], to: base)
+        XCTAssertEqual(merged.adRefreshMax, 5)
+        XCTAssertEqual(merged.adRefreshMaxMobile, 3)
+        XCTAssertEqual(merged.adRefreshInterval, 30.0)
+        XCTAssertEqual(merged.maxFailedAuctions, 10)
+    }
+
+    func testApplyStillReadsRefreshNumbers() {
+        let base = SellwildConfig(partnerCode: "example")
+        let merged = SellwildSDK.apply([
+            "AD_REFRESH_MAX": 5,
+            "AD_REFRESH_MAX_MOBILE": 3,
+            "AD_REFRESH_INTERVAL": 30000,
+            "MAX_FAILED_AUCTIONS": 10,
+        ], to: base)
+        XCTAssertEqual(merged.adRefreshMax, 5)
+        XCTAssertEqual(merged.adRefreshMaxMobile, 3)
+        XCTAssertEqual(merged.adRefreshInterval, 30.0)
+        XCTAssertEqual(merged.maxFailedAuctions, 10)
+    }
+
+    func testApplyKeepsDefaultsForRefreshValuesThatAreNotNumbers() {
+        let base = SellwildConfig(partnerCode: "example")
+        let merged = SellwildSDK.apply([
+            "AD_REFRESH_MAX": "many",
+            "AD_REFRESH_MAX_MOBILE": true,
+            "AD_REFRESH_INTERVAL": "",
+            "MAX_FAILED_AUCTIONS": ["3"],
+        ], to: base)
+        XCTAssertEqual(merged.adRefreshMax, base.adRefreshMax)
+        XCTAssertEqual(merged.adRefreshMaxMobile, base.adRefreshMaxMobile)
+        XCTAssertEqual(merged.adRefreshInterval, base.adRefreshInterval)
+        XCTAssertEqual(merged.maxFailedAuctions, base.maxFailedAuctions)
+    }
+
     func testApplyPopulatesAppIdentity() {
         let base = SellwildConfig(partnerCode: "weatherbug")
         let raw: [String: Any] = [

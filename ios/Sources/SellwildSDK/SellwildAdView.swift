@@ -139,6 +139,9 @@ public final class SellwildAdView: UIView {
     // renders, so without this a slot that keeps failing re-auctions every
     // interval while attached. Reset by a render, a fresh load and a reattach.
     private var prebidFailedAuctions = 0
+    // True from the moment the failed-auction cap stops this slot's refresh
+    // until a render, a fresh load or a reattach starts it again.
+    private var prebidStoppedByFailures = false
     // True once the .prebidOnly BannerView has rendered a creative at least once.
     // Gates reattach behavior: with a rendered creative present, a reattach keeps
     // it (so its viewability tracker can fire the impression/burl) rather than
@@ -246,6 +249,35 @@ public final class SellwildAdView: UIView {
         }
     }
 
+    /// The feed moved this view to another row of the same zone (a reused
+    /// cell). The refresh cap is per placement, so the new row starts with a
+    /// full one, its own GPID, and a clean failure streak. The ad on screen
+    /// stays and the refresh cadence carries on: nothing new is requested
+    /// unless this view had stopped (cap spent, or too many failed auctions),
+    /// in which case the new row would otherwise never get an ad of its own.
+    /// With refresh off (cap 0) nothing changes.
+    func beginNewPlacement(gpid: String?) {
+        gpidOverride = gpid
+        guard effectiveRefreshMax > 0 else { return }
+        switch resolvedAdStack {
+        case .prebidOnly:
+            guard let banner = prebidBanner else { return }
+            if let ortbExt = SellwildGpid.impExtJSON(gpid: resolvedGpid) {
+                banner.setImpORTBConfig(ortbExt)
+            }
+            let hadStopped = !hasPrebidRefreshBudget || prebidStoppedByFailures
+            prebidRefreshCount = 0
+            prebidFailedAuctions = 0
+            prebidStoppedByFailures = false
+            // Paused for detach: resume() asks when the cell is back on screen.
+            if hadStopped, !isPausedForDetach, !needsReloadOnResume { banner.loadAd() }
+        case .both, .gamOnly:
+            let hadStopped = refreshCount >= effectiveRefreshMax
+            refreshCount = 0
+            if hadStopped { scheduleRefresh() }
+        }
+    }
+
     /// Stop refresh. The currently displayed ad (if any) stays.
     public func pause() {
         // Paused mid cold-start wait → the pending first auction is cancelled;
@@ -290,6 +322,7 @@ public final class SellwildAdView: UIView {
                 // there's no rendered creative to keep (common on fast scroll).
                 // A reattach is a new chance to fill: clear the failure streak.
                 prebidFailedAuctions = 0
+                prebidStoppedByFailures = false
                 if prebidHasRenderedCreative, keepsPrebidCreativeOnReattach {
                     schedulePrebidRefresh()
                 } else {
@@ -363,13 +396,31 @@ public final class SellwildAdView: UIView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard pausesRefreshWhenDetached else { return }
+        guard pausesRefreshWhenDetached else {
+            // Refresh isn't paused while detached, so no resume() runs on the way
+            // back. A slot the failed-auction cap stopped still starts again here.
+            if window != nil { restartAfterFailedAuctionStop() }
+            return
+        }
         if window == nil {
             if !isPausedForDetach { isPausedForDetach = true; pause() }
         } else if isPausedForDetach {
             isPausedForDetach = false
             resume()
         }
+    }
+
+    /// A reattach is a new chance to fill: if the failed-auction cap stopped
+    /// this slot, clear the streak and ask again. Does nothing for a slot that
+    /// is still refreshing, or whose refresh cap is spent.
+    private func restartAfterFailedAuctionStop() {
+        guard SellwildFailedAuctions.restartsOnReattach(
+            stoppedByFailures: prebidStoppedByFailures,
+            hasRefreshBudget: hasPrebidRefreshBudget
+        ) else { return }
+        prebidFailedAuctions = 0
+        prebidStoppedByFailures = false
+        prebidBanner?.loadAd()
     }
 
     // MARK: GAM path (.both / .gamOnly)
@@ -511,6 +562,7 @@ public final class SellwildAdView: UIView {
         }
         prebidRefreshCount = 0
         prebidFailedAuctions = 0
+        prebidStoppedByFailures = false
         prebidHasRenderedCreative = false
         banner.loadAd()
     }
@@ -964,6 +1016,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
             if prebidRefreshCount > effectiveRefreshMax { bannerView.stopRefresh() }
         }
         prebidFailedAuctions = 0
+        prebidStoppedByFailures = false
         prebidHasRenderedCreative = true
         // Un-hide after a Boltive block (handleBoltiveBlock hides the banner).
         bannerView.isHidden = false
@@ -1021,6 +1074,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
                 print("[SellwildAdView][prebidOnly] \(prebidFailedAuctions) failed auctions in a row — refresh stopped, zone \(zoneId ?? "?")")
                 #endif
                 bannerView.stopRefresh()
+                prebidStoppedByFailures = true
             }
         }
         delegate?.sellwildAdView?(self, didFailWithError: error)
