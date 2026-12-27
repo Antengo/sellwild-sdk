@@ -32,10 +32,14 @@ import java.net.URL
  * applies that last good config instead, so ad zones and the ad stack survive
  * an offline or flaky launch.
  *
- * A 403, 404 or 410 is different: the CDN is saying the config was removed (it
- * answers 403 for a missing file). That is authoritative — the saved copy is
- * deleted and defaults are returned, so removing the CDN file works as a kill
- * switch.
+ * A 404 or 410 is different: the config was removed. That is authoritative —
+ * the saved copy is deleted and defaults are returned.
+ *
+ * A 403 is ambiguous. The CDN answers 403 for a missing file, but a network
+ * filter or a short CDN fault can answer 403 too. One 403 therefore keeps the
+ * saved copy; only [DENIED_ANSWERS_BEFORE_GONE] of them in a row, across
+ * launches, count as removed. Removing the CDN file still works as a kill
+ * switch, a few launches later.
  *
  * Only when the fetch fails AND nothing was ever cached (e.g. the very first
  * launch is offline) does the call return a bare
@@ -54,11 +58,20 @@ object SellwildSDK {
      */
     const val SDK_VERSION = "1.12.2"
 
+    /** HTTP statuses that mean "this config was removed". */
+    internal val GONE_STATUS_CODES = setOf(404, 410)
+
+    /** The CDN's answer for a missing file, which other things can produce too. */
+    internal const val DENIED_STATUS_CODE = 403
+
     /**
-     * HTTP statuses that mean "this config was removed". The CDN answers 403
-     * (not 404) for a missing object, so 403 is included.
+     * How many 403 answers in a row, counted across launches, mean the config
+     * was removed. Fewer keep the saved copy.
      */
-    internal val GONE_STATUS_CODES = setOf(403, 404, 410)
+    internal const val DENIED_ANSWERS_BEFORE_GONE = 3
+
+    /** Whether [count] 403 answers in a row mean the config was removed. */
+    internal fun deniedMeansGone(count: Int): Boolean = count >= DENIED_ANSWERS_BEFORE_GONE
 
     /** Application Context, captured at app start by [SellwildInitProvider]. */
     @Volatile
@@ -82,8 +95,10 @@ object SellwildSDK {
         overrides: ((SellwildConfig) -> SellwildConfig)? = null,
     ): SellwildConfig = withContext(Dispatchers.IO) {
         // Null on ANY failure: network error, timeout or non-2xx.
-        // 403/404/410 = the CDN says this config was removed (see GONE_STATUS_CODES).
+        // 404/410 = this config was removed (see GONE_STATUS_CODES). 403 may be
+        // that or a passing refusal (see DENIED_ANSWERS_BEFORE_GONE).
         var gone = false
+        var denied = false
         val fetchedBody = runCatching {
             val url = URL("https://widget.sellwild.com/app/$partnerCode/$slug.json")
             val connection = url.openConnection() as HttpURLConnection
@@ -101,6 +116,10 @@ object SellwildSDK {
                     gone = true
                     null
                 }
+                status == DENIED_STATUS_CODE -> {
+                    denied = true
+                    null
+                }
                 else -> null
             }
         }.getOrNull()
@@ -113,7 +132,7 @@ object SellwildSDK {
 
         // Fresh body when usable, else the cached one, else defaults — silent
         // either way.
-        var config = resolveConfig(partnerCode, slug, fetchedBody, cacheDir, gone)
+        var config = resolveConfig(partnerCode, slug, fetchedBody, cacheDir, gone, denied)
 
         overrides?.let { config = it(config) }
 
@@ -146,8 +165,18 @@ object SellwildSDK {
         fetchedBody: String?,
         cacheDir: File?,
         gone: Boolean = false,
+        denied: Boolean = false,
     ): SellwildConfig {
         val base = SellwildConfig(partnerCode = partnerCode)
+
+        // A 403: keep the saved copy unless it is one of several in a row.
+        if (denied && cacheDir != null) {
+            val count = SellwildConfigCache.recordDenied(cacheDir, partnerCode, slug)
+            if (deniedMeansGone(count)) {
+                SellwildConfigCache.delete(cacheDir, partnerCode, slug)
+                return base
+            }
+        }
 
         // The CDN says the config was removed: authoritative. Discard the saved
         // copy and return defaults, so removing the CDN file works as a kill
@@ -162,6 +191,7 @@ object SellwildSDK {
             if (fresh != null) {
                 if (cacheDir != null) {
                     SellwildConfigCache.write(cacheDir, partnerCode, slug, fetchedBody)
+                    SellwildConfigCache.clearDenied(cacheDir, partnerCode, slug)
                 }
                 return fresh
             }

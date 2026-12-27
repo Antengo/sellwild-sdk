@@ -232,11 +232,57 @@ class SellwildConfigCacheTest {
         assertEquals(body, config.remoteJson)
     }
 
-    // ── Removed config (403 / 404 / 410) ─────────────────────────────────────
+    // ── Removed config (404 / 410, or repeated 403) ──────────────────────────
 
     @Test
-    fun `gone status codes cover a missing CDN object`() {
-        assertTrue(403 in SellwildSDK.GONE_STATUS_CODES)
+    fun `one 403 keeps the saved config`() {
+        val dir = cacheDir()
+        SellwildSDK.resolveConfig("example", "example-main", body, dir)
+
+        val denied = SellwildSDK.resolveConfig("example", "example-main", null, dir, denied = true)
+
+        assertEquals(body, denied.remoteJson)
+        assertEquals(body, SellwildConfigCache.read(dir, "example", "example-main"))
+    }
+
+    @Test
+    fun `repeated 403s remove the saved config`() {
+        val dir = cacheDir()
+        SellwildSDK.resolveConfig("example", "example-main", body, dir)
+
+        var last = SellwildSDK.resolveConfig("example", "example-main", null, dir, denied = true)
+        repeat(SellwildSDK.DENIED_ANSWERS_BEFORE_GONE - 1) {
+            last = SellwildSDK.resolveConfig("example", "example-main", null, dir, denied = true)
+        }
+
+        assertEquals(SellwildConfig(partnerCode = "example"), last)
+        assertNull(SellwildConfigCache.read(dir, "example", "example-main"))
+    }
+
+    @Test
+    fun `a good answer restarts the 403 count`() {
+        val dir = cacheDir()
+        SellwildSDK.resolveConfig("example", "example-main", body, dir)
+        repeat(SellwildSDK.DENIED_ANSWERS_BEFORE_GONE - 1) {
+            SellwildSDK.resolveConfig("example", "example-main", null, dir, denied = true)
+        }
+        SellwildSDK.resolveConfig("example", "example-main", body, dir)
+
+        val denied = SellwildSDK.resolveConfig("example", "example-main", null, dir, denied = true)
+
+        assertEquals(body, denied.remoteJson)
+    }
+
+    @Test
+    fun `403 counts as removed only at the limit`() {
+        assertFalse(SellwildSDK.deniedMeansGone(1))
+        assertFalse(SellwildSDK.deniedMeansGone(SellwildSDK.DENIED_ANSWERS_BEFORE_GONE - 1))
+        assertTrue(SellwildSDK.deniedMeansGone(SellwildSDK.DENIED_ANSWERS_BEFORE_GONE))
+    }
+
+    @Test
+    fun `gone status codes cover a removed config`() {
+        assertFalse(403 in SellwildSDK.GONE_STATUS_CODES)
         assertTrue(404 in SellwildSDK.GONE_STATUS_CODES)
         assertTrue(410 in SellwildSDK.GONE_STATUS_CODES)
         assertFalse(500 in SellwildSDK.GONE_STATUS_CODES)

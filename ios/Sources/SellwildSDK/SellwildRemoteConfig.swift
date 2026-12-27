@@ -20,10 +20,14 @@ import Foundation
 /// exactly as a fresh one would be — so ad zones and the ad stack survive an
 /// offline or flaky launch. There is no expiry: a stale config beats none.
 ///
-/// A 403, 404 or 410 is different: the CDN is saying the config was removed
-/// (it answers 403 for a missing file). That is authoritative — the saved copy
-/// is deleted and defaults are returned, so removing the CDN file works as a
-/// kill switch.
+/// A 404 or 410 is different: the config was removed. That is authoritative —
+/// the saved copy is deleted and defaults are returned.
+///
+/// A 403 is ambiguous. The CDN answers 403 for a missing file, but a network
+/// filter or a short CDN fault can answer 403 too. One 403 therefore keeps the
+/// saved copy; only `deniedAnswersBeforeGone` of them in a row, across
+/// launches, count as removed. Removing the CDN file still works as a kill
+/// switch, a few launches later.
 ///
 /// Otherwise, only when there is no cached payload either (first launch with
 /// no network) does the call return a bare `SellwildConfig(partnerCode:)` with
@@ -84,19 +88,31 @@ public enum SellwildSDK {
         /// The CDN says this config does not exist (see `goneStatusCodes`).
         /// Authoritative: the saved copy is discarded, not reused.
         case gone
+        /// A 403: removed, or a passing refusal. The saved copy is reused until
+        /// `deniedAnswersBeforeGone` of these arrive in a row.
+        case denied
         /// Anything else (network error, timeout, 5xx, malformed body). The
         /// saved copy, if any, is reused.
         case failed
     }
 
-    /// Statuses that mean "this config was removed", so removing the CDN file
-    /// works as a kill switch even for devices holding a saved copy. The CDN
-    /// answers 403 (not 404) for a missing object, so 403 is included.
-    static let goneStatusCodes: Set<Int> = [403, 404, 410]
+    /// Statuses that mean "this config was removed".
+    static let goneStatusCodes: Set<Int> = [404, 410]
+
+    /// The CDN's answer for a missing file, which other things can produce too.
+    static let deniedStatusCode = 403
+
+    /// How many 403 answers in a row, counted across launches, mean the config
+    /// was removed. Fewer keep the saved copy.
+    static let deniedAnswersBeforeGone = 3
+
+    /// Whether `count` 403 answers in a row mean the config was removed.
+    static func deniedMeansGone(count: Int) -> Bool { count >= deniedAnswersBeforeGone }
 
     /// Classify an HTTP response. Network-free so it is unit-testable.
     static func fetchOutcome(statusCode: Int, body: Data) -> FetchOutcome {
         if goneStatusCodes.contains(statusCode) { return .gone }
+        if statusCode == deniedStatusCode { return .denied }
         guard (200..<300).contains(statusCode),
               SellwildConfigCache.jsonObject(body) != nil
         else { return .failed }
@@ -148,6 +164,19 @@ public enum SellwildSDK {
             return resolveConfig(
                 partnerCode: partnerCode, slug: slug, fetched: nil, cacheDirectory: cacheDirectory
             )
+        case .denied:
+            let count = SellwildConfigCache.recordDenied(
+                partnerCode: partnerCode, slug: slug, directory: cacheDirectory
+            )
+            guard deniedMeansGone(count: count) else {
+                return resolveConfig(
+                    partnerCode: partnerCode, slug: slug, fetched: nil, cacheDirectory: cacheDirectory
+                )
+            }
+            SellwildConfigCache.remove(
+                partnerCode: partnerCode, slug: slug, directory: cacheDirectory
+            )
+            return SellwildConfig(partnerCode: partnerCode)
         case .gone:
             SellwildConfigCache.remove(
                 partnerCode: partnerCode, slug: slug, directory: cacheDirectory
@@ -180,6 +209,9 @@ public enum SellwildSDK {
             config.remoteJSON = data
             SellwildConfigCache.store(
                 data, partnerCode: partnerCode, slug: slug, directory: cacheDirectory
+            )
+            SellwildConfigCache.clearDenied(
+                partnerCode: partnerCode, slug: slug, directory: cacheDirectory
             )
         } else if let data = SellwildConfigCache.load(
             partnerCode: partnerCode, slug: slug, directory: cacheDirectory
@@ -409,10 +441,42 @@ enum SellwildConfigCache {
         return try? Data(contentsOf: url)
     }
 
-    /// Delete the stored payload for this partner + slug, if any. Failures are
-    /// ignored.
+    /// Delete the stored payload for this partner + slug, if any, and its 403
+    /// count. Failures are ignored.
     static func remove(partnerCode: String, slug: String, directory: URL? = nil) {
         guard let url = fileURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return }
+        try? FileManager.default.removeItem(at: url)
+        clearDenied(partnerCode: partnerCode, slug: slug, directory: directory)
+    }
+
+    // 403 answers in a row for this partner + slug, kept beside the payload so
+    // the count survives a relaunch. See `SellwildSDK.deniedAnswersBeforeGone`.
+
+    static func deniedURL(partnerCode: String, slug: String, directory: URL? = nil) -> URL? {
+        fileURL(partnerCode: partnerCode, slug: slug, directory: directory)?
+            .appendingPathExtension("denied")
+    }
+
+    /// Count one more 403 and return the new total. Returns 1 when the count
+    /// cannot be read or saved, so a broken disk never deletes a saved config.
+    @discardableResult
+    static func recordDenied(partnerCode: String, slug: String, directory: URL? = nil) -> Int {
+        guard let url = deniedURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return 1 }
+        let previous = (try? String(contentsOf: url, encoding: .utf8)).flatMap { Int($0) } ?? 0
+        let count = max(previous, 0) + 1
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try Data(String(count).utf8).write(to: url, options: .atomic)
+        } catch {
+            return 1
+        }
+        return count
+    }
+
+    static func clearDenied(partnerCode: String, slug: String, directory: URL? = nil) {
+        guard let url = deniedURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return }
         try? FileManager.default.removeItem(at: url)
     }
 
