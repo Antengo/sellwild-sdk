@@ -3,7 +3,10 @@ package com.sellwild.sdk
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,10 +35,14 @@ import java.net.URL
  * applies that last good config instead, so ad zones and the ad stack survive
  * an offline or flaky launch.
  *
- * A 403, 404 or 410 is different: the CDN is saying the config was removed (it
- * answers 403 for a missing file). That is authoritative — the saved copy is
- * deleted and defaults are returned, so removing the CDN file works as a kill
- * switch.
+ * A 404 or 410 is different: the config was removed. That is authoritative —
+ * the saved copy is deleted and defaults are returned.
+ *
+ * A 403 is ambiguous. The CDN answers 403 for a missing file, but a network
+ * filter or a short CDN fault can answer 403 too. One 403 therefore keeps the
+ * saved copy; only [DENIED_ANSWERS_BEFORE_GONE] of them in a row, across
+ * launches, count as removed. Removing the CDN file still works as a kill
+ * switch, a few launches later.
  *
  * Only when the fetch fails AND nothing was ever cached (e.g. the very first
  * launch is offline) does the call return a bare
@@ -54,11 +61,20 @@ object SellwildSDK {
      */
     const val SDK_VERSION = "1.12.2"
 
+    /** HTTP statuses that mean "this config was removed". */
+    internal val GONE_STATUS_CODES = setOf(404, 410)
+
+    /** The CDN's answer for a missing file, which other things can produce too. */
+    internal const val DENIED_STATUS_CODE = 403
+
     /**
-     * HTTP statuses that mean "this config was removed". The CDN answers 403
-     * (not 404) for a missing object, so 403 is included.
+     * How many 403 answers in a row, counted across launches, mean the config
+     * was removed. Fewer keep the saved copy.
      */
-    internal val GONE_STATUS_CODES = setOf(403, 404, 410)
+    internal const val DENIED_ANSWERS_BEFORE_GONE = 3
+
+    /** Whether [count] 403 answers in a row mean the config was removed. */
+    internal fun deniedMeansGone(count: Int): Boolean = count >= DENIED_ANSWERS_BEFORE_GONE
 
     /** Application Context, captured at app start by [SellwildInitProvider]. */
     @Volatile
@@ -71,6 +87,12 @@ object SellwildSDK {
      * @param partnerCode The partner identifier provisioned by Sellwild.
      * @param slug The CMS slug for this app's config (e.g. `"acme-main"`).
      * @param timeoutMs Network timeout in milliseconds. Default `5000`.
+     * @param useCachedConfigFirst Default `false`. When `true` and a config is
+     *   saved from an earlier launch, return that one at once and download the
+     *   current one in the background. The download is saved and is what the
+     *   next `configure` call returns, so a change made by Sellwild reaches the
+     *   app one `configure` call later. With nothing saved yet, the call waits
+     *   for the download as usual.
      * @param overrides Optional lambda to override fields after the remote
      *   config is applied. Use this for app-controlled values (e.g.
      *   `appBundleId = context.packageName`).
@@ -79,12 +101,56 @@ object SellwildSDK {
         partnerCode: String,
         slug: String,
         timeoutMs: Int = 5000,
+        useCachedConfigFirst: Boolean = false,
         overrides: ((SellwildConfig) -> SellwildConfig)? = null,
     ): SellwildConfig = withContext(Dispatchers.IO) {
+        // Last-good-config cache lives in the app's private files dir. No
+        // Context (init provider didn't run) → no caching, silently.
+        val cacheDir = runCatching {
+            appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
+        }.getOrNull()
+
+        val saved = if (useCachedConfigFirst) savedConfig(partnerCode, slug, cacheDir) else null
+        var config = if (saved != null) {
+            // Bring the saved copy up to date for the next configure() call.
+            refreshScope.launch {
+                val fetched = fetch(partnerCode, slug, timeoutMs)
+                resolveConfig(partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied)
+            }
+            saved
+        } else {
+            val fetched = fetch(partnerCode, slug, timeoutMs)
+            // Fresh body when usable, else the cached one, else defaults — silent
+            // either way.
+            resolveConfig(partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied)
+        }
+
+        overrides?.let { config = it(config) }
+
+        // Pre-warm Prebid Mobile + GMA as soon as we have a config, matching iOS
+        // configure(). Idempotent (the first bootstrap initializes; later ones are
+        // cheap), so an explicit prewarm() or the first ad load is harmless. Posted
+        // to the main thread: SDK init and Targeting mutations are main-sensitive.
+        appContext?.let { ctx ->
+            val resolved = config
+            Handler(Looper.getMainLooper()).post { SellwildPrebidMobile.bootstrap(ctx, resolved) }
+        }
+        config
+    }
+
+    /** Runs the background download behind `useCachedConfigFirst`. */
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** What one request for the config file returned. */
+    private class Fetched(val body: String?, val gone: Boolean, val denied: Boolean)
+
+    private fun fetch(partnerCode: String, slug: String, timeoutMs: Int): Fetched {
         // Null on ANY failure: network error, timeout or non-2xx.
-        // 403/404/410 = the CDN says this config was removed (see GONE_STATUS_CODES).
+        // 404/410 = this config was removed (see GONE_STATUS_CODES). 403 may be
+        // that or a passing refusal (see DENIED_ANSWERS_BEFORE_GONE).
         var gone = false
-        val fetchedBody = runCatching {
+        var denied = false
+        val body = runCatching {
             val url = URL("https://widget.sellwild.com/app/$partnerCode/$slug.json")
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
@@ -101,31 +167,24 @@ object SellwildSDK {
                     gone = true
                     null
                 }
+                status == DENIED_STATUS_CODE -> {
+                    denied = true
+                    null
+                }
                 else -> null
             }
         }.getOrNull()
+        return Fetched(body, gone, denied)
+    }
 
-        // Last-good-config cache lives in the app's private files dir. No
-        // Context (init provider didn't run) → no caching, silently.
-        val cacheDir = runCatching {
-            appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
-        }.getOrNull()
-
-        // Fresh body when usable, else the cached one, else defaults — silent
-        // either way.
-        var config = resolveConfig(partnerCode, slug, fetchedBody, cacheDir, gone)
-
-        overrides?.let { config = it(config) }
-
-        // Pre-warm Prebid Mobile + GMA as soon as we have a config, matching iOS
-        // configure(). Idempotent (the first bootstrap initializes; later ones are
-        // cheap), so an explicit prewarm() or the first ad load is harmless. Posted
-        // to the main thread: SDK init and Targeting mutations are main-sensitive.
-        appContext?.let { ctx ->
-            val resolved = config
-            Handler(Looper.getMainLooper()).post { SellwildPrebidMobile.bootstrap(ctx, resolved) }
-        }
-        config
+    /**
+     * The config saved by the last good download for this partner + slug,
+     * applied as a fresh one would be, or null when nothing usable is saved.
+     * Free of network and Context so it is unit-testable.
+     */
+    internal fun savedConfig(partnerCode: String, slug: String, cacheDir: File?): SellwildConfig? {
+        val body = cacheDir?.let { SellwildConfigCache.read(it, partnerCode, slug) } ?: return null
+        return applyBody(body, SellwildConfig(partnerCode = partnerCode))
     }
 
     /**
@@ -146,8 +205,18 @@ object SellwildSDK {
         fetchedBody: String?,
         cacheDir: File?,
         gone: Boolean = false,
+        denied: Boolean = false,
     ): SellwildConfig {
         val base = SellwildConfig(partnerCode = partnerCode)
+
+        // A 403: keep the saved copy unless it is one of several in a row.
+        if (denied && cacheDir != null) {
+            val count = SellwildConfigCache.recordDenied(cacheDir, partnerCode, slug)
+            if (deniedMeansGone(count)) {
+                SellwildConfigCache.delete(cacheDir, partnerCode, slug)
+                return base
+            }
+        }
 
         // The CDN says the config was removed: authoritative. Discard the saved
         // copy and return defaults, so removing the CDN file works as a kill
@@ -162,6 +231,7 @@ object SellwildSDK {
             if (fresh != null) {
                 if (cacheDir != null) {
                     SellwildConfigCache.write(cacheDir, partnerCode, slug, fetchedBody)
+                    SellwildConfigCache.clearDenied(cacheDir, partnerCode, slug)
                 }
                 return fresh
             }

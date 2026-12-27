@@ -17,6 +17,9 @@ export function toNativeConfig(config: SellwildConfig): Record<string, unknown> 
   const { appBundleId, appStoreUrl } = resolveAppIdentity(config)
   return {
     partnerCode: config.partnerCode,
+    // With partnerCode, zone and size, tells the native banner whether a new
+    // config is still the same placement (keep the ad) or a new one (rebuild).
+    slug: config.slug,
     appBundleId,
     appStoreUrl,
     geo: config.geo,

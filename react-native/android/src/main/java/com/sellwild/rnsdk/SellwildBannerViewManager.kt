@@ -178,13 +178,22 @@ class SellwildBannerViewManager : SimpleViewManager<SellwildAdView>() {
         val adSize = adSizeFromLabel(sizeLabel) ?: return
 
         // Skip if the props identity hasn't changed since last apply.
-        val key = "$sizeLabel|$zoneId|${p.adStack}"
         val configValue = configMap.toHashMap()
-        if (p.lastAppliedKey == key && p.lastAppliedConfig == configValue) return
+        val key = placementKey(sizeLabel, zoneId, p.adStack, configValue)
+        val samePlacement = p.lastAppliedKey == key
+        if (samePlacement && p.lastAppliedConfig == configValue) return
         p.lastAppliedKey = key
         p.lastAppliedConfig = configValue
 
         val config = configFromMap(configMap)
+        // Same placement (partner, slug, zone, size, ad stack) and only other
+        // settings changed, such as the reader's location arriving: keep the
+        // ad on screen. The new settings apply from the next request. Calling
+        // setup() + load() here ran a new auction and restarted the refresh cap.
+        if (samePlacement) {
+            view.updateConfig(config)
+            return
+        }
         // JS resolves the stack from config and passes it as the override so
         // RN is deterministic; native still reads the raw `remote` for the rest.
         view.adStackOverride = p.adStack?.let { SellwildAdStack.parse(it) }
@@ -228,6 +237,23 @@ class SellwildBannerViewManager : SimpleViewManager<SellwildAdView>() {
 
     companion object {
         const val REACT_CLASS = "SellwildBannerView"
+
+        /**
+         * What makes this banner a different placement, so it has to be set up
+         * and loaded again: partner, slug, zone, size and ad stack.
+         */
+        internal fun placementKey(
+            sizeLabel: String,
+            zoneId: String,
+            adStack: String?,
+            config: Map<String, Any?>,
+        ): String {
+            val partner = config["partnerCode"] as? String ?: ""
+            val slug = config["slug"] as? String
+                ?: (config["remote"] as? Map<*, *>)?.get("SLUG") as? String
+                ?: ""
+            return "$sizeLabel|$zoneId|$adStack|$partner|$slug"
+        }
 
         internal fun adSizeFromLabel(label: String): AdSize? = when (label) {
             "320x50" -> AdSize.BANNER_320x50

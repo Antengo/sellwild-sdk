@@ -17,6 +17,7 @@ public static func configure(
     partnerCode: String,
     slug: String,
     timeout: TimeInterval = 5.0,
+    useCachedConfigFirst: Bool = false,
     overrides: ((inout SellwildConfig) -> Void)? = nil
 ) async -> SellwildConfig
 
@@ -34,6 +35,7 @@ suspend fun SellwildSDK.configure(
     partnerCode: String,
     slug: String,
     timeoutMs: Int = 5000,
+    useCachedConfigFirst: Boolean = false,
     overrides: ((SellwildConfig) -> SellwildConfig)? = null,
 ): SellwildConfig
 
@@ -68,6 +70,7 @@ const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
 |---|---|
 | `partnerCode`, `slug` | The two strings Sellwild gives you. |
 | `timeout` / `timeoutMs` | How long to wait for the download. Seconds on iOS, milliseconds on Android and React Native. |
+| `useCachedConfigFirst` | iOS and Android, default `false`. When `true` and settings are saved from an earlier launch, `configure` returns them at once and downloads the current ones in the background. The download is saved and is what the next `configure` call returns, so a change Sellwild makes reaches your app one `configure` call later. With nothing saved yet, the call waits for the download. |
 | `overrides` | Change the fields in the next section after the download. Your values win. |
 
 React Native keeps the downloaded settings in memory for the life of the JavaScript process; `clearRemoteConfigCache()` makes the next `configure` download them again.
@@ -289,6 +292,7 @@ banner.load()
 | `load()` | Requests an ad. |
 | `pause()` | Stops refresh. Call from `onPause`. |
 | `resume()` | Restarts refresh. Call from `onResume`. |
+| `updateConfig(config)` | Replaces the config of a banner that is already set up, without asking for a new ad. The new settings apply from its next request. For another zone or size, call `setup` and `load` again. |
 | `destroy()` | Releases the ad. Call from `onDestroy`. Don't use the view afterwards. |
 | `listener: SellwildAdView.Listener?` | Receives events. |
 

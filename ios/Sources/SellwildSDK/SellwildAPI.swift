@@ -510,6 +510,9 @@ public struct SellwildEvent: Codable {
     public let event: String
     public let action: String?
     public let label: String?
+    /// A price in USD. On `adRenderSucceeded` it is the winning bid's CPM, as
+    /// on web. Omitted when nil.
+    public let amount: Double?
     /// Free-form passthrough bag that lands in BigQuery. The SDK stamps
     /// `platform` + `sdkVersion` here at send time (see `sendEvent`), and
     /// `code` (partner attribution — the events pipeline keys the partner off
@@ -520,10 +523,11 @@ public struct SellwildEvent: Codable {
     public let uid: String
     public let createdTime: Int64
 
-    public init(event: String, action: String? = nil, label: String? = nil, attributes: [String: String]? = nil) {
+    public init(event: String, action: String? = nil, label: String? = nil, amount: Double? = nil, attributes: [String: String]? = nil) {
         self.event = event
         self.action = action
         self.label = label
+        self.amount = amount
         self.attributes = attributes
         self.uid = SellwildSession.shared.uid
         self.createdTime = Int64(Date().timeIntervalSince1970 * 1000)

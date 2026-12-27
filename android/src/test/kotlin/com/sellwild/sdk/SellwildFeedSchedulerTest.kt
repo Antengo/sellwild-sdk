@@ -94,4 +94,79 @@ class SellwildFeedSchedulerTest {
             rows,
         )
     }
+
+    // ── Ads before listings (MOBILE_FEED_ADS_BEFORE_LISTINGS) ────────────────
+
+    @Test
+    fun `placeholder rows are the top of the schedule with stand-ins for listings`() {
+        val rows = SellwildFeedScheduler.placeholderRows(config, "LLGLLGLLG")
+
+        assertEquals(
+            listOf(
+                Row.Header,
+                Row.Placeholder(0), Row.Placeholder(1), Row.GamAd("101"),
+                Row.Placeholder(2), Row.Placeholder(3), Row.GamAd("102"),
+            ),
+            rows,
+        )
+    }
+
+    @Test
+    fun `placeholder rows without an ad row are just the header`() {
+        assertEquals(listOf(Row.Header), SellwildFeedScheduler.placeholderRows(config, "LLLLLLG"))
+        assertEquals(
+            listOf(Row.Header),
+            SellwildFeedScheduler.placeholderRows(SellwildConfig(partnerCode = "example"), "LLGLLG"),
+        )
+        assertEquals(listOf(Row.Header), SellwildFeedScheduler.placeholderRows(null, "LLGLLG"))
+    }
+
+    @Test
+    fun `listings replace their stand-ins and every ad row stays`() {
+        val before = SellwildFeedScheduler.placeholderRows(config, "LLGLLGLLG")
+        val after = SellwildFeedScheduler.buildRows(config, "LLGLLGLLG", (1..6).map { listing("$it") })
+
+        val changes = SellwildFeedDiff.changes(SellwildFeedScheduler.keys(before), SellwildFeedScheduler.keys(after))!!
+
+        // Out: the four stand-ins. In: six listings and the third ad row.
+        assertEquals(listOf(1, 2, 4, 5), changes.removed)
+        assertEquals(listOf(1, 2, 4, 5, 7, 8, 9), changes.inserted)
+        assertEquals(before.size - changes.removed.size + changes.inserted.size, after.size)
+        // The two ad rows that were on screen are not touched.
+        assertEquals(after[3], before[3])
+        assertEquals(after[6], before[6])
+    }
+
+    @Test
+    fun `a failed listings fetch drops the stand-ins and keeps the ad rows`() {
+        val before = SellwildFeedScheduler.placeholderRows(config, "LLGLLGLLG")
+        val after = SellwildFeedScheduler.buildRows(config, "LLGLLGLLG", emptyList())
+
+        val changes = SellwildFeedDiff.changes(SellwildFeedScheduler.keys(before), SellwildFeedScheduler.keys(after))!!
+
+        assertEquals(listOf(1, 2, 4, 5), changes.removed)
+        assertEquals(listOf(3), changes.inserted)
+    }
+
+    @Test
+    fun `row keys are unique even when a listing repeats`() {
+        val rows = SellwildFeedScheduler.buildRows(config, "LLGLL", listOf(listing("1"), listing("1"), listing("2")))
+        val keys = SellwildFeedScheduler.keys(rows)
+        assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test
+    fun `no diff when shared rows change order or a key repeats`() {
+        assertNull(SellwildFeedDiff.changes(listOf("a", "b", "c"), listOf("b", "a", "c")))
+        assertNull(SellwildFeedDiff.changes(listOf("a", "a"), listOf("a")))
+        assertNull(SellwildFeedDiff.changes(listOf("a"), listOf("b", "b")))
+        assertEquals(
+            SellwildFeedDiff.Changes(removed = emptyList(), inserted = emptyList()),
+            SellwildFeedDiff.changes(listOf("a", "b"), listOf("a", "b")),
+        )
+        assertEquals(
+            SellwildFeedDiff.Changes(removed = listOf(0, 1), inserted = listOf(0)),
+            SellwildFeedDiff.changes(listOf("a", "b"), listOf("c")),
+        )
+    }
 }

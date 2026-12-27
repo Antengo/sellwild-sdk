@@ -141,6 +141,10 @@ public enum SellwildPrebidMobile {
     ///   - gpid: Optional client-side GPID (Global Placement ID). When set, it's
     ///     written to both `imp.ext.gpid` and `imp.ext.data.pbadslot`. nil ⇒ no
     ///     gpid/pbadslot is sent.
+    /// - Returns: The Prebid ad unit. It watches `bannerView` and sends the
+    ///   winning bid's billing notice (`burl`) once its creative is on screen,
+    ///   so keep it for as long as the ad is shown. Dropping it stops that.
+    @discardableResult
     public static func runBannerAuction(
         on bannerView: AdManagerBannerView,
         configId: String,
@@ -149,7 +153,7 @@ public enum SellwildPrebidMobile {
         gpid: String? = nil,
         video: Bool = false,
         completion: @escaping (ResultCode) -> Void
-    ) {
+    ) -> AnyObject {
         let primary = adSizes.first ?? CGSize(width: 300, height: 250)
         let unit = BannerAdUnit(configId: configId, size: primary)
         // Additional banner sizes for the Prebid bid (primary set above).
@@ -178,6 +182,10 @@ public enum SellwildPrebidMobile {
             unit.setImpORTBConfig(ortbExt)
         }
 
+        // GAM draws the creative here, so Prebid cannot see it render. Without
+        // this the winning bid's billing notice (`burl`) is never sent.
+        unit.activatePrebidImpressionTracker(adView: bannerView)
+
         let request = AdManagerRequest()
         unit.fetchDemand(adObject: request) { result in
             // Whether or not Prebid won, we always load the GAM request so
@@ -185,6 +193,7 @@ public enum SellwildPrebidMobile {
             bannerView.load(request)
             completion(result)
         }
+        return unit
     }
 
     // MARK: - Helpers

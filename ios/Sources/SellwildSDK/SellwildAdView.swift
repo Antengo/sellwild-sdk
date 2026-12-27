@@ -76,6 +76,11 @@ public final class SellwildAdView: UIView {
     /// config, not a public RN-facing property.
     var gpidOverride: String?
 
+    /// OpenRTB `banner.pos` for this placement (1 above the fold, 3 below), or
+    /// nil to send none. The feed sets it per row when `MOBILE_BANNER_POS` is
+    /// on. Only the Prebid-rendered stack sends it.
+    var bannerPosition: Int?
+
     public weak var delegate: SellwildAdViewDelegate?
 
     /// Per-surface guard for the web-parity `firstAdViewed` event. Standalone
@@ -124,6 +129,9 @@ public final class SellwildAdView: UIView {
 
     // GAM render path (.both / .gamOnly). Created lazily on first GAM load.
     private var gamBanner: AdManagerBannerView?
+    /// The Prebid ad unit of the latest `.both` auction. Kept because it watches
+    /// the GAM banner and sends the winning bid's billing notice (`burl`).
+    private var gamAuctionUnit: AnyObject?
     // Prebid render path (.prebidOnly). Created lazily on first Prebid load.
     private var prebidBanner: PrebidBannerView?
     // Prebid native render path (.prebidOnly + NATIVE_ENABLED). Lazily created.
@@ -147,6 +155,34 @@ public final class SellwildAdView: UIView {
     // it (so its viewability tracker can fire the impression/burl) rather than
     // discarding it with a fresh auction.
     private var prebidHasRenderedCreative = false
+    /// The last .prebidOnly request left the slot without an ad.
+    private var prebidSlotFailed = false
+    /// The SellwildAdRules switches of the current config, parsed once per
+    /// config (`config.remoteValues` parses the whole payload on every read).
+    private var switchesSource: Data?
+    private var cachedSwitches: SellwildAdRules.Switches?
+    private var switches: SellwildAdRules.Switches {
+        if let cached = cachedSwitches, switchesSource == config.remoteJSON { return cached }
+        let parsed = SellwildAdRules.switches(config.remoteValues)
+        cachedSwitches = parsed
+        switchesSource = config.remoteJSON
+        return parsed
+    }
+    /// When this slot last rendered an ad. An old one restarts the refresh cap:
+    /// see `restartRefreshBudgetIfStale`.
+    private var lastRenderAt: Date?
+    /// Between pause() and the next resume() or load().
+    private var isPaused = false
+    /// MOBILE_RENDER_RETRY: the one new request after a render failure.
+    private var renderRetryTimer: Timer?
+    private var renderRetryInFlight = false
+    /// Bidder of the creative on screen, sent with its click.
+    private var renderedBidder: String?
+    /// MOBILE_LAZY_FIRST_LOAD: the first request waits for the slot to come
+    /// near the screen.
+    private var firstLoadStarted = false
+    private var lazyLoadPending = false
+    private var lazyObservations: [NSKeyValueObservation] = []
     // True while a .prebidOnly click has an ad modal (in-app browser / store
     // sheet) open, so a leave-app from inside it isn't counted as a 2nd click.
     private var prebidClickModalOpen = false
@@ -199,6 +235,11 @@ public final class SellwildAdView: UIView {
         // hosts get a box that fits every requested size. The didRenderWithSize
         // delegate still reports the actual rendered size for hosts that tighten.
         self.frame = CGRect(origin: .zero, size: SellwildAdSizes.boundingSize(resolvedAdSizes))
+        // For MOBILE_REFRESH_BUDGET_RESET_MINUTES; does nothing while that is off.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification, object: nil
+        )
     }
 
     required init?(coder: NSCoder) {
@@ -208,6 +249,7 @@ public final class SellwildAdView: UIView {
     deinit {
         refreshTimer?.invalidate()
         prebidWaitTimer?.invalidate()
+        renderRetryTimer?.invalidate()
         prebidBanner?.stopRefresh()
     }
 
@@ -216,6 +258,8 @@ public final class SellwildAdView: UIView {
     /// Run the appropriate ad path for the resolved stack and load an ad. Safe
     /// to call multiple times; each call triggers a fresh load.
     public func load() {
+        isPaused = false
+        if defersFirstLoad() { return }
         // Idempotent — first call wins, the rest are cheap.
         SellwildPrebidMobile.bootstrap(with: config)
 
@@ -265,12 +309,13 @@ public final class SellwildAdView: UIView {
             if let ortbExt = SellwildGpid.impExtJSON(gpid: resolvedGpid) {
                 banner.setImpORTBConfig(ortbExt)
             }
+            applyBannerPosition(to: banner)
             let hadStopped = !hasPrebidRefreshBudget || prebidStoppedByFailures
             prebidRefreshCount = 0
             prebidFailedAuctions = 0
             prebidStoppedByFailures = false
             // Paused for detach: resume() asks when the cell is back on screen.
-            if hadStopped, !isPausedForDetach, !needsReloadOnResume { banner.loadAd() }
+            if hadStopped, !isPausedForDetach, !needsReloadOnResume, !lazyLoadPending { banner.loadAd() }
         case .both, .gamOnly:
             let hadStopped = refreshCount >= effectiveRefreshMax
             refreshCount = 0
@@ -278,12 +323,72 @@ public final class SellwildAdView: UIView {
         }
     }
 
+    // MARK: Lazy first load (MOBILE_LAZY_FIRST_LOAD, default OFF)
+    // Hold the first request until the slot is within about one screen of the
+    // visible area, so a slot far down a long page does not ask for an ad the
+    // reader may never reach. Off: load() asks at once, as before.
+
+    /// True when load() must wait: the switch is on and the slot is far away.
+    private func defersFirstLoad() -> Bool {
+        if firstLoadStarted { return false }
+        if !switches.lazyFirstLoad || isNearScreen {
+            firstLoadStarted = true
+            lazyLoadPending = false
+            stopLazyWatch()
+            return false
+        }
+        lazyLoadPending = true
+        startLazyWatch()
+        return true
+    }
+
+    /// In a window, with a size, and within one screen of the visible area.
+    private var isNearScreen: Bool {
+        guard let window = window, !bounds.isEmpty else { return false }
+        let frame = convert(bounds, to: nil)
+        return SellwildAdRules.isNearViewport(
+            top: Double(frame.minY), bottom: Double(frame.maxY), screenHeight: Double(window.bounds.height)
+        )
+    }
+
+    /// Watch every scroll view this slot sits in.
+    private func startLazyWatch() {
+        guard lazyObservations.isEmpty, window != nil else { return }
+        var ancestor = superview
+        while let view = ancestor {
+            if let scroll = view as? UIScrollView {
+                lazyObservations.append(scroll.observe(\.contentOffset) { [weak self] _, _ in
+                    self?.checkLazyLoad()
+                })
+            }
+            ancestor = view.superview
+        }
+    }
+
+    private func stopLazyWatch() {
+        lazyObservations.forEach { $0.invalidate() }
+        lazyObservations = []
+    }
+
+    private func checkLazyLoad() {
+        guard lazyLoadPending, !isPaused else { return }
+        if isNearScreen { load() }
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        if lazyLoadPending { checkLazyLoad() }
+    }
+
     /// Stop refresh. The currently displayed ad (if any) stays.
     public func pause() {
         // Paused mid cold-start wait → the pending first auction is cancelled;
         // flag it so resume() re-issues load() instead of only restarting refresh.
         if prebidWaitAttempts > 0 { needsReloadOnResume = true }
+        isPaused = true
         prebidWaitAttempts = 0
+        renderRetryTimer?.invalidate()
+        renderRetryTimer = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
         prebidWaitTimer?.invalidate()
@@ -295,11 +400,21 @@ public final class SellwildAdView: UIView {
     /// current creative stays); prebidOnly best-effort re-enables Prebid's
     /// internal auto-refresh. (Also closes the iOS↔Android lifecycle-API gap.)
     public func resume() {
+        isPaused = false
         if needsReloadOnResume {
             needsReloadOnResume = false
             load() // the first auction never completed (paused mid cold-start)
             return
         }
+        if lazyLoadPending {
+            // The first request has not been made yet: keep waiting for the
+            // slot to come near the screen.
+            startLazyWatch()
+            checkLazyLoad()
+            return
+        }
+        // The resume below asks again when the cap has room, so only reset it.
+        restartRefreshBudgetIfStale(requestIfStopped: false)
         switch resolvedAdStack {
         case .both, .gamOnly:
             scheduleRefresh()
@@ -328,8 +443,82 @@ public final class SellwildAdView: UIView {
                 } else {
                     prebidBanner?.loadAd()
                 }
+            } else {
+                retryNoFillOnReattach()
             }
         }
+    }
+
+    /// MOBILE_RETRY_NOFILL_ON_REATTACH (default OFF): with refresh off, a slot
+    /// whose request left it without an ad asks once more each time it comes
+    /// back on screen. No timer: one request per reattach.
+    private func retryNoFillOnReattach() {
+        guard resolvedAdStack == .prebidOnly, let banner = prebidBanner,
+              SellwildAdRules.retriesNoFillOnReattach(
+                enabled: switches.retryNoFillOnReattach,
+                refreshMax: effectiveRefreshMax,
+                slotFailed: prebidSlotFailed
+              )
+        else { return }
+        prebidSlotFailed = false
+        banner.loadAd()
+    }
+
+    /// MOBILE_REFRESH_BUDGET_RESET_MINUTES (default 0 = off): when this slot's
+    /// last render is older than that, its refresh cap starts again. Called
+    /// when the slot comes back on screen and when the app returns to the
+    /// front. `requestIfStopped`: also ask for an ad now if the cap had been
+    /// spent.
+    private func restartRefreshBudgetIfStale(requestIfStopped: Bool) {
+        guard effectiveRefreshMax > 0,
+              SellwildAdRules.budgetResets(
+                resetSec: switches.refreshBudgetResetSec,
+                lastRenderAt: lastRenderAt, now: Date()
+              )
+        else { return }
+        lastRenderAt = nil // once per render
+        switch resolvedAdStack {
+        case .prebidOnly:
+            guard let banner = prebidBanner else { return }
+            let hadStopped = !hasPrebidRefreshBudget
+            prebidRefreshCount = 0
+            if hadStopped, requestIfStopped { banner.loadAd() }
+        case .both, .gamOnly:
+            let hadStopped = refreshCount >= effectiveRefreshMax
+            refreshCount = 0
+            if hadStopped, requestIfStopped { scheduleRefresh() }
+        }
+    }
+
+    @objc private func appWillEnterForeground() {
+        // Only for a slot that is on screen and running; a detached one resets
+        // when it comes back (resume()).
+        restartRefreshBudgetIfStale(requestIfStopped: window != nil && !isPaused)
+    }
+
+    /// MOBILE_RENDER_RETRY (default OFF): a won creative failed to render, so
+    /// ask once more about a second later. One retry per failure: if the retry
+    /// fails to render too, the slot waits for its normal refresh.
+    private func scheduleRenderRetry(auctionFailed: Bool, wasRetry: Bool) {
+        guard SellwildAdRules.retriesAfterRenderFailure(
+            enabled: switches.renderRetry,
+            auctionFailed: auctionFailed,
+            wasRetry: wasRetry,
+            attached: window != nil,
+            paused: isPaused,
+            inBackground: Self.isAppInBackground,
+            refreshMax: effectiveRefreshMax,
+            hasRefreshBudget: hasPrebidRefreshBudget
+        ) else { return }
+        renderRetryTimer?.invalidate()
+        let timer = Timer(timeInterval: SellwildAdRules.renderRetryDelaySec, repeats: false) { [weak self] _ in
+            // Still on screen, running and in front a second later.
+            guard let self, self.window != nil, !self.isPaused, !Self.isAppInBackground else { return }
+            self.renderRetryInFlight = true
+            self.prebidBanner?.loadAd()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        renderRetryTimer = timer
     }
 
     /// Whether a .prebidOnly reattach keeps the already-rendered creative (letting
@@ -396,10 +585,23 @@ public final class SellwildAdView: UIView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        if lazyLoadPending {
+            if window == nil {
+                stopLazyWatch()
+            } else {
+                startLazyWatch()
+                // After this attach's layout pass.
+                DispatchQueue.main.async { [weak self] in self?.checkLazyLoad() }
+            }
+        }
         guard pausesRefreshWhenDetached else {
             // Refresh isn't paused while detached, so no resume() runs on the way
             // back. A slot the failed-auction cap stopped still starts again here.
-            if window != nil { restartAfterFailedAuctionStop() }
+            if window != nil, !lazyLoadPending {
+                restartRefreshBudgetIfStale(requestIfStopped: true)
+                restartAfterFailedAuctionStop()
+                retryNoFillOnReattach()
+            }
             return
         }
         if window == nil {
@@ -429,8 +631,17 @@ public final class SellwildAdView: UIView {
     /// plus — once per ad surface — the web-parity `firstAdViewed`. The latter
     /// carries the same `attributes.code` (stamped in `sendEvent`) but no label,
     /// matching the web widget, and is deduped by `firstAdViewedGuard`.
-    private func emitAdRender() {
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adRenderSucceeded", label: zoneId ?? ""))
+    private func emitAdRender(bidder: String? = nil, cpm: Double? = nil, size: CGSize? = nil) {
+        // Bidder, bid CPM and size where Prebid drew the ad and so knows the
+        // winner — the same fields the web widget sends.
+        var attributes: [String: String]?
+        if let size, size.width > 0, size.height > 0 {
+            attributes = ["size": "\(Int(size.width))x\(Int(size.height))"]
+        }
+        SellwildAPIClient.shared.sendEvent(SellwildEvent(
+            event: "adRenderSucceeded", action: bidder, label: zoneId ?? "",
+            amount: cpm.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }, attributes: attributes
+        ))
         firstAdViewedGuard.fireOnce {
             SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "firstAdViewed"))
             print("[SellwildEvents] firstAdViewed fired once for this ad surface (zone \(zoneId ?? ""))")
@@ -469,7 +680,7 @@ public final class SellwildAdView: UIView {
 
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects.
-        SellwildPrebidMobile.runBannerAuction(
+        gamAuctionUnit = SellwildPrebidMobile.runBannerAuction(
             on: banner,
             configId: configId,
             adSizes: resolvedAdSizes,
@@ -564,6 +775,8 @@ public final class SellwildAdView: UIView {
         prebidFailedAuctions = 0
         prebidStoppedByFailures = false
         prebidHasRenderedCreative = false
+        prebidSlotFailed = false
+        renderRetryInFlight = false
         banner.loadAd()
     }
 
@@ -572,6 +785,7 @@ public final class SellwildAdView: UIView {
         if let gb = gamBanner {
             gb.removeFromSuperview()
             gamBanner = nil
+            gamAuctionUnit = nil
             boltive.stop()
         }
         if let na = nativeAdView { na.removeFromSuperview(); nativeAdView = nil }
@@ -602,11 +816,22 @@ public final class SellwildAdView: UIView {
         }
         // Multi-size fallback for the Prebid-rendered banner (primary set above).
         SellwildAdSizes.applyRendering(resolvedAdSizes, to: v)
+        applyBannerPosition(to: v)
         v.translatesAutoresizingMaskIntoConstraints = false
         v.delegate = self
         prebidBanner = v
         addPinned(v)
         return v
+    }
+
+    /// Send `banner.pos` when the feed supplied one (MOBILE_BANNER_POS); else
+    /// leave it unset.
+    private func applyBannerPosition(to banner: PrebidBannerView) {
+        if bannerPosition == SellwildAdRules.posAboveTheFold {
+            banner.adPosition = .aboveTheFold
+        } else if bannerPosition == SellwildAdRules.posBelowTheFold {
+            banner.adPosition = .belowTheFold
+        }
     }
 
     // MARK: Prebid native path (.prebidOnly + NATIVE_ENABLED)
@@ -639,7 +864,7 @@ public final class SellwildAdView: UIView {
 
     private func ensureNativeAdView(configId: String) -> SellwildNativeAdView {
         // Tear down banner render paths if we previously rendered one.
-        if let gb = gamBanner { gb.removeFromSuperview(); gamBanner = nil }
+        if let gb = gamBanner { gb.removeFromSuperview(); gamBanner = nil; gamAuctionUnit = nil }
         if let pb = prebidBanner { pb.stopRefresh(); pb.removeFromSuperview(); prebidBanner = nil; prebidHasRenderedCreative = false; prebidClickModalOpen = false }
         // Native assets render in our own views — nothing for Boltive to watch.
         boltive.stop()
@@ -963,6 +1188,7 @@ extension SellwildAdView: GoogleMobileAds.BannerViewDelegate {
         // a 320x50 win in a 300x250 request) resize the host slot.
         delegate?.sellwildAdView?(self, didRenderWithSize: bannerView.adSize.size)
         delegate?.sellwildAdView?(self, didReceiveImpressionForZoneId: zoneId ?? "")
+        lastRenderAt = Date()
         emitAdRender()
         // GAM path: Boltive reads advertiser/creative/line item from the GMA
         // response info itself.
@@ -1018,6 +1244,9 @@ extension SellwildAdView: PrebidBannerViewDelegate {
         prebidFailedAuctions = 0
         prebidStoppedByFailures = false
         prebidHasRenderedCreative = true
+        prebidSlotFailed = false
+        renderRetryInFlight = false
+        lastRenderAt = Date()
         // Un-hide after a Boltive block (handleBoltiveBlock hides the banner).
         bannerView.isHidden = false
         // The fork keeps the ORTB bid (crid/cid) internal; the bidder and
@@ -1047,7 +1276,8 @@ extension SellwildAdView: PrebidBannerViewDelegate {
         delegate?.sellwildAdViewDidLoad?(self)
         delegate?.sellwildAdView?(self, didRenderWithSize: renderedSize)
         delegate?.sellwildAdView?(self, didReceiveImpressionForZoneId: zoneId ?? "")
-        emitAdRender()
+        renderedBidder = bidder
+        emitAdRender(bidder: bidder, cpm: bid.map { Double($0.price) }, size: renderedSize)
         let adomain = (bid?.meta?["advertiserDomains"] as? [String])?.first
         monitorWithBoltive(bannerView, network: .prebid,
                            tag: .init(adUnitId: zoneId, advertiserId: adomain, sspRefreshCode: bidder),
@@ -1067,7 +1297,12 @@ extension SellwildAdView: PrebidBannerViewDelegate {
         // Stop refreshing after maxFailedAuctions failed auctions in a row. The
         // fork checks the stop flag before its next refresh request; a reattach
         // or load() clears it.
-        if SellwildFailedAuctions.isFailedAuction(error.localizedDescription) {
+        let auctionFailed = SellwildFailedAuctions.isFailedAuction(error.localizedDescription)
+        let wasRetry = renderRetryInFlight
+        renderRetryInFlight = false
+        prebidSlotFailed = true
+        scheduleRenderRetry(auctionFailed: auctionFailed, wasRetry: wasRetry)
+        if auctionFailed {
             prebidFailedAuctions += 1
             if SellwildFailedAuctions.reachedCap(prebidFailedAuctions, max: config.maxFailedAuctions) {
                 #if DEBUG
@@ -1103,7 +1338,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
 
     private func recordPrebidClick() {
         delegate?.sellwildAdViewDidRecordClick?(self)
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "click", label: zoneId ?? ""))
+        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "click", action: renderedBidder, label: zoneId ?? ""))
     }
 }
 

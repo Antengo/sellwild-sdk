@@ -86,14 +86,17 @@ sequenceDiagram
         SDK->>SDK: bootstrap Prebid Mobile + Google Mobile Ads
     else network error / timeout
         SDK->>SDK: last saved config (iOS, Android), else defaults
-    else 403 / 404 / 410
+    else 404 / 410, or the third 403 in a row
         SDK->>SDK: delete saved copy, use defaults
+    else first or second 403 in a row
+        SDK->>SDK: last saved config (iOS, Android), else defaults
     end
     SDK-->>App: SellwildConfig
 ```
 
 **Invariants**
-- `configure(partnerCode, slug)` never throws. On a network failure it returns the last config saved on the device (iOS, Android), else defaults with no ad zones. A 403/404/410 means the config was removed: the saved copy is deleted and defaults are used. The TS core keeps its cache in memory only.
+- `configure(partnerCode, slug)` never throws. On a network failure it returns the last config saved on the device (iOS, Android), else defaults with no ad zones. A 404 or 410 means the config was removed: the saved copy is deleted and defaults are used. The CDN answers 403 for a missing file, but so can a network filter, so one 403 keeps the saved copy and only three in a row, counted across launches, delete it. To stop ads at once, publish a config without ad zones instead of deleting the file. The TS core keeps its cache in memory only.
+- `configure(..., useCachedConfigFirst: true)` (iOS, Android) returns the saved config without waiting and downloads the current one in the background; the next `configure` call returns that one.
 - `config.remote` is filled whenever the fetch succeeds and holds every key, including ones without a typed field.
 - TS core, React Native, iOS and Android each have a `configure()` of the same shape. The React Native one also prewarms the native ad stack.
 - On the native platforms `configure()` bootstraps Prebid Mobile and the Google Mobile Ads SDK (idempotent), so the first ad load doesn't race an uninitialised auction.
@@ -134,6 +137,23 @@ sequenceDiagram
 | `.prebidOnly` (default) | Prebid Mobile's own `BannerView` renders the winner, with no Google Mobile Ads request. Prebid refreshes internally; the SDK applies the configured interval and cap. |
 
 Refresh: a cap of 0 means no refresh. The interval defaults to 30 s with a 10 s minimum. Refresh pauses while the view is hidden or paused, and while the app is in the background. On Android, `SellwildAppState` tracks that, and an empty slot asks again when the app returns; `MOBILE_PAUSE_IN_BACKGROUND: false` in the remote config turns it off.
+
+On the `.both` stack the SDK registers the Google view with Prebid's impression tracker, so a Prebid win that Google draws still sends its billing notice.
+
+A feed row view that is reused for another row of the same zone starts as a new placement on both platforms: full refresh cap, no failure streak, its own GPID.
+
+Switches in the remote config, all off unless set, with the same name and meaning on iOS and Android (rules in `SellwildAdRules`, row diff in `SellwildFeedDiff`):
+
+| Key | Type | Effect when set |
+|---|---|---|
+| `MOBILE_REFRESH_BUDGET_RESET_MINUTES` | number, 0 = off | A banner whose last ad rendered at least this many minutes ago gets its full refresh cap back when it returns to the screen or the app reopens. |
+| `MOBILE_RETRY_NOFILL_ON_REATTACH` | true/false | With a refresh cap of 0, a slot left without an ad asks once more each time it comes back on screen. |
+| `MOBILE_RENDER_RETRY` | true/false | A won ad that fails to draw is requested once more after 1 s, if the view is still on screen and, where a refresh cap applies, has budget left. A failed auction is not retried. |
+| `MOBILE_LAZY_FIRST_LOAD` | true/false | A banner's first request waits until the view is within one screen height of the visible area. |
+| `MOBILE_BANNER_POS` | true/false | Feed ad rows send `banner.pos`: above the fold for an ad directly under the feed header, below for the rest. Prebid-rendered stack only. |
+| `MOBILE_FEED_ADS_BEFORE_LISTINGS` | true/false | The feed shows its first ad rows at setup, among blank stand-ins for listings, and inserts the listings around them when they arrive. |
+
+The app's `adRenderSucceeded` event carries the winning bidder in `action`, the bid CPM in `amount` and the rendered size in `attributes.size`, as the web widget's does; `click` carries the bidder.
 
 The "impression" callbacks fire when a creative renders. They are not billing or viewability counts. When there is no fill, the SDK can show a house ad (unpaid; separate callback). A creative blocked by ad-quality scanning is replaced and reported through the blocked callback.
 

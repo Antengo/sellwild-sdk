@@ -68,7 +68,33 @@ internal object SellwildConfigCache {
             stored
         }.getOrDefault(false)
 
-    /** Delete the cached body for this partner + slug, if any. Never throws. */
-    fun delete(dir: File, partnerCode: String, slug: String): Boolean =
-        runCatching { File(dir, fileName(partnerCode, slug)).delete() }.getOrDefault(false)
+    /** Delete the cached body for this partner + slug, if any, and its 403 count. Never throws. */
+    fun delete(dir: File, partnerCode: String, slug: String): Boolean {
+        clearDenied(dir, partnerCode, slug)
+        return runCatching { File(dir, fileName(partnerCode, slug)).delete() }.getOrDefault(false)
+    }
+
+    // 403 answers in a row for this partner + slug, kept beside the body so the
+    // count survives a relaunch. See SellwildSDK.DENIED_ANSWERS_BEFORE_GONE.
+
+    private fun deniedFile(dir: File, partnerCode: String, slug: String) =
+        File(dir, fileName(partnerCode, slug) + ".denied")
+
+    /**
+     * Count one more 403 and return the new total. Returns 1 when the count
+     * cannot be read or saved, so a broken disk never deletes a saved config.
+     */
+    fun recordDenied(dir: File, partnerCode: String, slug: String): Int =
+        runCatching {
+            if (!dir.isDirectory) dir.mkdirs()
+            val file = deniedFile(dir, partnerCode, slug)
+            val previous = if (file.isFile) file.readText().trim().toIntOrNull() ?: 0 else 0
+            val count = previous.coerceAtLeast(0) + 1
+            file.writeText(count.toString())
+            count
+        }.getOrDefault(1)
+
+    fun clearDenied(dir: File, partnerCode: String, slug: String) {
+        runCatching { deniedFile(dir, partnerCode, slug).delete() }
+    }
 }
