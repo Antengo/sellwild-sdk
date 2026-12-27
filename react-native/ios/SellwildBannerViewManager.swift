@@ -94,12 +94,23 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
         // refresh of the rendered ad is driven by the SDK's internal
         // timer, not by JS re-renders.
         let stackStr = (adStack as String?) ?? ""
-        let key = "\(sizeStr)|\(zid)|\(stackStr)"
-        if lastAppliedKey == key, lastAppliedConfig?.isEqual(cfgMap) == true { return }
+        let key = Self.placementKey(size: sizeStr, zoneId: zid, adStack: stackStr, config: cfgMap)
+        let samePlacement = lastAppliedKey == key
+        if samePlacement, lastAppliedConfig?.isEqual(cfgMap) == true { return }
         lastAppliedKey = key
         lastAppliedConfig = cfgMap.copy() as? NSDictionary
 
         let sellwildConfig = Self.configFromMap(cfgMap)
+
+        // Same placement (partner, slug, zone, size, ad stack) and only other
+        // settings changed, such as the reader's location arriving: keep the
+        // view and the ad it shows. The new settings apply from its next
+        // request. Rebuilding here threw the ad away and ran a new auction.
+        if samePlacement, let existing = adView {
+            existing.config = sellwildConfig
+            SellwildPrebidMobile.bootstrap(with: sellwildConfig)
+            return
+        }
 
         // Tear down any previous ad view; SellwildAdView itself does not
         // support adUnitId reassignment after load.
@@ -152,6 +163,16 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
 
     func sellwildAdView(_ adView: SellwildAdView, didRenderWithSize size: CGSize) {
         onAdResize?(["width": size.width, "height": size.height])
+    }
+
+    /// What makes this banner a different placement, so the ad view has to be
+    /// built again: partner, slug, zone, size and ad stack.
+    static func placementKey(size: String, zoneId: String, adStack: String, config: NSDictionary) -> String {
+        let partner = (config["partnerCode"] as? String) ?? ""
+        let slug = (config["slug"] as? String)
+            ?? ((config["remote"] as? [String: Any])?["SLUG"] as? String)
+            ?? ""
+        return "\(size)|\(zoneId)|\(adStack)|\(partner)|\(slug)"
     }
 
     // MARK: Config marshalling

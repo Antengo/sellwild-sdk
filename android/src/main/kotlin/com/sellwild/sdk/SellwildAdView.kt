@@ -303,6 +303,23 @@ open class SellwildAdView @JvmOverloads constructor(
     }
 
     /**
+     * Replace the config of a view that is already set up, without asking for
+     * an ad: the one on screen stays and the refresh cadence carries on. The
+     * new settings apply from the next request. For a different zone or size,
+     * call [setup] and [load] instead. Does nothing before [setup].
+     */
+    fun updateConfig(config: SellwildConfig) {
+        if (!::config.isInitialized) return
+        this.config = config
+        SellwildEventQueue.shared(context).apply {
+            enabled = SellwildEvents.isEnabled(config.remoteJson)
+            partnerCode = config.partnerCode
+        }
+        // Cheap after the first call; applies changed app-wide values (location).
+        SellwildPrebidMobile.bootstrap(context, config)
+    }
+
+    /**
      * Run the ad path for the resolved stack and load an ad. Safe to call
      * multiple times; each call triggers a fresh load.
      */
