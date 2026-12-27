@@ -52,7 +52,8 @@ internal class RnSellwildAdView(context: Context) : SellwildAdView(context) {
  *     Only the fields the native ad path reads are required:
  *       partnerCode, appBundleId, appStoreUrl, gamTag, debug,
  *       adRefreshMax, adRefreshMaxMobile, adRefreshIntervalMs,
- *       prebidServer (object), remote (object).
+ *       prebidServer (object), remote (object). The failed-auction cap and
+ *       the app categories are read from `remote`.
  *   - size: string — "320x50", "300x250", "728x90", "300x600", "160x600".
  *   - zoneId: string — Sellwild zone tag, e.g. "43".
  *
@@ -258,13 +259,20 @@ class SellwildBannerViewManager : SimpleViewManager<SellwildAdView>() {
             val adRefreshMaxMobile = if (map.hasKey("adRefreshMaxMobile")) map.getInt("adRefreshMaxMobile") else 0
             val adRefreshIntervalMs = if (map.hasKey("adRefreshIntervalMs")) map.getDouble("adRefreshIntervalMs").toLong() else 30_000L
 
-            val remoteJson = if (map.hasKey("remote") && !map.isNull("remote")) {
+            val remote = if (map.hasKey("remote") && !map.isNull("remote")) {
                 // Cast: on RN 0.76+ toHashMap() returns HashMap<String, Any>, which Kotlin
                 // won't pass to JSONObject(Map) without one.
-                JSONObject(map.getMap("remote")!!.toHashMap() as Map<*, *>).toString()
+                JSONObject(map.getMap("remote")!!.toHashMap() as Map<*, *>)
             } else {
                 null
             }
+            val remoteJson = remote?.toString()
+            // Settings the JS payload has no field for are read from the raw
+            // CDN payload with the SDK's own decoder, as the feed bridge does.
+            // Without them the banner used the built-in defaults whatever the
+            // remote config said.
+            val defaults = SellwildConfig(partnerCode = partnerCode ?: "")
+            val fromRemote = remote?.let { com.sellwild.sdk.SellwildSDK.apply(it, defaults) } ?: defaults
 
             val growthCode = if (map.hasKey("growthCode") && !map.isNull("growthCode")) {
                 val gc = map.getMap("growthCode")!!
@@ -317,6 +325,8 @@ class SellwildBannerViewManager : SimpleViewManager<SellwildAdView>() {
                 adRefreshMax = adRefreshMax,
                 adRefreshMaxMobile = adRefreshMaxMobile,
                 adRefreshIntervalMs = adRefreshIntervalMs,
+                maxFailedAuctions = fromRemote.maxFailedAuctions,
+                iabCats = fromRemote.iabCats,
                 remoteJson = remoteJson,
                 growthCode = growthCode,
                 localizedListings = localizedListings,
