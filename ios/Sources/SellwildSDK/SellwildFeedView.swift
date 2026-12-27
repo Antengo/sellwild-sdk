@@ -889,6 +889,9 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
             // GPID; the same row again (a reload) changes nothing.
             if boundRow != row {
                 boundRow = row
+                adView?.bannerPosition = SellwildAdRules.bannerPosition(
+                    enabled: SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos), rowIndex: row
+                )
                 adView?.beginNewPlacement(gpid: gpid)
             }
             // Refresh the fallback content if it's currently showing.
@@ -918,6 +921,9 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         // Inject the feed-computed GPID (base, or base#n when the base repeats on
         // this screen). nil ⇒ the ad view auto-resolves the bare base from config.
         ad.gpidOverride = gpid
+        ad.bannerPosition = SellwildAdRules.bannerPosition(
+            enabled: SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos), rowIndex: row
+        )
         ad.translatesAutoresizingMaskIntoConstraints = false
         ad.delegate = self
         contentView.addSubview(ad)

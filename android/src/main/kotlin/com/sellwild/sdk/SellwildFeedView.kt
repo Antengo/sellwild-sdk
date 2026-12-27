@@ -536,9 +536,9 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // MREC can house-backfill with a full-width listing card (same as
                 // organic listings) when no CMS image is set; a 320x50 banner is
                 // too small for a card, so it gets none.
-                is Row.GamAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard)
-                is Row.DirectAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard)
-                is Row.Banner -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, null, ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard)
+                is Row.GamAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position)
+                is Row.DirectAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position)
+                is Row.Banner -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, null, ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position)
             }
         }
     }
@@ -814,6 +814,8 @@ open class SellwildFeedView @JvmOverloads constructor(
         // pixel-identical, and it grows the row to its natural height.
         private val fallbackCard = ListingCardView(context)
         private var boundZoneId: String? = null
+        // The feed row this view last showed, to tell a new row from a rebind.
+        private var boundRow: Int? = null
         private var config: SellwildConfig? = null
         private var houseListing: SellwildListing? = null
         // A CMS house IMAGE renders in-slot via the ad view (MREC), so when one is
@@ -850,6 +852,7 @@ open class SellwildFeedView @JvmOverloads constructor(
             onListingTap: (SellwildListing) -> Unit,
             onRowResize: () -> Unit,
             surfaceGuard: SellwildFirstAdViewedGuard,
+            row: Int,
         ) {
             this.config = config
             this.houseListing = houseListing
@@ -861,17 +864,25 @@ open class SellwildFeedView @JvmOverloads constructor(
 
             if (boundZoneId == zoneId && adView != null) {
                 // Reused for the same zone: keep the ad view (and its refresh
-                // cadence). Keep gpidOverride current — the same zone can carry a
-                // different occurrence suffix at a different feed position (the
-                // in-flight creative's imp-ext is not rebuilt on reuse). Refresh
-                // the fallback content if it's currently showing.
-                adView?.gpidOverride = gpid
+                // cadence). For another row of that zone, the row gets its own
+                // refresh cap and GPID; the same row again (a rebind) changes
+                // nothing. Refresh the fallback content if it's currently showing.
+                if (boundRow != row) {
+                    boundRow = row
+                    adView?.bannerPosition = SellwildAdRules.bannerPosition(
+                        SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_BANNER_POS), row,
+                    )
+                    adView?.beginNewPlacement(gpid)
+                } else {
+                    adView?.gpidOverride = gpid
+                }
                 if (fallbackCard.visibility == VISIBLE) {
                     houseListing?.let { fallbackCard.bind(config, it) { l -> onListingTap(l) } }
                 }
                 return
             }
             boundZoneId = zoneId
+            boundRow = row
             // Destroy the outgoing ad view before replacing it. This holder is
             // being rebound to a DIFFERENT zone, so the old view is finished —
             // without destroy() its refresh Handler keeps auctioning/impressing
@@ -895,6 +906,9 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // Inject the feed-computed GPID (base, or base#n for a shared
                 // base) before setup() so the prebidOnly imp-ext picks it up.
                 gpidOverride = gpid
+                bannerPosition = SellwildAdRules.bannerPosition(
+                    SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_BANNER_POS), row,
+                )
                 listener = object : SellwildAdView.Listener {
                     override fun onAdLoaded(adView: SellwildAdView) {
                         // Paid creative filled — show the ad slot (shrink the row
@@ -943,6 +957,7 @@ open class SellwildFeedView @JvmOverloads constructor(
             }
             adView = null
             boundZoneId = null
+            boundRow = null
         }
 
         /** Show the fixed MREC ad slot (paid creative or in-slot house image). */

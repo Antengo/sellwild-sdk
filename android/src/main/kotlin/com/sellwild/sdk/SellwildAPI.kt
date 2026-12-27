@@ -267,6 +267,8 @@ data class SellwildEvent(
     val event: String,
     val action: String? = null,
     val label: String? = null,
+    /** A price in USD. On `adRenderSucceeded` it is the winning bid's CPM, as on web. */
+    val amount: Double? = null,
     /**
      * Free-form passthrough bag that lands in BigQuery. The queue stamps
      * `platform` + `sdkVersion` here at flush time; any caller-supplied keys are
@@ -333,6 +335,7 @@ class SellwildEventQueue(context: Context) {
                         put("event", e.event)
                         e.action?.let { put("action", it) }
                         e.label?.let { put("label", it) }
+                        e.amount?.takeIf { it.isFinite() }?.let { put("amount", it) }
                         put("uid", e.uid)
                         put("createdTime", e.createdTime)
                         // Stamp the analytics attributes bag ONCE. The events
@@ -386,9 +389,20 @@ class SellwildEventQueue(context: Context) {
      * Fire-and-forget: queue one event for the next batch (see [SellwildEventBatcher]).
      * Mirrors iOS `SellwildAPIClient.sendEvent` — call sites don't need their own scope.
      */
-    fun track(event: String, action: String? = null, label: String? = null) {
+    @JvmOverloads
+    fun track(
+        event: String,
+        action: String? = null,
+        label: String? = null,
+        amount: Double? = null,
+        attributes: Map<String, Any?>? = null,
+    ) {
         if (!enabled) return
-        batcher.track(SellwildEvent(event = event, action = action, label = label, uid = uid))
+        batcher.track(
+            SellwildEvent(
+                event = event, action = action, label = label, amount = amount, attributes = attributes, uid = uid,
+            ),
+        )
     }
 
     /** Send what's queued when the app goes to the background. App state is main thread only. */

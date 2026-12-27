@@ -152,6 +152,13 @@ open class SellwildAdView @JvmOverloads constructor(
     var gpidOverride: String? = null
 
     /**
+     * OpenRTB `banner.pos` for this placement (1 above the fold, 3 below), or
+     * null to send none. The feed sets it per row when `MOBILE_BANNER_POS` is
+     * on; set before [setup]. Only the Prebid-rendered stack sends it.
+     */
+    internal var bannerPosition: Int? = null
+
+    /**
      * A listing the feed supplies as house-ad backfill when no CMS house image
      * (`HOUSE_AD_IMAGE`) is configured. Rendered only in the MREC slot — a
      * 320x50 banner is too small for a card. See [SellwildHouseAd].
@@ -181,6 +188,22 @@ open class SellwildAdView @JvmOverloads constructor(
     // reattach should keep it (so its viewability tracker can fire the
     // impression/burl) rather than discard it with a fresh auction.
     private var prebidHasRenderedCreative = false
+
+    // When this slot last rendered an ad (SystemClock.elapsedRealtime). An old
+    // one restarts the refresh cap: see restartRefreshBudgetIfStale.
+    private var lastRenderAtMs: Long? = null
+    // MOBILE_RENDER_RETRY: the one new request after a render failure.
+    private var renderRetryHandler: Handler? = null
+    private var renderRetryInFlight = false
+    // Bidder of the creative on screen, sent with its click.
+    private var renderedBidder: String? = null
+    // MOBILE_LAZY_FIRST_LOAD: the first request waits for the slot to come near
+    // the screen.
+    private var firstLoadStarted = false
+    private var lazyLoadPending = false
+    private var lazyWatching = false
+    private val lazyScrollListener = android.view.ViewTreeObserver.OnScrollChangedListener { checkLazyLoad() }
+    private val lazyLayoutListener = android.view.ViewTreeObserver.OnGlobalLayoutListener { checkLazyLoad() }
 
     // Boltive ad-quality monitor (remote-gated, default off). See SellwildBoltive.
     private val boltive = SellwildBoltiveController()
@@ -294,6 +317,7 @@ open class SellwildAdView @JvmOverloads constructor(
             return
         }
         onForeground = null
+        if (defersFirstLoad()) return
         // Idempotent — first call wins, the rest are cheap.
         SellwildPrebidMobile.bootstrap(context, config)
 
@@ -319,6 +343,91 @@ open class SellwildAdView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * The feed moved this view to another row of the same zone (a reused
+     * holder). The refresh cap is per placement, so the new row starts with a
+     * full one, its own GPID on the wire, and a clean failure streak. The ad on
+     * screen stays and the refresh cadence carries on: nothing new is requested
+     * unless this view had stopped (cap spent, or too many failed auctions), in
+     * which case the new row would otherwise never get an ad of its own. With
+     * refresh off (cap 0) nothing changes. Same as iOS `beginNewPlacement`.
+     */
+    internal fun beginNewPlacement(gpid: String?) {
+        gpidOverride = gpid
+        if (!::config.isInitialized || effectiveRefreshMax <= 0 || nativeEnabled) return
+        when (resolvedAdStack) {
+            SellwildAdStack.PREBID_ONLY -> {
+                val banner = prebidBanner ?: return
+                SellwildGpid.impExtJson(effectiveGpid)?.let { banner.setImpOrtbConfig(it) }
+                applyBannerPosition(banner)
+                val hadStopped = !hasPrebidRefreshBudget ||
+                    reachedFailedAuctionCap(prebidFailedAuctions, config.maxFailedAuctions)
+                prebidRefreshCount = 0
+                prebidFailedAuctions = 0
+                // Paused (detached, or by the host): resume() asks when it is back.
+                val waiting = isPaused || isPausedForDetach || needsReloadOnResume || lazyLoadPending
+                if (SellwildAdRules.asksAgainOnNewPlacement(hadStopped, waiting)) requestPrebidRefresh()
+            }
+            SellwildAdStack.BOTH, SellwildAdStack.GAM_ONLY -> {
+                val hadStopped = refreshCount >= effectiveRefreshMax
+                refreshCount = 0
+                if (SellwildAdRules.asksAgainOnNewPlacement(hadStopped, isPaused || isPausedForDetach)) {
+                    scheduleRefresh()
+                }
+            }
+        }
+    }
+
+    // ── Lazy first load (MOBILE_LAZY_FIRST_LOAD, default OFF) ────────────────
+    // Hold the first request until the slot is within about one screen of the
+    // visible area, so a slot far down a long page does not ask for an ad the
+    // reader may never reach. Off: load() asks at once, as before.
+
+    /** True when load() must wait: the switch is on and the slot is far away. */
+    private fun defersFirstLoad(): Boolean {
+        if (firstLoadStarted) return false
+        if (!SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_LAZY_FIRST_LOAD) || isNearScreen()) {
+            firstLoadStarted = true
+            lazyLoadPending = false
+            stopLazyWatch()
+            return false
+        }
+        lazyLoadPending = true
+        startLazyWatch()
+        return true
+    }
+
+    /** Laid out and within one screen of the visible area. */
+    private fun isNearScreen(): Boolean {
+        if (!isAttachedToWindow || !isLaidOut) return false
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        return SellwildAdRules.isNearViewport(
+            top = location[1],
+            bottom = location[1] + height,
+            screenHeight = resources.displayMetrics.heightPixels,
+        )
+    }
+
+    private fun startLazyWatch() {
+        if (lazyWatching || !isAttachedToWindow) return
+        lazyWatching = true
+        viewTreeObserver.addOnScrollChangedListener(lazyScrollListener)
+        viewTreeObserver.addOnGlobalLayoutListener(lazyLayoutListener)
+    }
+
+    private fun stopLazyWatch() {
+        if (!lazyWatching) return
+        lazyWatching = false
+        viewTreeObserver.removeOnScrollChangedListener(lazyScrollListener)
+        viewTreeObserver.removeOnGlobalLayoutListener(lazyLayoutListener)
+    }
+
+    private fun checkLazyLoad() {
+        if (!lazyLoadPending || isPaused) return
+        if (isNearScreen()) load()
+    }
+
     fun pause() {
         // Paused mid cold-start wait → the pending first auction is cancelled;
         // flag it so resume() re-issues load() instead of only restarting refresh.
@@ -330,6 +439,7 @@ open class SellwildAdView @JvmOverloads constructor(
         prebidWaitHandler?.removeCallbacksAndMessages(null)
         prebidWaitHandler = null
         prebidWaitAttempts = 0
+        renderRetryHandler?.removeCallbacksAndMessages(null)
         bannerView?.pause()
         prebidBanner?.stopRefresh()
     }
@@ -350,6 +460,15 @@ open class SellwildAdView @JvmOverloads constructor(
             load() // the first auction never completed (paused mid cold-start)
             return
         }
+        if (lazyLoadPending) {
+            // The first request has not been made yet: keep waiting for the slot
+            // to come near the screen.
+            startLazyWatch()
+            checkLazyLoad()
+            return
+        }
+        // The resume below asks again when the cap has room, so only reset it.
+        restartRefreshBudgetIfStale(requestIfStopped = false)
         bannerView?.resume()
         // Restart the refresh cadence paused by pause(): our timer on the GAM
         // path. On prebidOnly, setting the delay alone doesn't re-arm — pause()'s
@@ -381,7 +500,47 @@ open class SellwildAdView @JvmOverloads constructor(
                     } else {
                         prebidBanner?.loadAd()
                     }
+                } else {
+                    retryNoFillOnReattach()
                 }
+        }
+    }
+
+    /**
+     * MOBILE_RETRY_NOFILL_ON_REATTACH (default OFF): with refresh off, a slot
+     * whose request left it without an ad asks once more each time it comes
+     * back on screen. No timer: one request per reattach.
+     */
+    private fun retryNoFillOnReattach() {
+        if (!::config.isInitialized || nativeEnabled || resolvedAdStack != SellwildAdStack.PREBID_ONLY) return
+        val enabled = SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_RETRY_NOFILL_ON_REATTACH)
+        if (!SellwildAdRules.retriesNoFillOnReattach(enabled, effectiveRefreshMax, prebidSlotFailed)) return
+        prebidSlotFailed = false
+        requestPrebidRefresh()
+    }
+
+    /**
+     * MOBILE_REFRESH_BUDGET_RESET_MINUTES (default 0 = off): when this slot's
+     * last render is older than that, its refresh cap starts again. Called when
+     * the slot comes back on screen and when the app returns to the front.
+     * [requestIfStopped]: also ask for an ad now if the cap had been spent.
+     */
+    private fun restartRefreshBudgetIfStale(requestIfStopped: Boolean) {
+        if (!::config.isInitialized || effectiveRefreshMax <= 0 || nativeEnabled) return
+        val resetMs = SellwildAdRules.refreshBudgetResetMs(config.remoteJson)
+        if (!SellwildAdRules.budgetResets(resetMs, lastRenderAtMs, android.os.SystemClock.elapsedRealtime())) return
+        lastRenderAtMs = null // once per render
+        when (resolvedAdStack) {
+            SellwildAdStack.PREBID_ONLY -> {
+                val hadStopped = !hasPrebidRefreshBudget
+                prebidRefreshCount = 0
+                if (hadStopped && requestIfStopped) requestPrebidRefresh()
+            }
+            SellwildAdStack.BOTH, SellwildAdStack.GAM_ONLY -> {
+                val hadStopped = refreshCount >= effectiveRefreshMax
+                refreshCount = 0
+                if (hadStopped && requestIfStopped) scheduleRefresh()
+            }
         }
     }
 
@@ -461,6 +620,11 @@ open class SellwildAdView @JvmOverloads constructor(
         }
 
         override fun onAppForegrounded() {
+            // A held request below asks by itself; otherwise ask here, but only
+            // for a slot that is on screen and running.
+            restartRefreshBudgetIfStale(
+                requestIfStopped = onForeground == null && isAttachedToWindow && !isPaused,
+            )
             val action = onForeground ?: return
             onForeground = null
             when (action) {
@@ -541,6 +705,7 @@ open class SellwildAdView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         stopLayoutSelfHeal()
+        stopLazyWatch()
         if (pausesRefreshWhenDetached && !isPausedForDetach) {
             isPausedForDetach = true
             pause()
@@ -553,10 +718,15 @@ open class SellwildAdView @JvmOverloads constructor(
         if (pausesRefreshWhenDetached && isPausedForDetach) {
             isPausedForDetach = false
             resume()
+        } else if (lazyLoadPending) {
+            startLazyWatch()
+            post { checkLazyLoad() } // after this attach's layout pass
         } else if (!pausesRefreshWhenDetached) {
             // Refresh isn't paused while detached, so no resume() runs on the way
             // back. A slot the failed-auction cap stopped still starts again here.
+            restartRefreshBudgetIfStale(requestIfStopped = true)
             restartAfterFailedAuctionStop()
+            retryNoFillOnReattach()
         }
     }
 
@@ -610,6 +780,8 @@ open class SellwildAdView @JvmOverloads constructor(
 
     fun destroy() {
         SellwildAppState.shared.remove(appStateListener)
+        stopLazyWatch()
+        lazyLoadPending = false
         pause()
         boltive.stop()
         bannerView?.destroy()
@@ -877,6 +1049,7 @@ open class SellwildAdView @JvmOverloads constructor(
             // BannerView exposes setImpOrtbConfig(String) in fork 3.3.2.
             SellwildGpid.impExtJson(effectiveGpid)?.let { setImpOrtbConfig(it) }
         }
+        applyBannerPosition(prebid)
         prebidBanner = prebid
 
         // Reserve the widest/tallest size the auction may return so a wider/
@@ -889,6 +1062,17 @@ open class SellwildAdView @JvmOverloads constructor(
         val heightPx = (bound.height * dp).toInt()
         addView(prebid, LayoutParams(widthPx, heightPx))
         return prebid
+    }
+
+    /** Send `banner.pos` when the feed supplied one (MOBILE_BANNER_POS); else leave it unset. */
+    private fun applyBannerPosition(banner: PrebidBannerView) {
+        when (bannerPosition) {
+            SellwildAdRules.POS_ABOVE_THE_FOLD ->
+                banner.setAdPosition(com.sellwild.prebid.rendering.models.AdPosition.ABOVE_THE_FOLD)
+            SellwildAdRules.POS_BELOW_THE_FOLD ->
+                banner.setAdPosition(com.sellwild.prebid.rendering.models.AdPosition.BELOW_THE_FOLD)
+            else -> Unit
+        }
     }
 
     /**
@@ -931,6 +1115,7 @@ open class SellwildAdView @JvmOverloads constructor(
         prebidFailedAuctions = 0
         prebidHasRenderedCreative = false
         prebidSlotFailed = false
+        renderRetryInFlight = false
         prebid.loadAd()
     }
 
@@ -1020,9 +1205,17 @@ open class SellwildAdView @JvmOverloads constructor(
      * flush) but no label, matching the web widget's payload, and is deduped by
      * [firstAdViewedGuard] so it lands once per surface mount even across refreshes.
      */
-    private fun emitAdRender() {
+    private fun emitAdRender(bidder: String? = null, cpm: Double? = null, widthDp: Int = 0, heightDp: Int = 0) {
         val q = SellwildEventQueue.shared(context)
-        q.track("adRenderSucceeded", label = zoneId.orEmpty())
+        // Bidder, bid CPM and size where Prebid drew the ad and so knows the
+        // winner — the same fields the web widget sends.
+        q.track(
+            "adRenderSucceeded",
+            action = bidder,
+            label = zoneId.orEmpty(),
+            amount = cpm?.takeIf { it > 0 },
+            attributes = if (widthDp > 0 && heightDp > 0) mapOf("size" to "${widthDp}x$heightDp") else null,
+        )
         firstAdViewedGuard.fireOnce {
             q.track("firstAdViewed")
             android.util.Log.d(
@@ -1099,6 +1292,7 @@ open class SellwildAdView @JvmOverloads constructor(
             // (e.g. a 320x50 win in a 300x250 request) resize the host slot.
             self.bannerView?.adSize?.let { self.listener?.onAdResize(self, it.width, it.height) }
             self.listener?.onAdImpression(self, self.zoneId.orEmpty())
+            self.lastRenderAtMs = android.os.SystemClock.elapsedRealtime()
             self.emitAdRender()
             // GAM path: Boltive reads advertiser/creative/line item from the GMA
             // ResponseInfo itself.
@@ -1147,6 +1341,8 @@ open class SellwildAdView @JvmOverloads constructor(
             if (self.config.debug) android.util.Log.d("SellwildAdView", "[prebidOnly] rendered — zone ${self.zoneId.orEmpty()}")
             self.prebidFailedAuctions = 0
             self.prebidSlotFailed = false
+            self.renderRetryInFlight = false
+            self.lastRenderAtMs = android.os.SystemClock.elapsedRealtime()
             if (self.onForeground == OnForeground.REFILL) self.onForeground = null // filled meanwhile
             self.prebidHasRenderedCreative = true
             // Visible again after a Boltive block (handleBoltiveBlock hides it).
@@ -1178,7 +1374,8 @@ open class SellwildAdView @JvmOverloads constructor(
             self.tightenPrebidSlot(w, h)
             self.listener?.onAdResize(self, w, h)
             self.listener?.onAdImpression(self, self.zoneId.orEmpty())
-            self.emitAdRender()
+            self.renderedBidder = bidder
+            self.emitAdRender(bidder, response?.winningBid?.price, w, h)
             bannerView?.let { pb ->
                 val bid = response?.winningBid
                 self.monitorWithBoltive(
@@ -1208,7 +1405,10 @@ open class SellwildAdView @JvmOverloads constructor(
             // Stop refreshing after maxFailedAuctions failed auctions in a row.
             // Prebid arms the next refresh before calling this listener, so
             // stopRefresh() here cancels it. A reattach or load() starts again.
-            if (isFailedAuction(exception?.message)) {
+            val auctionFailed = isFailedAuction(exception?.message)
+            val wasRetry = self.renderRetryInFlight
+            self.renderRetryInFlight = false
+            if (auctionFailed) {
                 self.prebidFailedAuctions++
                 if (reachedFailedAuctionCap(self.prebidFailedAuctions, self.config.maxFailedAuctions)) {
                     if (self.config.debug) android.util.Log.d("SellwildAdView", "[prebidOnly] ${self.prebidFailedAuctions} failed auctions in a row — refresh stopped, zone ${self.zoneId.orEmpty()}")
@@ -1216,6 +1416,7 @@ open class SellwildAdView @JvmOverloads constructor(
                 }
             }
             self.prebidSlotFailed = true
+            self.scheduleRenderRetry(auctionFailed, wasRetry)
             if (self.isInBackground) self.holdPrebidRefill()
             self.listener?.onAdFailed(self, exception?.message ?: "Prebid ad failed")
             SellwildEventQueue.shared(self.context).track("adError", action = exception?.message, label = self.zoneId.orEmpty())
@@ -1225,10 +1426,38 @@ open class SellwildAdView @JvmOverloads constructor(
         override fun onAdClicked(bannerView: PrebidBannerView?) {
             val self = this@SellwildAdView
             self.listener?.onAdClicked(self)
-            SellwildEventQueue.shared(self.context).track("click", label = self.zoneId.orEmpty())
+            SellwildEventQueue.shared(self.context).track("click", action = self.renderedBidder, label = self.zoneId.orEmpty())
         }
 
         override fun onAdClosed(bannerView: PrebidBannerView?) {}
+    }
+
+    /**
+     * MOBILE_RENDER_RETRY (default OFF): a won creative failed to render, so
+     * ask once more about a second later. One retry per failure: if the retry
+     * fails to render too, the slot waits for its normal refresh.
+     */
+    private fun scheduleRenderRetry(auctionFailed: Boolean, wasRetry: Boolean) {
+        val retries = SellwildAdRules.retriesAfterRenderFailure(
+            enabled = SellwildAdRules.flag(config.remoteJson, SellwildAdRules.KEY_RENDER_RETRY),
+            auctionFailed = auctionFailed,
+            wasRetry = wasRetry,
+            attached = isAttachedToWindow,
+            paused = isPaused,
+            inBackground = SellwildAppState.shared.isBackground,
+            refreshMax = effectiveRefreshMax,
+            hasRefreshBudget = hasPrebidRefreshBudget,
+        )
+        if (!retries) return
+        val handler = renderRetryHandler ?: Handler(Looper.getMainLooper()).also { renderRetryHandler = it }
+        handler.removeCallbacksAndMessages(null)
+        handler.postDelayed({
+            // Still on screen, running and in front a second later.
+            if (isAttachedToWindow && !isPaused && !SellwildAppState.shared.isBackground) {
+                renderRetryInFlight = true
+                prebidBanner?.loadAd()
+            }
+        }, SellwildAdRules.RENDER_RETRY_DELAY_MS)
     }
 
     private fun scheduleRefresh() {
