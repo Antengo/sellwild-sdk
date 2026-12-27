@@ -1,0 +1,90 @@
+name: Release check (React Native scratch app)
+
+# The React Native check from RELEASING.md, run on the published npm
+# packages: a fresh app from the current React Native CLI installs
+# @sellwild/react-native-sdk and builds on both platforms. Run it by hand
+# after publishing to npm. It also runs on a pull request that changes the
+# check itself, against the version in react-native/package.json, which must
+# already be published.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published SDK version, for example 1.13.0
+        required: true
+      react_native:
+        description: React Native version for the scratch app
+        required: false
+        default: latest
+  pull_request:
+    paths:
+      - .github/workflows/release-check-react-native.yml
+      - release-checks/react-native/**
+
+permissions:
+  contents: read
+
+env:
+  APP_NAME: ScratchApp
+  INPUT_VERSION: ${{ inputs.version }}
+  INPUT_RN: ${{ inputs.react_native || 'latest' }}
+
+jobs:
+  android:
+    name: scratch app (android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Create the app and install the published package
+        run: bash release-checks/react-native/create-app.sh
+      - name: Build Android
+        working-directory: scratch/ScratchApp/android
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+  ios:
+    name: scratch app (ios)
+    # After Android, not beside it: GitHub starts few macOS jobs at a time and
+    # cancels one that waits 15 minutes for a runner. CI's own macOS jobs are
+    # usually done by the time Android is.
+    needs: android
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create the app and install the published package
+        run: bash release-checks/react-native/create-app.sh
+      - run: pod install --repo-update
+        working-directory: scratch/ScratchApp/ios
+      - name: The released pods were installed
+        working-directory: scratch/ScratchApp/ios
+        run: |
+          grep -E "^  - SellwildSDK \(" Podfile.lock
+          grep -E "^  - SellwildSDK-RN \(" Podfile.lock
+      - name: Build iOS
+        working-directory: scratch/ScratchApp/ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace ScratchApp.xcworkspace \
+            -scheme ScratchApp \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO | tee build.log | tail -n 300
+          errors=$(grep -c ' error: ' build.log || true)
+          echo "errors: $errors"
+          test "$errors" -eq 0
