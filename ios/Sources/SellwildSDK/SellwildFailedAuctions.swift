@@ -21,4 +21,11 @@ enum SellwildFailedAuctions {
     static func reachedCap(_ failures: Int, max: Int) -> Bool {
         max > 0 && failures >= max
     }
+
+    /// Whether a slot coming back on screen asks for an ad again: only one the
+    /// cap stopped, and only while its refresh cap still has room. A slot that
+    /// is still refreshing needs nothing, and a spent one keeps its last ad.
+    static func restartsOnReattach(stoppedByFailures: Bool, hasRefreshBudget: Bool) -> Bool {
+        stoppedByFailures && hasRefreshBudget
+    }
 }

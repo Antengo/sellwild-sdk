@@ -492,6 +492,19 @@ open class SellwildAdView @JvmOverloads constructor(
         if (!isPaused && onForeground == null) onForeground = OnForeground.REFILL
     }
 
+    /**
+     * A reattach is a new chance to fill: if the failed-auction cap stopped this
+     * slot, clear the streak and ask again. Does nothing for a slot that is
+     * still refreshing, or whose refresh cap is spent.
+     */
+    private fun restartAfterFailedAuctionStop() {
+        if (!::config.isInitialized || nativeEnabled) return
+        val stopped = reachedFailedAuctionCap(prebidFailedAuctions, config.maxFailedAuctions)
+        if (!restartsOnReattach(stopped, hasPrebidRefreshBudget)) return
+        prebidFailedAuctions = 0
+        requestPrebidRefresh()
+    }
+
     private fun requestPrebidRefresh() {
         if (isInBackground) holdPrebidRefill() else prebidBanner?.loadAd()
     }
@@ -537,6 +550,10 @@ open class SellwildAdView @JvmOverloads constructor(
         if (pausesRefreshWhenDetached && isPausedForDetach) {
             isPausedForDetach = false
             resume()
+        } else if (!pausesRefreshWhenDetached) {
+            // Refresh isn't paused while detached, so no resume() runs on the way
+            // back. A slot the failed-auction cap stopped still starts again here.
+            restartAfterFailedAuctionStop()
         }
     }
 
@@ -1294,3 +1311,11 @@ internal fun isFailedAuction(message: String?): Boolean {
 
 /** True once [failures] in a row reach [max]. A max of 0 or less never caps. */
 internal fun reachedFailedAuctionCap(failures: Int, max: Int): Boolean = max > 0 && failures >= max
+
+/**
+ * Whether a slot coming back on screen asks for an ad again: only one the
+ * failed-auction cap stopped, and only while its refresh cap still has room. A
+ * slot that is still refreshing needs nothing, and a spent one keeps its last ad.
+ */
+internal fun restartsOnReattach(stoppedByFailures: Boolean, hasRefreshBudget: Boolean): Boolean =
+    stoppedByFailures && hasRefreshBudget
