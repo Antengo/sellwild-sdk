@@ -3,7 +3,10 @@ package com.sellwild.sdk
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,6 +87,12 @@ object SellwildSDK {
      * @param partnerCode The partner identifier provisioned by Sellwild.
      * @param slug The CMS slug for this app's config (e.g. `"acme-main"`).
      * @param timeoutMs Network timeout in milliseconds. Default `5000`.
+     * @param useCachedConfigFirst Default `false`. When `true` and a config is
+     *   saved from an earlier launch, return that one at once and download the
+     *   current one in the background. The download is saved and is what the
+     *   next `configure` call returns, so a change made by Sellwild reaches the
+     *   app one `configure` call later. With nothing saved yet, the call waits
+     *   for the download as usual.
      * @param overrides Optional lambda to override fields after the remote
      *   config is applied. Use this for app-controlled values (e.g.
      *   `appBundleId = context.packageName`).
@@ -92,14 +101,56 @@ object SellwildSDK {
         partnerCode: String,
         slug: String,
         timeoutMs: Int = 5000,
+        useCachedConfigFirst: Boolean = false,
         overrides: ((SellwildConfig) -> SellwildConfig)? = null,
     ): SellwildConfig = withContext(Dispatchers.IO) {
+        // Last-good-config cache lives in the app's private files dir. No
+        // Context (init provider didn't run) → no caching, silently.
+        val cacheDir = runCatching {
+            appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
+        }.getOrNull()
+
+        val saved = if (useCachedConfigFirst) savedConfig(partnerCode, slug, cacheDir) else null
+        var config = if (saved != null) {
+            // Bring the saved copy up to date for the next configure() call.
+            refreshScope.launch {
+                val fetched = fetch(partnerCode, slug, timeoutMs)
+                resolveConfig(partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied)
+            }
+            saved
+        } else {
+            val fetched = fetch(partnerCode, slug, timeoutMs)
+            // Fresh body when usable, else the cached one, else defaults — silent
+            // either way.
+            resolveConfig(partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied)
+        }
+
+        overrides?.let { config = it(config) }
+
+        // Pre-warm Prebid Mobile + GMA as soon as we have a config, matching iOS
+        // configure(). Idempotent (the first bootstrap initializes; later ones are
+        // cheap), so an explicit prewarm() or the first ad load is harmless. Posted
+        // to the main thread: SDK init and Targeting mutations are main-sensitive.
+        appContext?.let { ctx ->
+            val resolved = config
+            Handler(Looper.getMainLooper()).post { SellwildPrebidMobile.bootstrap(ctx, resolved) }
+        }
+        config
+    }
+
+    /** Runs the background download behind `useCachedConfigFirst`. */
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** What one request for the config file returned. */
+    private class Fetched(val body: String?, val gone: Boolean, val denied: Boolean)
+
+    private fun fetch(partnerCode: String, slug: String, timeoutMs: Int): Fetched {
         // Null on ANY failure: network error, timeout or non-2xx.
         // 404/410 = this config was removed (see GONE_STATUS_CODES). 403 may be
         // that or a passing refusal (see DENIED_ANSWERS_BEFORE_GONE).
         var gone = false
         var denied = false
-        val fetchedBody = runCatching {
+        val body = runCatching {
             val url = URL("https://widget.sellwild.com/app/$partnerCode/$slug.json")
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
@@ -123,28 +174,17 @@ object SellwildSDK {
                 else -> null
             }
         }.getOrNull()
+        return Fetched(body, gone, denied)
+    }
 
-        // Last-good-config cache lives in the app's private files dir. No
-        // Context (init provider didn't run) → no caching, silently.
-        val cacheDir = runCatching {
-            appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
-        }.getOrNull()
-
-        // Fresh body when usable, else the cached one, else defaults — silent
-        // either way.
-        var config = resolveConfig(partnerCode, slug, fetchedBody, cacheDir, gone, denied)
-
-        overrides?.let { config = it(config) }
-
-        // Pre-warm Prebid Mobile + GMA as soon as we have a config, matching iOS
-        // configure(). Idempotent (the first bootstrap initializes; later ones are
-        // cheap), so an explicit prewarm() or the first ad load is harmless. Posted
-        // to the main thread: SDK init and Targeting mutations are main-sensitive.
-        appContext?.let { ctx ->
-            val resolved = config
-            Handler(Looper.getMainLooper()).post { SellwildPrebidMobile.bootstrap(ctx, resolved) }
-        }
-        config
+    /**
+     * The config saved by the last good download for this partner + slug,
+     * applied as a fresh one would be, or null when nothing usable is saved.
+     * Free of network and Context so it is unit-testable.
+     */
+    internal fun savedConfig(partnerCode: String, slug: String, cacheDir: File?): SellwildConfig? {
+        val body = cacheDir?.let { SellwildConfigCache.read(it, partnerCode, slug) } ?: return null
+        return applyBody(body, SellwildConfig(partnerCode = partnerCode))
     }
 
     /**

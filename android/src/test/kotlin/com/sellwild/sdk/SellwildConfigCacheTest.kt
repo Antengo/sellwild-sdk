@@ -234,6 +234,35 @@ class SellwildConfigCacheTest {
 
     // ── Removed config (404 / 410, or repeated 403) ──────────────────────────
 
+    // ── Saved config first (useCachedConfigFirst) ────────────────────────────
+
+    @Test
+    fun `savedConfig is null until a download succeeds`() {
+        val dir = cacheDir()
+        assertNull(SellwildSDK.savedConfig("example", "example-main", dir))
+        assertNull(SellwildSDK.savedConfig("example", "example-main", null))
+        SellwildSDK.resolveConfig("example", "example-main", null, dir)
+        assertNull(SellwildSDK.savedConfig("example", "example-main", dir))
+    }
+
+    @Test
+    fun `savedConfig is the last good download and follows the background one`() {
+        val dir = cacheDir()
+        SellwildSDK.resolveConfig("example", "example-main", body, dir)
+
+        assertEquals(body, SellwildSDK.savedConfig("example", "example-main", dir)?.remoteJson)
+        assertNull(SellwildSDK.savedConfig("example", "example-other", dir))
+
+        // The background download brings a new config: the next call gets it.
+        val newer = """{"MOBILE_ZID":["202"]}"""
+        SellwildSDK.resolveConfig("example", "example-main", newer, dir)
+        assertEquals(newer, SellwildSDK.savedConfig("example", "example-main", dir)?.remoteJson)
+
+        // And a removed one leaves nothing to return first.
+        SellwildSDK.resolveConfig("example", "example-main", null, dir, gone = true)
+        assertNull(SellwildSDK.savedConfig("example", "example-main", dir))
+    }
+
     @Test
     fun `one 403 keeps the saved config`() {
         val dir = cacheDir()

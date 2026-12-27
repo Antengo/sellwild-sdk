@@ -50,6 +50,12 @@ public enum SellwildSDK {
     ///   - partnerCode: The partner identifier provisioned by Sellwild.
     ///   - slug: The CMS slug for this app's config (e.g. `"acme-main"`).
     ///   - timeout: Network timeout in seconds. Default `5.0`.
+    ///   - useCachedConfigFirst: Default `false`. When `true` and a config is
+    ///     saved from an earlier launch, return that one at once and download
+    ///     the current one in the background. The download is saved and is
+    ///     what the next `configure` call returns, so a change made by
+    ///     Sellwild reaches the app one `configure` call later. With nothing
+    ///     saved yet, the call waits for the download as usual.
     ///   - overrides: Optional closure to override fields after the remote
     ///     config is applied. Use this for app-controlled values (e.g.
     ///     `appBundleId = Bundle.main.bundleIdentifier`).
@@ -57,14 +63,27 @@ public enum SellwildSDK {
         partnerCode: String,
         slug: String,
         timeout: TimeInterval = 5.0,
+        useCachedConfigFirst: Bool = false,
         overrides: ((inout SellwildConfig) -> Void)? = nil
     ) async -> SellwildConfig {
-        let outcome = await fetchRemotePayload(
-            partnerCode: partnerCode, slug: slug, timeout: timeout
-        )
-        var config = resolveConfig(
-            partnerCode: partnerCode, slug: slug, outcome: outcome
-        )
+        var config: SellwildConfig
+        if useCachedConfigFirst, let saved = savedConfig(partnerCode: partnerCode, slug: slug) {
+            config = saved
+            // Bring the saved copy up to date for the next configure() call.
+            Task.detached(priority: .utility) {
+                let outcome = await fetchRemotePayload(
+                    partnerCode: partnerCode, slug: slug, timeout: timeout
+                )
+                _ = resolveConfig(partnerCode: partnerCode, slug: slug, outcome: outcome)
+            }
+        } else {
+            let outcome = await fetchRemotePayload(
+                partnerCode: partnerCode, slug: slug, timeout: timeout
+            )
+            config = resolveConfig(
+                partnerCode: partnerCode, slug: slug, outcome: outcome
+            )
+        }
 
         overrides?(&config)
 
@@ -78,6 +97,22 @@ public enum SellwildSDK {
         // can resume off-main after the URLSession await above.
         await MainActor.run { SellwildPrebidMobile.bootstrap(with: config) }
 
+        return config
+    }
+
+    /// The config saved by the last good download for this partner + slug,
+    /// applied as a fresh one would be, or nil when nothing usable is saved.
+    /// Network-free; `cacheDirectory` is for tests.
+    static func savedConfig(
+        partnerCode: String,
+        slug: String,
+        cacheDirectory: URL? = nil
+    ) -> SellwildConfig? {
+        guard let data = SellwildConfigCache.load(
+            partnerCode: partnerCode, slug: slug, directory: cacheDirectory
+        ), let raw = SellwildConfigCache.jsonObject(data) else { return nil }
+        var config = apply(raw, to: SellwildConfig(partnerCode: partnerCode))
+        config.remoteJSON = data
         return config
     }
 

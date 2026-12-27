@@ -223,6 +223,49 @@ final class SellwildConfigCacheTests: XCTestCase {
         XCTAssertTrue(later.mobileZids.isEmpty)
     }
 
+    // MARK: Saved config first (useCachedConfigFirst)
+
+    func testSavedConfigIsNilUntilADownloadSucceeds() {
+        XCTAssertNil(SellwildSDK.savedConfig(partnerCode: "example", slug: "example-main", cacheDirectory: dir))
+        _ = SellwildSDK.resolveConfig(
+            partnerCode: "example", slug: "example-main", outcome: .failed, cacheDirectory: dir
+        )
+        XCTAssertNil(SellwildSDK.savedConfig(partnerCode: "example", slug: "example-main", cacheDirectory: dir))
+    }
+
+    func testSavedConfigIsTheLastGoodDownload() {
+        let body = payload(["MOBILE_ZID": ["101"]])
+        _ = SellwildSDK.resolveConfig(
+            partnerCode: "example", slug: "example-main", outcome: .payload(body), cacheDirectory: dir
+        )
+        let saved = SellwildSDK.savedConfig(partnerCode: "example", slug: "example-main", cacheDirectory: dir)
+        XCTAssertEqual(saved?.mobileZids, ["101"])
+        XCTAssertEqual(saved?.remoteJSON, body)
+        // Another slug has nothing saved.
+        XCTAssertNil(SellwildSDK.savedConfig(partnerCode: "example", slug: "example-other", cacheDirectory: dir))
+    }
+
+    func testSavedConfigFollowsTheBackgroundDownload() {
+        _ = SellwildSDK.resolveConfig(
+            partnerCode: "example", slug: "example-main",
+            outcome: .payload(payload(["MOBILE_ZID": ["101"]])), cacheDirectory: dir
+        )
+        // The background download brings a new config: the next call gets it.
+        _ = SellwildSDK.resolveConfig(
+            partnerCode: "example", slug: "example-main",
+            outcome: .payload(payload(["MOBILE_ZID": ["202"]])), cacheDirectory: dir
+        )
+        XCTAssertEqual(
+            SellwildSDK.savedConfig(partnerCode: "example", slug: "example-main", cacheDirectory: dir)?.mobileZids,
+            ["202"]
+        )
+        // And a removed one leaves nothing to return first.
+        _ = SellwildSDK.resolveConfig(
+            partnerCode: "example", slug: "example-main", outcome: .gone, cacheDirectory: dir
+        )
+        XCTAssertNil(SellwildSDK.savedConfig(partnerCode: "example", slug: "example-main", cacheDirectory: dir))
+    }
+
     func testOneDeniedAnswerKeepsSavedConfig() {
         _ = SellwildSDK.resolveConfig(
             partnerCode: "example", slug: "example-main",
