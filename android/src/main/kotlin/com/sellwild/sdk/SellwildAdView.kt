@@ -163,6 +163,9 @@ open class SellwildAdView @JvmOverloads constructor(
     private var zoneId: String? = null
 
     private var bannerView: AdManagerAdView? = null
+    // The Prebid ad unit of the latest `.both` auction. Kept because it watches
+    // the GAM banner and fires the winning bid's billing notice (`burl`).
+    private var gamAuctionUnit: com.sellwild.prebid.AdUnit? = null
     // House-ad backdrop. Sits behind the paid creative and shows through only
     // when the slot is empty (no-fill, or the transient PREBID_ONLY refresh gap).
     private var houseView: SellwildHouseAdView? = null
@@ -611,11 +614,17 @@ open class SellwildAdView @JvmOverloads constructor(
         boltive.stop()
         bannerView?.destroy()
         bannerView = null
+        releaseGamAuctionUnit()
         prebidBanner?.destroy()
         prebidBanner = null
         prebidHasRenderedCreative = false
         nativeAdView?.destroy()
         nativeAdView = null
+    }
+
+    private fun releaseGamAuctionUnit() {
+        gamAuctionUnit?.destroy()
+        gamAuctionUnit = null
     }
 
     // ── House ad backdrop ────────────────────────────────────────────────────
@@ -801,7 +810,8 @@ open class SellwildAdView @JvmOverloads constructor(
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects
         // (parity with iOS, which sends empty bidder params).
-        SellwildPrebidMobile.runBannerAuction(
+        gamAuctionUnit?.destroy() // the ad it watched is being replaced
+        gamAuctionUnit = SellwildPrebidMobile.startBannerAuction(
             adView = banner,
             configId = configId,
             widthDp = size.width,
@@ -830,6 +840,7 @@ open class SellwildAdView @JvmOverloads constructor(
             bannerView = null
             boltive.stop()
         }
+        releaseGamAuctionUnit()
         nativeAdView?.let { it.destroy(); removeView(it); nativeAdView = null }
         prebidBanner?.let { return it }
 
@@ -934,6 +945,7 @@ open class SellwildAdView @JvmOverloads constructor(
 
         // Tear down banner render paths if we previously rendered one.
         bannerView?.let { it.destroy(); removeView(it); bannerView = null }
+        releaseGamAuctionUnit()
         prebidBanner?.let { it.destroy(); removeView(it); prebidBanner = null }
         // Native assets render in our own views — nothing for Boltive to watch.
         boltive.stop()

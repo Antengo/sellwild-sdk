@@ -190,6 +190,26 @@ object SellwildPrebidMobile {
         gpid: String? = null,
         completion: ((ResultCode) -> Unit)? = null,
     ) {
+        startBannerAuction(adView, configId, widthDp, heightDp, bidderParams, video, adSizes, gpid, completion)
+    }
+
+    /**
+     * [runBannerAuction], returning the Prebid ad unit. The unit watches
+     * [adView] and fires the winning bid's billing notice (`burl`) once its
+     * creative is on screen, so the caller must keep the unit for as long as
+     * the ad is shown and call `destroy()` on it when the ad is replaced.
+     */
+    internal fun startBannerAuction(
+        adView: AdManagerAdView,
+        configId: String,
+        widthDp: Int,
+        heightDp: Int,
+        bidderParams: Map<String, Any?> = emptyMap(),
+        video: Boolean = false,
+        adSizes: List<SellwildAdSizes.Size> = emptyList(),
+        gpid: String? = null,
+        completion: ((ResultCode) -> Unit)? = null,
+    ): BannerAdUnit {
         val unit = if (video) {
             // Multiformat: request banner AND outstream video. GAM renders the
             // winning creative (video fill needs a GAM outstream line item).
@@ -210,6 +230,10 @@ object SellwildPrebidMobile {
         // even when there are no bidder params, as long as a gpid is present.
         ortbExtJson(bidderParams, gpid)?.let { unit.setImpOrtbConfig(it) }
 
+        // GAM draws the creative here, so Prebid cannot see it render. Without
+        // this the winning bid's billing notice (`burl`) is never sent.
+        unit.activatePrebidImpressionTracker(adView)
+
         val request = AdManagerAdRequest.Builder().build()
         unit.fetchDemand(request, OnCompleteListener { result ->
             // Whether or not Prebid won, always trigger GAM load so GAM's own
@@ -217,6 +241,7 @@ object SellwildPrebidMobile {
             adView.loadAd(request)
             completion?.invoke(result)
         })
+        return unit
     }
 
     /**

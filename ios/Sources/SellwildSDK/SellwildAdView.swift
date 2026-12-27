@@ -124,6 +124,9 @@ public final class SellwildAdView: UIView {
 
     // GAM render path (.both / .gamOnly). Created lazily on first GAM load.
     private var gamBanner: AdManagerBannerView?
+    /// The Prebid ad unit of the latest `.both` auction. Kept because it watches
+    /// the GAM banner and sends the winning bid's billing notice (`burl`).
+    private var gamAuctionUnit: AnyObject?
     // Prebid render path (.prebidOnly). Created lazily on first Prebid load.
     private var prebidBanner: PrebidBannerView?
     // Prebid native render path (.prebidOnly + NATIVE_ENABLED). Lazily created.
@@ -469,7 +472,7 @@ public final class SellwildAdView: UIView {
 
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects.
-        SellwildPrebidMobile.runBannerAuction(
+        gamAuctionUnit = SellwildPrebidMobile.runBannerAuction(
             on: banner,
             configId: configId,
             adSizes: resolvedAdSizes,
@@ -572,6 +575,7 @@ public final class SellwildAdView: UIView {
         if let gb = gamBanner {
             gb.removeFromSuperview()
             gamBanner = nil
+            gamAuctionUnit = nil
             boltive.stop()
         }
         if let na = nativeAdView { na.removeFromSuperview(); nativeAdView = nil }
@@ -639,7 +643,7 @@ public final class SellwildAdView: UIView {
 
     private func ensureNativeAdView(configId: String) -> SellwildNativeAdView {
         // Tear down banner render paths if we previously rendered one.
-        if let gb = gamBanner { gb.removeFromSuperview(); gamBanner = nil }
+        if let gb = gamBanner { gb.removeFromSuperview(); gamBanner = nil; gamAuctionUnit = nil }
         if let pb = prebidBanner { pb.stopRefresh(); pb.removeFromSuperview(); prebidBanner = nil; prebidHasRenderedCreative = false; prebidClickModalOpen = false }
         // Native assets render in our own views — nothing for Boltive to watch.
         boltive.stop()
