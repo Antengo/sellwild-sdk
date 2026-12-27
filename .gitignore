@@ -48,3 +48,6 @@ docs-site/.vitepress/dist
 .mastracode/
 android/.kotlin/
 samples/feed-demo-android/app/libs/
+
+# Scratch apps made by the release checks
+/scratch/

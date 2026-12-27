@@ -154,6 +154,8 @@ npm view @sellwild/react-native-sdk version  # expect X.Y.Z
 npm install --legacy-peer-deps && git commit -am "chore(rn): refresh lockfile for core X.Y.Z"
 ```
 
+This check runs on GitHub: **Actions > Release check (React Native scratch app) > Run workflow**, with the version, after both npm packages are published (`gh workflow run release-check-react-native.yml -f version=X.Y.Z`). It creates the app, applies the guide's install steps and builds both platforms; see [`release-checks/react-native`](./release-checks/react-native). By hand, the steps are:
+
 Verify in a scratch RN app made with the current React Native CLI (not only the
 repo's demo app, which is on RN 0.74): `npm install @sellwild/react-native-sdk@X.Y.Z`,
 add the git-tag `pod 'SellwildSDK'` line to `ios/Podfile` (the RN pod requires
