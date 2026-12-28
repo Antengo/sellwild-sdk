@@ -300,6 +300,13 @@ class SellwildEventQueue(context: Context) {
     var enabled: Boolean = true
 
     /**
+     * Whether this install sends the per-slot events of `MOBILE_EVENTS_DETAIL`.
+     * Off by default; set with [enabled]. See [SellwildEventDetail].
+     */
+    @Volatile
+    internal var detail: Boolean = false
+
+    /**
      * Partner attribution. Set from the resolved config (CODE / partnerCode) so
      * every event carries `attributes.code` — the events pipeline keys the
      * partner off that field. When absent, the server stamps the partner as

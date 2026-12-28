@@ -161,6 +161,10 @@ public final class SellwildAPIClient {
     /// without an app release. When off, `sendEvent` is a no-op.
     public var eventsEnabled: Bool = true
 
+    /// Whether this install sends the per-slot events of `MOBILE_EVENTS_DETAIL`.
+    /// Off by default; set with `eventsEnabled`. See `SellwildEventDetail`.
+    var eventsDetail = false
+
     /// Partner attribution. Set from the resolved config (CODE / partnerCode) so
     /// every event carries `attributes.code` — the events pipeline keys the
     /// partner off that field. When absent, the server stamps the partner as

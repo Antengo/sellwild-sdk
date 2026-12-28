@@ -152,8 +152,14 @@ open class SellwildAdView @JvmOverloads constructor(
     private var houseView: SellwildHouseAdView? = null
     // The listing the backdrop shows, null for the CMS house image.
     private var houseListingId: String? = null
-    // Listing IDs ("" for the image) this placement has sent `houseAdImpression` for.
-    private val houseEventsSent = mutableSetOf<String>()
+    /** The feed row this ad is in, sent with the detailed events. Null on its own. */
+    internal var feedRow: Int? = null
+    // Tells the slots of one surface apart in the detailed events.
+    private val slotId = java.util.UUID.randomUUID().toString().take(8)
+    // When the last request we started went out, until its result (elapsedRealtime).
+    private var adRequestedAtMs: Long? = null
+    private val viewSeenWatch = SellwildSeenWatch(this)
+    private val adSeenWatch = SellwildSeenWatch(this)
     private var prebidBanner: PrebidBannerView? = null
     private var nativeAdView: SellwildNativeAdView? = null
     private var refreshHandler: Handler? = null
@@ -316,8 +322,10 @@ open class SellwildAdView @JvmOverloads constructor(
         isPaused = false
         // Before anything that can hold the request back. Does nothing in a
         // feed, which has already sent its own.
-        SellwildEventQueue.shared(context)
-            .track(firstAdViewedGuard.viewEvent(SellwildFirstAdViewedGuard.Surface.AD))
+        firstAdViewedGuard.viewEvent(SellwildFirstAdViewedGuard.Surface.AD)?.let {
+            SellwildEventQueue.shared(context).track(it)
+            viewSeenWatch.start { SellwildEventQueue.shared(context).track(firstAdViewedGuard.seenEvent()) }
+        }
         if (isInBackground) {
             onForeground = OnForeground.LOAD
             return
@@ -360,7 +368,6 @@ open class SellwildAdView @JvmOverloads constructor(
      */
     internal fun beginNewPlacement(gpid: String?) {
         gpidOverride = gpid
-        houseEventsSent.clear()
         if (!::config.isInitialized || effectiveRefreshMax <= 0 || nativeEnabled) return
         when (resolvedAdStack) {
             SellwildAdStack.PREBID_ONLY -> {
@@ -373,7 +380,7 @@ open class SellwildAdView @JvmOverloads constructor(
                 prebidFailedAuctions = 0
                 // Paused (detached, or by the host): resume() asks when it is back.
                 val waiting = isPaused || isPausedForDetach || needsReloadOnResume || lazyLoadPending
-                if (SellwildAdRules.asksAgainOnNewPlacement(hadStopped, waiting)) requestPrebidRefresh()
+                if (SellwildAdRules.asksAgainOnNewPlacement(hadStopped, waiting)) requestPrebidRefresh(SellwildAdRequestReason.NEW_ROW)
             }
             SellwildAdStack.BOTH, SellwildAdStack.GAM_ONLY -> {
                 val hadStopped = refreshCount >= effectiveRefreshMax
@@ -505,7 +512,7 @@ open class SellwildAdView @JvmOverloads constructor(
                     if (prebidHasRenderedCreative && keepsPrebidCreativeOnReattach) {
                         schedulePrebidRefresh()
                     } else {
-                        prebidBanner?.loadAd()
+                        requestPrebidAd(SellwildAdRequestReason.REATTACH)
                     }
                 } else {
                     retryNoFillOnReattach()
@@ -523,7 +530,7 @@ open class SellwildAdView @JvmOverloads constructor(
         val enabled = switches.retryNoFillOnReattach
         if (!SellwildAdRules.retriesNoFillOnReattach(enabled, effectiveRefreshMax, prebidSlotFailed)) return
         prebidSlotFailed = false
-        requestPrebidRefresh()
+        requestPrebidRefresh(SellwildAdRequestReason.REATTACH)
     }
 
     /**
@@ -541,7 +548,7 @@ open class SellwildAdView @JvmOverloads constructor(
             SellwildAdStack.PREBID_ONLY -> {
                 val hadStopped = !hasPrebidRefreshBudget
                 prebidRefreshCount = 0
-                if (hadStopped && requestIfStopped) requestPrebidRefresh()
+                if (hadStopped && requestIfStopped) requestPrebidRefresh(SellwildAdRequestReason.REATTACH)
             }
             SellwildAdStack.BOTH, SellwildAdStack.GAM_ONLY -> {
                 val hadStopped = refreshCount >= effectiveRefreshMax
@@ -591,7 +598,7 @@ open class SellwildAdView @JvmOverloads constructor(
         handler.removeCallbacksAndMessages(null)
         val interval = config.adRefreshIntervalMs.coerceAtLeast(MIN_REFRESH_INTERVAL_MS)
         handler.postDelayed({
-            if (isAttachedToWindow) requestPrebidRefresh()
+            if (isAttachedToWindow) requestPrebidRefresh(SellwildAdRequestReason.REFRESH)
         }, interval)
     }
 
@@ -639,7 +646,7 @@ open class SellwildAdView @JvmOverloads constructor(
                 OnForeground.RESUME -> resume()
                 OnForeground.REFILL -> if (hasPrebidRefreshBudget) {
                     prebidFailedAuctions = 0 // a new chance to fill, like a reattach
-                    prebidBanner?.loadAd()
+                    requestPrebidAd(SellwildAdRequestReason.REATTACH)
                 }
             }
         }
@@ -676,11 +683,11 @@ open class SellwildAdView @JvmOverloads constructor(
         val stopped = reachedFailedAuctionCap(prebidFailedAuctions, config.maxFailedAuctions)
         if (!restartsOnReattach(stopped, hasPrebidRefreshBudget)) return
         prebidFailedAuctions = 0
-        requestPrebidRefresh()
+        requestPrebidRefresh(SellwildAdRequestReason.REATTACH)
     }
 
-    private fun requestPrebidRefresh() {
-        if (isInBackground) holdPrebidRefill() else prebidBanner?.loadAd()
+    private fun requestPrebidRefresh(reason: SellwildAdRequestReason) {
+        if (isInBackground) holdPrebidRefill() else requestPrebidAd(reason)
     }
 
     // ── Detached-refresh pause (default ON) ──────────────────────────────────
@@ -711,6 +718,8 @@ open class SellwildAdView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        viewSeenWatch.attachChanged(false)
+        adSeenWatch.attachChanged(false)
         stopLayoutSelfHeal()
         stopLazyWatch()
         if (pausesRefreshWhenDetached && !isPausedForDetach) {
@@ -721,6 +730,8 @@ open class SellwildAdView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        viewSeenWatch.attachChanged(true)
+        adSeenWatch.attachChanged(true)
         startLayoutSelfHealIfEnabled()
         if (pausesRefreshWhenDetached && isPausedForDetach) {
             isPausedForDetach = false
@@ -788,6 +799,8 @@ open class SellwildAdView @JvmOverloads constructor(
     fun destroy() {
         SellwildAppState.shared.remove(appStateListener)
         stopLazyWatch()
+        viewSeenWatch.stop()
+        adSeenWatch.stop()
         lazyLoadPending = false
         pause()
         boltive.stop()
@@ -847,15 +860,13 @@ open class SellwildAdView @JvmOverloads constructor(
     /**
      * Fire the house-impression callback when the backdrop is actually visible.
      * The callback fires on every no-fill; the `houseAdImpression` event goes
-     * once per placement and listing (or image), as on web.
+     * once per row and listing (or image), as on web, while detailed events are on.
      */
     private fun recordHouseImpressionIfShowing() {
         val v = houseView ?: return
         if (v.visibility != VISIBLE) return
-        if (houseEventsSent.add(houseListingId.orEmpty())) {
-            SellwildEventQueue.shared(context).track(
-                SellwildSurfaceEvents.houseAdImpression(zoneId.orEmpty(), adSize.width, adSize.height, houseListingId),
-            )
+        SellwildEventQueue.shared(context).trackDetail {
+            firstAdViewedGuard.houseAdImpression(feedRow, zoneId.orEmpty(), adSize.width, adSize.height, houseListingId)
         }
         listener?.onHouseAdImpression(this, zoneId.orEmpty())
     }
@@ -975,7 +986,7 @@ open class SellwildAdView @JvmOverloads constructor(
         // Plain GAM: .gamOnly, or no zone to bid against — no auction, no waiting.
         if (!runAuction || configId.isNullOrEmpty()) {
             prebidWaitAttempts = 0
-            markAuctionStart()
+            noteAdRequest(gamRequestReason)
             banner.loadAd(AdManagerAdRequest.Builder().build())
             return
         }
@@ -995,7 +1006,7 @@ open class SellwildAdView @JvmOverloads constructor(
             }
             // Init never came up in time — serve GAM so fill is still attempted.
             prebidWaitAttempts = 0
-            markAuctionStart()
+            noteAdRequest(gamRequestReason)
             banner.loadAd(AdManagerAdRequest.Builder().build())
             return
         }
@@ -1005,7 +1016,7 @@ open class SellwildAdView @JvmOverloads constructor(
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects
         // (parity with iOS, which sends empty bidder params).
-        markAuctionStart()
+        noteAdRequest(gamRequestReason)
         gamAuctionUnit?.destroy() // the ad it watched is being replaced
         gamAuctionUnit = SellwildPrebidMobile.startBannerAuction(
             adView = banner,
@@ -1140,8 +1151,7 @@ open class SellwildAdView @JvmOverloads constructor(
         prebidHasRenderedCreative = false
         prebidSlotFailed = false
         renderRetryInFlight = false
-        markAuctionStart()
-        prebid.loadAd()
+        requestPrebidAd(SellwildAdRequestReason.LOAD)
     }
 
     // ── Prebid native path (.prebidOnly + NATIVE_ENABLED) ────────────────────
@@ -1185,7 +1195,7 @@ open class SellwildAdView @JvmOverloads constructor(
             onFailed = { message ->
                 val self = this@SellwildAdView
                 self.listener?.onAdFailed(self, message)
-                SellwildEventQueue.shared(self.context).track("adError", action = message, label = self.zoneId.orEmpty())
+                self.emitAdError(message)
                 // Native no-fill — the house backdrop (installed in load()) is
                 // still showing, so record it as a house impression, matching the
                 // banner no-fill callbacks. No-op unless the house view is visible.
@@ -1218,19 +1228,60 @@ open class SellwildAdView @JvmOverloads constructor(
             return
         }
         prebidWaitAttempts = 0
-        markAuctionStart()
+        noteAdRequest(SellwildAdRequestReason.LOAD)
         native.load()
     }
 
     // ── Internals ──────────────────────────────────────────────────────────
 
     /**
-     * Send `firstAdViewed` when the surface's first auction starts, as the web
-     * widget does. Call right before the request goes out, on every stack: on
-     * GAM_ONLY the plain Google request stands in for the auction.
+     * Every ad request the SDK starts comes through here, right before it goes
+     * out. The surface's first one sends `firstAdViewed`, as the web widget does
+     * when an auction starts: on GAM_ONLY the plain Google request stands in.
      */
-    private fun markAuctionStart() {
-        SellwildEventQueue.shared(context).track(firstAdViewedGuard.auctionStartEvent())
+    private fun noteAdRequest(reason: SellwildAdRequestReason) {
+        val q = SellwildEventQueue.shared(context)
+        firstAdViewedGuard.auctionStartEvents().forEach { q.track(it) }
+        adRequestedAtMs = android.os.SystemClock.elapsedRealtime()
+        q.trackDetail {
+            SellwildEventFields(
+                "adRequest", reason.key, zoneId.orEmpty(), slotAttributes() + ("stack" to resolvedAdStack.eventName),
+            )
+        }
+    }
+
+    private val gamRequestReason: SellwildAdRequestReason
+        get() = if (refreshCount > 0) SellwildAdRequestReason.REFRESH else SellwildAdRequestReason.LOAD
+
+    private fun requestPrebidAd(reason: SellwildAdRequestReason) {
+        val prebid = prebidBanner ?: return
+        noteAdRequest(reason)
+        prebid.loadAd()
+    }
+
+    /** Which slot of which surface, for the detailed events. */
+    private fun slotAttributes(): Map<String, Any?> = firstAdViewedGuard.attributes() + buildMap {
+        put("slot", slotId)
+        feedRow?.let { put("row", "$it") }
+    }
+
+    /**
+     * Added to an ad result while `MOBILE_EVENTS_DETAIL` is on: the slot, and
+     * `ms` since the request, unless Prebid started it.
+     */
+    private fun takeResultDetail(): Map<String, Any?> {
+        val requestedAt = adRequestedAtMs
+        adRequestedAtMs = null
+        if (!SellwildEventQueue.shared(context).detail) return emptyMap()
+        val ms = requestedAt?.let { mapOf("ms" to "${android.os.SystemClock.elapsedRealtime() - it}") }.orEmpty()
+        return slotAttributes() + ms
+    }
+
+    private fun emitAdError(message: String?) {
+        adSeenWatch.stop()
+        SellwildEventQueue.shared(context).track(
+            "adError", action = message, label = zoneId.orEmpty(), attributes = takeResultDetail().ifEmpty { null },
+        )
     }
 
     /** Emit `adRenderSucceeded`: an ad was drawn, on every render and refresh. */
@@ -1238,13 +1289,18 @@ open class SellwildAdView @JvmOverloads constructor(
         val q = SellwildEventQueue.shared(context)
         // Bidder, bid CPM and size where Prebid drew the ad and so knows the
         // winner — the same fields the web widget sends.
+        val size = if (widthDp > 0 && heightDp > 0) mapOf("size" to "${widthDp}x$heightDp") else emptyMap()
         q.track(
             "adRenderSucceeded",
             action = bidder,
             label = zoneId.orEmpty(),
             amount = cpm?.takeIf { it > 0 },
-            attributes = if (widthDp > 0 && heightDp > 0) mapOf("size" to "${widthDp}x$heightDp") else null,
+            attributes = (takeResultDetail() + size).ifEmpty { null },
         )
+        if (!q.detail) return adSeenWatch.stop()
+        adSeenWatch.start {
+            q.trackDetail { SellwildEventFields("adSeen", bidder, zoneId.orEmpty(), slotAttributes()) }
+        }
     }
 
     // ── Boltive (ad quality) ─────────────────────────────────────────────────
@@ -1282,6 +1338,7 @@ open class SellwildAdView @JvmOverloads constructor(
         if (blocked !== bannerView && blocked !== prebidBanner) return
         Log.w(TAG, "[Boltive] creative blocked — zone ${zoneId.orEmpty()}, source $boltiveSource")
         blocked.visibility = View.INVISIBLE
+        adSeenWatch.stop()
         setHouseVisible(true)
         listener?.onAdBlocked(this, zoneId.orEmpty())
         SellwildEventQueue.shared(context).track("adBlocked", action = boltiveSource, label = zoneId.orEmpty())
@@ -1294,7 +1351,7 @@ open class SellwildAdView @JvmOverloads constructor(
             refreshCount++
             load()
         } else if (hasPrebidRefreshBudget) {
-            requestPrebidRefresh()
+            requestPrebidRefresh(SellwildAdRequestReason.RETRY)
         }
     }
 
@@ -1337,7 +1394,7 @@ open class SellwildAdView @JvmOverloads constructor(
             // hid it) so the slot isn't blank, then record the house impression.
             self.setHouseVisible(true)
             self.listener?.onAdFailed(self, error.message)
-            SellwildEventQueue.shared(self.context).track("adError", action = error.message, label = self.zoneId.orEmpty())
+            self.emitAdError(error.message)
             self.recordHouseImpressionIfShowing()
             scheduleRefresh()
         }
@@ -1441,7 +1498,7 @@ open class SellwildAdView @JvmOverloads constructor(
             self.scheduleRenderRetry(auctionFailed, wasRetry)
             if (self.isInBackground) self.holdPrebidRefill()
             self.listener?.onAdFailed(self, exception?.message ?: "Prebid ad failed")
-            SellwildEventQueue.shared(self.context).track("adError", action = exception?.message, label = self.zoneId.orEmpty())
+            self.emitAdError(exception?.message)
             self.recordHouseImpressionIfShowing()
         }
 
@@ -1477,7 +1534,7 @@ open class SellwildAdView @JvmOverloads constructor(
             // Still on screen, running and in front a second later.
             if (isAttachedToWindow && !isPaused && !SellwildAppState.shared.isBackground) {
                 renderRetryInFlight = true
-                prebidBanner?.loadAd()
+                requestPrebidAd(SellwildAdRequestReason.RETRY)
             }
         }, SellwildAdRules.RENDER_RETRY_DELAY_MS)
     }

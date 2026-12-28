@@ -106,8 +106,14 @@ public final class SellwildAdView: UIView {
     private var houseView: SellwildHouseAdView?
     /// The listing the backdrop shows, nil for the CMS house image.
     private var houseListingId: String?
-    /// Listing IDs ("" for the image) this placement has sent `houseAdImpression` for.
-    private var houseEventsSent: Set<String> = []
+    /// The feed row this ad is in, sent with the detailed events. Nil on its own.
+    var feedRow: Int?
+    /// Tells the slots of one surface apart in the detailed events.
+    private let slotId = String(UUID().uuidString.prefix(8)).lowercased()
+    /// When the last request we started went out, until its result.
+    private var adRequestedAt: Date?
+    private let viewSeenWatch = SellwildSeenWatch()
+    private let adSeenWatch = SellwildSeenWatch()
 
     // GAM render path (.both / .gamOnly). Created lazily on first GAM load.
     private var gamBanner: AdManagerBannerView?
@@ -241,7 +247,12 @@ public final class SellwildAdView: UIView {
         isPaused = false
         // Before anything that can hold the request back. Does nothing in a
         // feed, which has already sent its own.
-        SellwildAPIClient.shared.sendEvent(ifAny: firstAdViewedGuard.viewEvent(.ad))
+        if let view = firstAdViewedGuard.viewEvent(from: .ad) {
+            SellwildAPIClient.shared.sendEvent(view)
+            viewSeenWatch.start(self) { [weak self] in
+                SellwildAPIClient.shared.sendEvent(ifAny: self?.firstAdViewedGuard.seenEvent())
+            }
+        }
         if defersFirstLoad() { return }
         // Idempotent — first call wins, the rest are cheap.
         SellwildPrebidMobile.bootstrap(with: config)
@@ -285,7 +296,6 @@ public final class SellwildAdView: UIView {
     /// With refresh off (cap 0) nothing changes.
     func beginNewPlacement(gpid: String?) {
         gpidOverride = gpid
-        houseEventsSent = []
         guard effectiveRefreshMax > 0 else { return }
         switch resolvedAdStack {
         case .prebidOnly:
@@ -299,7 +309,7 @@ public final class SellwildAdView: UIView {
             prebidFailedAuctions = 0
             prebidStoppedByFailures = false
             // Paused for detach: resume() asks when the cell is back on screen.
-            if hadStopped, !isPausedForDetach, !needsReloadOnResume, !lazyLoadPending { banner.loadAd() }
+            if hadStopped, !isPausedForDetach, !needsReloadOnResume, !lazyLoadPending { requestPrebidAd(.newRow) }
         case .both, .gamOnly:
             let hadStopped = refreshCount >= effectiveRefreshMax
             refreshCount = 0
@@ -425,7 +435,7 @@ public final class SellwildAdView: UIView {
                 if prebidHasRenderedCreative, keepsPrebidCreativeOnReattach {
                     schedulePrebidRefresh()
                 } else {
-                    prebidBanner?.loadAd()
+                    requestPrebidAd(.reattach)
                 }
             } else {
                 retryNoFillOnReattach()
@@ -437,7 +447,7 @@ public final class SellwildAdView: UIView {
     /// whose request left it without an ad asks once more each time it comes
     /// back on screen. No timer: one request per reattach.
     private func retryNoFillOnReattach() {
-        guard resolvedAdStack == .prebidOnly, let banner = prebidBanner,
+        guard resolvedAdStack == .prebidOnly, prebidBanner != nil,
               SellwildAdRules.retriesNoFillOnReattach(
                 enabled: switches.retryNoFillOnReattach,
                 refreshMax: effectiveRefreshMax,
@@ -445,7 +455,7 @@ public final class SellwildAdView: UIView {
               )
         else { return }
         prebidSlotFailed = false
-        banner.loadAd()
+        requestPrebidAd(.reattach)
     }
 
     /// MOBILE_REFRESH_BUDGET_RESET_MINUTES (default 0 = off): when this slot's
@@ -463,10 +473,10 @@ public final class SellwildAdView: UIView {
         lastRenderAt = nil // once per render
         switch resolvedAdStack {
         case .prebidOnly:
-            guard let banner = prebidBanner else { return }
+            guard prebidBanner != nil else { return }
             let hadStopped = !hasPrebidRefreshBudget
             prebidRefreshCount = 0
-            if hadStopped, requestIfStopped { banner.loadAd() }
+            if hadStopped, requestIfStopped { requestPrebidAd(.reattach) }
         case .both, .gamOnly:
             let hadStopped = refreshCount >= effectiveRefreshMax
             refreshCount = 0
@@ -499,7 +509,7 @@ public final class SellwildAdView: UIView {
             // Still on screen, running and in front a second later.
             guard let self, self.window != nil, !self.isPaused, !Self.isAppInBackground else { return }
             self.renderRetryInFlight = true
-            self.prebidBanner?.loadAd()
+            self.requestPrebidAd(.retry)
         }
         RunLoop.main.add(timer, forMode: .common)
         renderRetryTimer = timer
@@ -533,7 +543,7 @@ public final class SellwildAdView: UIView {
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             guard let self, self.window != nil else { return }
             if Self.isAppInBackground { return self.schedulePrebidRefresh() }
-            self.prebidBanner?.loadAd()
+            self.requestPrebidAd(.refresh)
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
@@ -569,6 +579,8 @@ public final class SellwildAdView: UIView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        viewSeenWatch.windowChanged()
+        adSeenWatch.windowChanged()
         if lazyLoadPending {
             if window == nil {
                 stopLazyWatch()
@@ -606,30 +618,76 @@ public final class SellwildAdView: UIView {
         ) else { return }
         prebidFailedAuctions = 0
         prebidStoppedByFailures = false
-        prebidBanner?.loadAd()
+        requestPrebidAd(.reattach)
     }
 
     // MARK: GAM path (.both / .gamOnly)
 
-    /// Send `firstAdViewed` when the surface's first auction starts, as the web
-    /// widget does. Call right before the request goes out, on every stack: on
-    /// `.gamOnly` the plain Google request stands in for the auction.
-    private func markAuctionStart() {
-        SellwildAPIClient.shared.sendEvent(ifAny: firstAdViewedGuard.auctionStartEvent())
+    /// Every ad request the SDK starts comes through here, right before it goes
+    /// out. The surface's first one sends `firstAdViewed`, as the web widget does
+    /// when an auction starts: on `.gamOnly` the plain Google request stands in.
+    private func noteAdRequest(_ reason: SellwildAdRequestReason) {
+        firstAdViewedGuard.auctionStartEvents().forEach { SellwildAPIClient.shared.sendEvent($0) }
+        adRequestedAt = Date()
+        SellwildAPIClient.shared.sendDetail(SellwildEvent(
+            event: "adRequest", action: reason.rawValue, label: zoneId ?? "",
+            attributes: slotAttributes.merging(["stack": "\(resolvedAdStack)"]) { $1 }
+        ))
+    }
+
+    private func requestPrebidAd(_ reason: SellwildAdRequestReason) {
+        guard let prebidBanner else { return }
+        noteAdRequest(reason)
+        prebidBanner.loadAd()
+    }
+
+    /// Which slot of which surface, for the detailed events.
+    private var slotAttributes: [String: String] {
+        var attributes = firstAdViewedGuard.attributes
+        attributes["slot"] = slotId
+        if let feedRow { attributes["row"] = "\(feedRow)" }
+        return attributes
+    }
+
+    /// Added to an ad result while `MOBILE_EVENTS_DETAIL` is on: the slot, and
+    /// `ms` since the request, unless Prebid started it.
+    private func takeResultDetail() -> [String: String] {
+        let requestedAt = adRequestedAt
+        adRequestedAt = nil
+        guard SellwildAPIClient.shared.eventsDetail else { return [:] }
+        var attributes = slotAttributes
+        if let requestedAt { attributes["ms"] = "\(max(0, Int(Date().timeIntervalSince(requestedAt) * 1000)))" }
+        return attributes
+    }
+
+    private func emitAdError(_ message: String) {
+        adSeenWatch.stop()
+        let detail = takeResultDetail()
+        SellwildAPIClient.shared.sendEvent(SellwildEvent(
+            event: "adError", action: message, label: zoneId ?? "", attributes: detail.isEmpty ? nil : detail
+        ))
     }
 
     /// Emit `adRenderSucceeded`: an ad was drawn, on every render and refresh.
     private func emitAdRender(bidder: String? = nil, cpm: Double? = nil, size: CGSize? = nil) {
         // Bidder, bid CPM and size where Prebid drew the ad and so knows the
         // winner — the same fields the web widget sends.
-        var attributes: [String: String]?
+        var attributes = takeResultDetail()
         if let size, size.width > 0, size.height > 0 {
-            attributes = ["size": "\(Int(size.width))x\(Int(size.height))"]
+            attributes["size"] = "\(Int(size.width))x\(Int(size.height))"
         }
         SellwildAPIClient.shared.sendEvent(SellwildEvent(
             event: "adRenderSucceeded", action: bidder, label: zoneId ?? "",
-            amount: cpm.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }, attributes: attributes
+            amount: cpm.flatMap { $0 > 0 && $0.isFinite ? $0 : nil },
+            attributes: attributes.isEmpty ? nil : attributes
         ))
+        guard SellwildAPIClient.shared.eventsDetail else { return adSeenWatch.stop() }
+        adSeenWatch.start(self) { [weak self] in
+            guard let self else { return }
+            SellwildAPIClient.shared.sendDetail(SellwildEvent(
+                event: "adSeen", action: bidder, label: self.zoneId ?? "", attributes: self.slotAttributes
+            ))
+        }
     }
 
     private func loadGAM(runAuction: Bool) {
@@ -641,7 +699,7 @@ public final class SellwildAdView: UIView {
         guard runAuction, let configId = zoneId, !configId.isEmpty else {
             // No auction (.gamOnly), or no zoneId to bid against. Either way,
             // a plain GAM request so GAM line items still serve.
-            markAuctionStart()
+            noteAdRequest(refreshCount > 0 ? .refresh : .load)
             banner.load(AdManagerRequest())
             return
         }
@@ -663,7 +721,7 @@ public final class SellwildAdView: UIView {
         }
         prebidWaitAttempts = 0
 
-        markAuctionStart()
+        noteAdRequest(refreshCount > 0 ? .refresh : .load)
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects.
         gamAuctionUnit = SellwildPrebidMobile.runBannerAuction(
@@ -763,8 +821,7 @@ public final class SellwildAdView: UIView {
         prebidHasRenderedCreative = false
         prebidSlotFailed = false
         renderRetryInFlight = false
-        markAuctionStart()
-        banner.loadAd()
+        requestPrebidAd(.load)
     }
 
     private func ensurePrebidBanner(configId: String) -> PrebidBannerView {
@@ -847,7 +904,7 @@ public final class SellwildAdView: UIView {
         }
         prebidWaitAttempts = 0
         let native = ensureNativeAdView(configId: configId)
-        markAuctionStart()
+        noteAdRequest(.load)
         native.load()
     }
 
@@ -887,7 +944,7 @@ public final class SellwildAdView: UIView {
         v.onFailed = { [weak self] error in
             guard let self else { return }
             self.delegate?.sellwildAdView?(self, didFailWithError: error)
-            SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adError", action: error.localizedDescription, label: self.zoneId ?? ""))
+            self.emitAdError(error.localizedDescription)
             // Native no-fill — the house backdrop (installed in load()) is still
             // showing, so record it as a house impression, matching the banner
             // no-fill callbacks. No-op unless the house view is actually visible.
@@ -967,15 +1024,13 @@ public final class SellwildAdView: UIView {
     }
 
     /// Fire the house-impression callback when the backdrop is actually visible.
-    /// The callback fires on every no-fill; the `houseAdImpression` event goes
-    /// once per placement and listing (or image), as on web.
+    /// The callback fires on every no-fill; the detailed `houseAdImpression` event
+    /// goes once per row and listing (or image), as on web.
     private func recordHouseImpressionIfShowing() {
         guard let houseView, !houseView.isHidden else { return }
-        if houseEventsSent.insert(houseListingId ?? "").inserted {
-            SellwildAPIClient.shared.sendEvent(SellwildSurfaceEvents.houseAdImpression(
-                zoneId: zoneId ?? "", size: adSize.cgSize, listingId: houseListingId
-            ))
-        }
+        SellwildAPIClient.shared.sendDetail(firstAdViewedGuard.houseAdImpression(
+            row: feedRow, zoneId: zoneId ?? "", size: adSize.cgSize, listingId: houseListingId
+        ))
         delegate?.sellwildAdView?(self, didRecordHouseImpressionForZoneId: zoneId ?? "")
     }
 
@@ -1064,6 +1119,7 @@ public final class SellwildAdView: UIView {
         print("[SellwildBoltive] ⛔️ creative blocked — zone \(zoneId ?? "?"), source \(boltiveSource)")
         #endif
         blocked.isHidden = true
+        adSeenWatch.stop()
         houseView?.isHidden = false
         delegate?.sellwildAdView?(self, didBlockAdForZoneId: zoneId ?? "")
         SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adBlocked", action: boltiveSource, label: zoneId ?? ""))
@@ -1076,7 +1132,7 @@ public final class SellwildAdView: UIView {
             refreshCount += 1
             load()
         } else if hasPrebidRefreshBudget {
-            prebidBanner?.loadAd()
+            requestPrebidAd(.retry)
         }
     }
 
@@ -1202,7 +1258,7 @@ extension SellwildAdView: GoogleMobileAds.BannerViewDelegate {
         // hid it) so the slot isn't blank, then record the house impression.
         houseView?.isHidden = false
         delegate?.sellwildAdView?(self, didFailWithError: error)
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adError", action: error.localizedDescription, label: zoneId ?? ""))
+        emitAdError(error.localizedDescription)
         recordHouseImpressionIfShowing()
         scheduleRefresh()
     }
@@ -1312,7 +1368,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
             }
         }
         delegate?.sellwildAdView?(self, didFailWithError: error)
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "adError", action: error.localizedDescription, label: zoneId ?? ""))
+        emitAdError(error.localizedDescription)
         recordHouseImpressionIfShowing()
     }
 
