@@ -153,7 +153,21 @@ Switches in the remote config, all off unless set, with the same name and meanin
 | `MOBILE_BANNER_POS` | true/false | Feed ad rows send `banner.pos`: above the fold for an ad directly under the feed header, below for the rest. Prebid-rendered stack only. |
 | `MOBILE_FEED_ADS_BEFORE_LISTINGS` | true/false | The feed shows its first ad rows at setup, among blank stand-ins for listings, and inserts the listings around them when they arrive. |
 
-The app's `adRenderSucceeded` event carries the winning bidder in `action`, the bid CPM in `amount` and the rendered size in `attributes.size`, as the web widget's does; `click` carries the bidder.
+The app's `adRenderSucceeded` event carries the winning bidder in `action`, the bid CPM in `amount` and the rendered size in `attributes.size`, as the web widget's does; an ad `click` carries the bidder.
+
+The app sends the web widget's events under the same names, so the two can be counted together. Once-only events belong to a *surface*: one feed, or one banner used on its own (`SellwildFirstAdViewedGuard`).
+
+| Event | Sent when | Fields |
+|---|---|---|
+| `view` | A feed or a standalone banner is asked to load for the first time. Once per surface; needs no ad request, listings or network. Ad rows inside a feed send none. | `attributes.surface` (`feed` or `ad`), `attributes.view_id` |
+| `firstAdViewed` | The surface's first ad request goes out: the Prebid auction, or the plain Google request on `.gamOnly`. Once per surface. It doesn't mean an ad was drawn or seen. Up to and including 1.13.0 it was sent when the first ad was drawn. | the same `surface` and `view_id` as its `view` |
+| `adRenderSucceeded` | An ad was drawn, on every load and refresh. | above |
+| `houseAdImpression` | A slot with no paid ad shows a listing, or the house image. Once per feed row (or banner) and listing. The callbacks still fire on every no-fill. | `action` `listing` or `image`, `label` zone, `attributes.size`, `attributes.listingId` |
+| `click` | A tap on an ad or on a listing; `attributes.target` says which (`ad`, `listing`). | ad: bidder in `action`, zone in `label`. Listing: listing ID in `label`, as on web, and `attributes.dataSourceId` |
+
+Also sent: `adError`, `adSizeMissing`, `adBlocked`, `placementMismatch`. Builders: `SellwildSurfaceEvents.swift` and `SellwildSurfaceEvents.kt`.
+
+The app sends no `adWinningBid`: Prebid Mobile names the winner only when it draws the ad, which `adRenderSucceeded` already reports.
 
 The "impression" callbacks fire when a creative renders. They are not billing or viewability counts. When there is no fill, the SDK can show a house ad (unpaid; separate callback). A creative blocked by ad-quality scanning is replaced and reported through the blocked callback.
 

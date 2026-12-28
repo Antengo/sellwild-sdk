@@ -76,7 +76,7 @@ All SDK traffic uses HTTPS.
 - User IDs you pass with [`setExternalUserIds`](./audience-signals#user-ids-setexternaluserids), and identity-resolution IDs if that is on.
 - Consent signals from your CMP.
 
-**SDK events** go to `events.sellwild.com`: ad rendered, first ad viewed, ad click, ad error, ad blocked by scanning, and ad size or placement problems. Each carries the install ID, a timestamp, the platform, the SDK version and your partner code. Most also carry the zone ID; error events carry the error message. Events are sent in small batches: about every 10 seconds, and when your app goes to the background.
+**SDK events** go to `events.sellwild.com`: feed or banner loaded, first ad request, ad rendered, house ad shown, ad click, listing tap, ad error, ad blocked by scanning, and ad size or placement problems. Each carries the install ID, a timestamp, the platform, the SDK version and your partner code. Most also carry the zone ID; error events carry the error message, and listing taps the listing ID. Events are sent in small batches: about every 10 seconds, and when your app goes to the background.
 
 **Settings** come from `widget.sellwild.com`. The request carries the SDK version and platform.
 
@@ -97,7 +97,7 @@ A starting point for the App Privacy section in App Store Connect:
 | Location: Coarse Location | You show the feed or use the listings API (region from IP address), your app has location permission, or you call `setGeo` | Third-party advertising |
 | Location: Precise Location | Your app has precise location permission, or you pass precise coordinates with `setGeo` | Third-party advertising |
 | Usage Data: Advertising Data | Always (ads shown, ad events) | Third-party advertising; Analytics |
-| Usage Data: Product Interaction | Always (ad clicks) | Analytics |
+| Usage Data: Product Interaction | Always (feed and banner views, ad clicks, listing taps) | Analytics |
 | Diagnostics: Other Diagnostic Data | May apply: ad error events carry the error message | Analytics |
 
 **Tracking.** When the user allows tracking, the IDFA is shared with demand partners for advertising. Mark Device ID, and any data you link to it, as used for tracking.
@@ -111,7 +111,7 @@ A starting point for the App Privacy section in App Store Connect:
 | Location: Approximate location | You show the feed or use the listings API (region from IP address), your app has location permission, or you call `setGeo` | Advertising or marketing |
 | Location: Precise location | Your app has precise location permission, or you pass precise coordinates | Advertising or marketing |
 | Device or other IDs | Always (advertising ID; install ID) | Advertising or marketing; Analytics |
-| App activity: App interactions | Always (ad views and clicks) | Analytics |
+| App activity: App interactions | Always (feed and banner views, ad views and clicks, listing taps) | Analytics |
 | App info and performance: Diagnostics | May apply: ad error events | Analytics |
 
 - Data is encrypted in transit (HTTPS).

@@ -7,28 +7,6 @@ import SellwildPrebidSDK
 public typealias PrebidBannerView = SellwildPrebidSDK.BannerView
 public typealias PrebidBannerViewDelegate = SellwildPrebidSDK.BannerViewDelegate
 
-/// Per-surface once-guard for the web-parity `firstAdViewed` event.
-///
-/// The web widget fires `firstAdViewed` once per page load (an in-memory closure
-/// flag) so analytics can dedupe the per-render `adRenderSucceeded` down to a
-/// single impression; a full navigation reloads the bundle and re-fires it.
-/// Native mirrors that per ad *surface*: a standalone `SellwildAdView` owns its
-/// own guard (surface = the view) and `SellwildFeedView` shares one across all
-/// its ad rows (surface = the feed), so exactly one `firstAdViewed` fires per
-/// surface mount — regardless of ad refreshes or slot count — and a fresh mount
-/// (navigation) fires again. In-memory only; never persisted.
-public final class SellwildFirstAdViewedGuard {
-    private var fired = false
-    public init() {}
-
-    /// Runs `block` the first time only; subsequent calls are no-ops.
-    public func fireOnce(_ block: () -> Void) {
-        if fired { return }
-        fired = true
-        block()
-    }
-}
-
 // MARK: - SellwildAdView
 //
 // Native banner ad view. As of 1.3.0 this view runs a Prebid Mobile auction
@@ -83,9 +61,9 @@ public final class SellwildAdView: UIView {
 
     public weak var delegate: SellwildAdViewDelegate?
 
-    /// Per-surface guard for the web-parity `firstAdViewed` event. Standalone
-    /// views keep their own; `SellwildFeedView` injects a shared one across its
-    /// ad rows. See `SellwildFirstAdViewedGuard`.
+    /// Per-surface guard for the once-only `view` and `firstAdViewed` events.
+    /// Standalone views keep their own; `SellwildFeedView` injects a shared one
+    /// across its ad rows. See `SellwildFirstAdViewedGuard`.
     public var firstAdViewedGuard = SellwildFirstAdViewedGuard()
 
     /// A listing the feed supplies as house-ad backfill when no CMS house image
@@ -126,6 +104,10 @@ public final class SellwildAdView: UIView {
     // House-ad backdrop. Sits behind the paid creative and shows through only
     // when the slot is empty (no-fill, or the transient .prebidOnly refresh gap).
     private var houseView: SellwildHouseAdView?
+    /// The listing the backdrop shows, nil for the CMS house image.
+    private var houseListingId: String?
+    /// Listing IDs ("" for the image) this placement has sent `houseAdImpression` for.
+    private var houseEventsSent: Set<String> = []
 
     // GAM render path (.both / .gamOnly). Created lazily on first GAM load.
     private var gamBanner: AdManagerBannerView?
@@ -223,11 +205,9 @@ public final class SellwildAdView: UIView {
         self.config = config
         self.adSize = adSize
         self.zoneId = zoneId
-        // Honor the CMS analytics kill switch (EVENTS_ENABLED) before any emit.
-        SellwildAPIClient.shared.eventsEnabled = SellwildEvents.isEnabled(remoteValues: config.remoteValues)
-        // Partner attribution: stamp attributes.code so events attribute
-        // correctly instead of landing as "Invalid".
-        SellwildAPIClient.shared.partnerCode = config.partnerCode
+        // The CMS analytics kill switch (EVENTS_ENABLED) and the partner code
+        // (attributes.code; without it events land as "Invalid"), before any emit.
+        SellwildAPIClient.shared.applyEventSettings(config)
         super.init(frame: CGRect(origin: .zero, size: adSize.cgSize))
         // Reserve the widest/tallest size the auction may return (primary + any
         // BANNER_SIZES fallbacks) so a wider/taller fallback creative doesn't
@@ -259,6 +239,9 @@ public final class SellwildAdView: UIView {
     /// to call multiple times; each call triggers a fresh load.
     public func load() {
         isPaused = false
+        // Before anything that can hold the request back. Does nothing in a
+        // feed, which has already sent its own.
+        SellwildAPIClient.shared.sendEvent(ifAny: firstAdViewedGuard.viewEvent(.ad))
         if defersFirstLoad() { return }
         // Idempotent — first call wins, the rest are cheap.
         SellwildPrebidMobile.bootstrap(with: config)
@@ -302,6 +285,7 @@ public final class SellwildAdView: UIView {
     /// With refresh off (cap 0) nothing changes.
     func beginNewPlacement(gpid: String?) {
         gpidOverride = gpid
+        houseEventsSent = []
         guard effectiveRefreshMax > 0 else { return }
         switch resolvedAdStack {
         case .prebidOnly:
@@ -627,10 +611,14 @@ public final class SellwildAdView: UIView {
 
     // MARK: GAM path (.both / .gamOnly)
 
-    /// Emit the per-render `adRenderSucceeded` (every render/refresh, unchanged)
-    /// plus — once per ad surface — the web-parity `firstAdViewed`. The latter
-    /// carries the same `attributes.code` (stamped in `sendEvent`) but no label,
-    /// matching the web widget, and is deduped by `firstAdViewedGuard`.
+    /// Send `firstAdViewed` when the surface's first auction starts, as the web
+    /// widget does. Call right before the request goes out, on every stack: on
+    /// `.gamOnly` the plain Google request stands in for the auction.
+    private func markAuctionStart() {
+        SellwildAPIClient.shared.sendEvent(ifAny: firstAdViewedGuard.auctionStartEvent())
+    }
+
+    /// Emit `adRenderSucceeded`: an ad was drawn, on every render and refresh.
     private func emitAdRender(bidder: String? = nil, cpm: Double? = nil, size: CGSize? = nil) {
         // Bidder, bid CPM and size where Prebid drew the ad and so knows the
         // winner — the same fields the web widget sends.
@@ -642,10 +630,6 @@ public final class SellwildAdView: UIView {
             event: "adRenderSucceeded", action: bidder, label: zoneId ?? "",
             amount: cpm.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }, attributes: attributes
         ))
-        firstAdViewedGuard.fireOnce {
-            SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "firstAdViewed"))
-            print("[SellwildEvents] firstAdViewed fired once for this ad surface (zone \(zoneId ?? ""))")
-        }
     }
 
     private func loadGAM(runAuction: Bool) {
@@ -657,6 +641,7 @@ public final class SellwildAdView: UIView {
         guard runAuction, let configId = zoneId, !configId.isEmpty else {
             // No auction (.gamOnly), or no zoneId to bid against. Either way,
             // a plain GAM request so GAM line items still serve.
+            markAuctionStart()
             banner.load(AdManagerRequest())
             return
         }
@@ -678,6 +663,7 @@ public final class SellwildAdView: UIView {
         }
         prebidWaitAttempts = 0
 
+        markAuctionStart()
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects.
         gamAuctionUnit = SellwildPrebidMobile.runBannerAuction(
@@ -777,6 +763,7 @@ public final class SellwildAdView: UIView {
         prebidHasRenderedCreative = false
         prebidSlotFailed = false
         renderRetryInFlight = false
+        markAuctionStart()
         banner.loadAd()
     }
 
@@ -859,7 +846,9 @@ public final class SellwildAdView: UIView {
             return
         }
         prebidWaitAttempts = 0
-        ensureNativeAdView(configId: configId).load()
+        let native = ensureNativeAdView(configId: configId)
+        markAuctionStart()
+        native.load()
     }
 
     private func ensureNativeAdView(configId: String) -> SellwildNativeAdView {
@@ -893,7 +882,7 @@ public final class SellwildAdView: UIView {
         v.onClick = { [weak self] in
             guard let self else { return }
             self.delegate?.sellwildAdViewDidRecordClick?(self)
-            SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "click", label: self.zoneId ?? ""))
+            SellwildAPIClient.shared.sendEvent(SellwildSurfaceEvents.adClick(zoneId: self.zoneId))
         }
         v.onFailed = { [weak self] error in
             guard let self else { return }
@@ -965,18 +954,28 @@ public final class SellwildAdView: UIView {
         if let creative {
             view.onTap = { [weak self] in self?.openHouseURL(creative.clickURL) }
             view.showImage(creative)
+            houseListingId = nil
         } else if let listing {
             view.onTap = { [weak self] in
                 guard let self else { return }
+                SellwildAPIClient.shared.sendEvent(ifAny: SellwildSurfaceEvents.listingClick(listing))
                 self.openHouseURL(listing.tapURL(partnerCode: self.config.partnerCode, bhTag: self.config.bhTag))
             }
             view.showListing(listing, config: config)
+            houseListingId = listing.id
         }
     }
 
     /// Fire the house-impression callback when the backdrop is actually visible.
+    /// The callback fires on every no-fill; the `houseAdImpression` event goes
+    /// once per placement and listing (or image), as on web.
     private func recordHouseImpressionIfShowing() {
         guard let houseView, !houseView.isHidden else { return }
+        if houseEventsSent.insert(houseListingId ?? "").inserted {
+            SellwildAPIClient.shared.sendEvent(SellwildSurfaceEvents.houseAdImpression(
+                zoneId: zoneId ?? "", size: adSize.cgSize, listingId: houseListingId
+            ))
+        }
         delegate?.sellwildAdView?(self, didRecordHouseImpressionForZoneId: zoneId ?? "")
     }
 
@@ -1210,7 +1209,7 @@ extension SellwildAdView: GoogleMobileAds.BannerViewDelegate {
 
     public func bannerViewDidRecordClick(_ bannerView: GoogleMobileAds.BannerView) {
         delegate?.sellwildAdViewDidRecordClick?(self)
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "click", label: zoneId ?? ""))
+        SellwildAPIClient.shared.sendEvent(SellwildSurfaceEvents.adClick(zoneId: zoneId))
     }
 }
 
@@ -1338,7 +1337,7 @@ extension SellwildAdView: PrebidBannerViewDelegate {
 
     private func recordPrebidClick() {
         delegate?.sellwildAdViewDidRecordClick?(self)
-        SellwildAPIClient.shared.sendEvent(SellwildEvent(event: "click", action: renderedBidder, label: zoneId ?? ""))
+        SellwildAPIClient.shared.sendEvent(SellwildSurfaceEvents.adClick(zoneId: zoneId, bidder: renderedBidder))
     }
 }
 

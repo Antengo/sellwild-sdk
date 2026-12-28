@@ -111,12 +111,12 @@ public final class SellwildFeedView: UIView {
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let refreshControl = UIRefreshControl()
     private let apiClient = SellwildAPIClient()
-    /// One `firstAdViewed` guard for the whole feed surface — shared across every
-    /// ad row so `firstAdViewed` fires once per feed mount, not once per row (web
+    /// One guard for the whole feed surface — shared across every ad row so
+    /// `view` and `firstAdViewed` fire once per feed mount, not once per row (web
     /// parity). A new feed instance (screen mount) gets a fresh guard and fires
     /// again. `fileprivate` so the same-file `AdRowCell` can read it via `owner`.
     /// See `SellwildFirstAdViewedGuard`.
-    fileprivate let firstAdViewedGuard = SellwildFirstAdViewedGuard()
+    let firstAdViewedGuard = SellwildFirstAdViewedGuard()
 
     /// KVO token for `tableView.contentSize`, driving the content-height
     /// callback and self-sizing. Torn down in `deinit`.
@@ -136,6 +136,8 @@ public final class SellwildFeedView: UIView {
         // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
         // stand-ins for the listings, so their auctions don't wait for the
         // listings fetch. Off (default): the header alone, as before.
+        // The stand-in rows hold ads, which can load before the host calls load().
+        if adsBeforeListings { sendView() }
         rows = adsBeforeListings ? placeholderRows() : [.header]
         tableView.reloadData()
     }
@@ -160,6 +162,13 @@ public final class SellwildFeedView: UIView {
 
     // MARK: Public API
 
+    /// The feed's one `view` event. Goes before its ad rows can load, so that
+    /// they don't report the surface as a standalone ad.
+    private func sendView() {
+        SellwildAPIClient.shared.applyEventSettings(config)
+        SellwildAPIClient.shared.sendEvent(ifAny: firstAdViewedGuard.viewEvent(.feed))
+    }
+
     /// Swap the config and re-derive the schedule without kicking off a fetch.
     public func update(config: SellwildConfig) {
         self.config = config
@@ -171,6 +180,7 @@ public final class SellwildFeedView: UIView {
 
     /// Fetch listings and render the feed.
     public func load() {
+        sendView()
         NSLog("[Sellwild] load() partner=%@ col1=%@ listingsUrl=%@",
               config.partnerCode, config.col1 ?? "(nil)", config.effectiveListingsUrl)
         refreshControl.beginRefreshing()
@@ -533,6 +543,7 @@ public final class SellwildFeedView: UIView {
     }
 
     fileprivate func handleListingTap(_ listing: SellwildListing) {
+        SellwildAPIClient.shared.sendEvent(ifAny: SellwildSurfaceEvents.listingClick(listing))
         let handled = delegate?.sellwildFeed(self, didTapListing: listing) ?? false
         if !handled {
             openURL(listing.tapURL(partnerCode: config.partnerCode, bhTag: config.bhTag))
@@ -545,6 +556,18 @@ public final class SellwildFeedView: UIView {
 
     fileprivate func handleHouseAdImpression(_ zoneId: String) {
         delegate?.sellwildFeed(self, didRecordHouseAdImpressionForZoneId: zoneId)
+    }
+
+    /// "row|listing ID" of each fallback card already sent as `houseAdImpression`.
+    private var houseEventsSent: Set<String> = []
+
+    /// An empty ad row showed a listing. Once per row and listing, as on web: the
+    /// card shows again after every failed refresh.
+    fileprivate func sendHouseAdImpression(row: Int, zoneId: String, size: CGSize, listing: SellwildListing) {
+        guard houseEventsSent.insert("\(row)|\(listing.id)").inserted else { return }
+        SellwildAPIClient.shared.sendEvent(
+            SellwildSurfaceEvents.houseAdImpression(zoneId: zoneId, size: size, listingId: listing.id)
+        )
     }
 
     fileprivate func handleAdClick(_ zoneId: String) {
@@ -1102,6 +1125,9 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         fallbackCard.isHidden = false
         NSLayoutConstraint.activate(cardConstraints)
         owner?.handleHouseAdImpression(boundZoneId ?? "")
+        owner?.sendHouseAdImpression(
+            row: boundRow ?? -1, zoneId: boundZoneId ?? "", size: adView?.adSize.cgSize ?? .zero, listing: listing
+        )
         owner?.reflowRowHeights()
     }
 

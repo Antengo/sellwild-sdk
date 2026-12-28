@@ -189,12 +189,15 @@ open class SellwildFeedView @JvmOverloads constructor(
     private val adapter = RowAdapter()
 
     /**
-     * One `firstAdViewed` guard for the whole feed surface — the feed is one
-     * "page", so every ad row shares it and only the first render across the feed
-     * fires `firstAdViewed` (web parity). A new feed instance (screen mount) gets
+     * One guard for the whole feed surface — the feed is one "page", so every ad
+     * row shares it: one `view`, and one `firstAdViewed` when the feed's first
+     * auction starts (web parity). A new feed instance (screen mount) gets
      * a fresh guard and fires again. See [SellwildFirstAdViewedGuard].
      */
     private val firstAdViewedGuard = SellwildFirstAdViewedGuard()
+
+    /** See [AdRowView]: which fallback cards have been sent as `houseAdImpression`. */
+    private val houseEventsSent = mutableSetOf<String>()
 
     init {
         orientation = VERTICAL
@@ -249,8 +252,22 @@ open class SellwildFeedView @JvmOverloads constructor(
         // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
         // stand-ins for the listings, so their auctions don't wait for the
         // listings fetch. Off (default): the header alone, as before.
-        if (adsBeforeListings && !loadSucceeded && listings.isEmpty()) adapter.showPlaceholders()
+        if (adsBeforeListings && !loadSucceeded && listings.isEmpty()) {
+            sendView(config) // these ad rows can load before the host calls load()
+            adapter.showPlaceholders()
+        }
         adapter.notifyDataSetChanged()
+    }
+
+    /**
+     * The feed's one `view` event. Goes before its ad rows can load, so that
+     * they don't report the surface as a standalone ad.
+     */
+    private fun sendView(config: SellwildConfig) {
+        SellwildEventQueue.shared(context).run {
+            applySettings(config)
+            track(firstAdViewedGuard.viewEvent(SellwildFirstAdViewedGuard.Surface.FEED))
+        }
     }
 
     // MOBILE_BANNER_POS, read once per config rather than on every row bind.
@@ -270,6 +287,7 @@ open class SellwildFeedView @JvmOverloads constructor(
             listener?.onError("SellwildFeedView.load() called before setup()")
             return
         }
+        sendView(cfg)
         loadJob?.cancel()
         loadJob = scope.launch {
             refreshLayout.isRefreshing = true
@@ -585,9 +603,9 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // MREC can house-backfill with a full-width listing card (same as
                 // organic listings) when no CMS image is set; a 320x50 banner is
                 // too small for a card, so it gets none.
-                is Row.GamAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
-                is Row.DirectAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
-                is Row.Banner -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, null, ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
+                is Row.GamAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, houseEventsSent, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
+                is Row.DirectAd -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, houseListingFor(position, rows), ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, houseEventsSent, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
+                is Row.Banner -> (holder as AdHolder).view.bind(cfg, row.zoneId, row.gpid, ::onAdImpression, ::onHouseAdImpression, ::onAdClick, null, ::handleFeedListingTap, ::onAdRowResize, firstAdViewedGuard, houseEventsSent, position, SellwildAdRules.bannerPosition(sendsBannerPos, position))
             }
         }
     }
@@ -613,6 +631,7 @@ open class SellwildFeedView @JvmOverloads constructor(
      *  through the host hook, falling back to opening the listing URL. */
     private fun handleFeedListingTap(listing: SellwildListing) {
         val cfg = config ?: return
+        SellwildEventQueue.shared(context).track(SellwildSurfaceEvents.listingClick(listing))
         val handled = listener?.onListingTap(listing) ?: false
         if (!handled) openUrl(listing.tapUrl(cfg.partnerCode, cfg.bhTag))
     }
@@ -866,6 +885,9 @@ open class SellwildFeedView @JvmOverloads constructor(
         private var boundZoneId: String? = null
         // The feed row this view last showed, to tell a new row from a rebind.
         private var boundRow: Int? = null
+        // "row|listing ID" of each fallback card sent as `houseAdImpression`,
+        // shared by the whole feed because rows are recycled.
+        private var houseEventsSent: MutableSet<String> = mutableSetOf()
         private var config: SellwildConfig? = null
         private var houseListing: SellwildListing? = null
         // A CMS house IMAGE renders in-slot via the ad view (MREC), so when one is
@@ -902,12 +924,14 @@ open class SellwildFeedView @JvmOverloads constructor(
             onListingTap: (SellwildListing) -> Unit,
             onRowResize: () -> Unit,
             surfaceGuard: SellwildFirstAdViewedGuard,
+            houseEventsSent: MutableSet<String>,
             row: Int,
             bannerPos: Int?,
         ) {
             this.config = config
             this.houseListing = houseListing
             this.onHouseImpression = onHouseImpression
+            this.houseEventsSent = houseEventsSent
             this.onListingTap = onListingTap
             this.onRowResize = onRowResize
             this.hasHouseImage =
@@ -1027,6 +1051,13 @@ open class SellwildFeedView @JvmOverloads constructor(
             fallbackCard.bind(cfg, listing) { onListingTap?.invoke(it) }
             fallbackCard.visibility = VISIBLE
             onHouseImpression?.invoke(boundZoneId ?: "")
+            // Once per row and listing, as on web: the card shows again after
+            // every failed refresh.
+            if (houseEventsSent.add("$boundRow|${listing.id}")) {
+                SellwildEventQueue.shared(context).track(
+                    SellwildSurfaceEvents.houseAdImpression(boundZoneId.orEmpty(), size.width, size.height, listing.id),
+                )
+            }
             requestLayout()
             onRowResize?.invoke()
         }

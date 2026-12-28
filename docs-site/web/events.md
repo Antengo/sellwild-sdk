@@ -82,7 +82,7 @@ In the tables, "widget" means the [widget attributes](#widget-attributes). A das
 | Event | Sent when | `action` / `label` | Attributes |
 |---|---|---|---|
 | `view` | A tag mounted. One per `<sellwild-widget>` and per `<sellwild-ad>`, at once. A tag that re-lays out because its container changed size sends another. A second sticky banner, which is removed, sends none. | — | widget, `surface` (`ad` on a `<sellwild-ad>`, absent on a `<sellwild-widget>`), `page_path` (path without query or hash), `automated` |
-| `firstAdViewed` | Sellwild's auction ran on this page: once per page, when the first demand partner answers the first auction, bid or not. Despite the name, it doesn't mean an ad was seen or rendered. | — | the first widget's attributes, `automated` |
+| `firstAdViewed` | The page's first ad auction started. Once per page, whether or not anyone bids. Despite the name, it doesn't mean an ad was seen or rendered. | — | the first widget's attributes, `automated` |
 | `pageView` | A page view started. Only if Sellwild has turned on page view events for your widget. | — | see [`pageView`](#pageview-and-pageactivity) |
 | `pageActivity` | What happened during a page view since the last one. Only with `pageView`. | — | see [`pageActivity`](#pageview-and-pageactivity) |
 

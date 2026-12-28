@@ -23,32 +23,6 @@ import com.sellwild.prebid.api.rendering.VideoView as PrebidVideoView
 import com.sellwild.prebid.api.rendering.listeners.BannerViewListener
 
 /**
- * Per-surface once-guard for the web-parity `firstAdViewed` event.
- *
- * The web widget fires `firstAdViewed` once per page load (an in-memory closure
- * flag) so analytics can dedupe the per-render `adRenderSucceeded` down to a
- * single impression; a full navigation reloads the bundle and re-fires it. Native
- * mirrors that per ad *surface*: a standalone [SellwildAdView] owns its own guard
- * (surface = the view) and [SellwildFeedView] shares one across all its ad rows
- * (surface = the feed), so exactly one `firstAdViewed` fires per surface mount —
- * regardless of ad refreshes or how many slots the surface renders — and a fresh
- * mount (navigation) fires again. In-memory only; never persisted.
- */
-class SellwildFirstAdViewedGuard {
-    @Volatile private var fired = false
-
-    /** Runs [block] the first time only; subsequent calls are no-ops. */
-    fun fireOnce(block: () -> Unit) {
-        if (fired) return
-        synchronized(this) {
-            if (fired) return
-            fired = true
-        }
-        block()
-    }
-}
-
-/**
  * Native banner ad view. As of 1.3.0 this view runs a Prebid Mobile auction
  * and renders into an [AdManagerAdView]. There is **no WebView** in the ad
  * path.
@@ -129,10 +103,10 @@ open class SellwildAdView @JvmOverloads constructor(
     var layoutSelfHeal: Boolean = false
 
     /**
-     * Per-surface guard for the web-parity `firstAdViewed` event. A standalone
-     * view keeps its own (surface = the view); [SellwildFeedView] injects a
-     * single shared guard across all its ad rows (surface = the feed) so exactly
-     * one `firstAdViewed` fires per surface mount. See [SellwildFirstAdViewedGuard].
+     * Per-surface guard for the once-only `view` and `firstAdViewed` events. A
+     * standalone view keeps its own (surface = the view); [SellwildFeedView]
+     * injects a single shared guard across all its ad rows (surface = the feed)
+     * so exactly one of each fires per surface mount. See [SellwildFirstAdViewedGuard].
      */
     var firstAdViewedGuard = SellwildFirstAdViewedGuard()
 
@@ -176,6 +150,10 @@ open class SellwildAdView @JvmOverloads constructor(
     // House-ad backdrop. Sits behind the paid creative and shows through only
     // when the slot is empty (no-fill, or the transient PREBID_ONLY refresh gap).
     private var houseView: SellwildHouseAdView? = null
+    // The listing the backdrop shows, null for the CMS house image.
+    private var houseListingId: String? = null
+    // Listing IDs ("" for the image) this placement has sent `houseAdImpression` for.
+    private val houseEventsSent = mutableSetOf<String>()
     private var prebidBanner: PrebidBannerView? = null
     private var nativeAdView: SellwildNativeAdView? = null
     private var refreshHandler: Handler? = null
@@ -303,10 +281,7 @@ open class SellwildAdView @JvmOverloads constructor(
         // Honor the CMS analytics kill switch (EVENTS_ENABLED) and stamp the
         // partner (attributes.code) so events attribute correctly — both before
         // any emit.
-        SellwildEventQueue.shared(context).apply {
-            enabled = SellwildEvents.isEnabled(config.remoteJson)
-            partnerCode = config.partnerCode
-        }
+        SellwildEventQueue.shared(context).applySettings(config)
 
         when {
             nativeEnabled -> ensureNativeAdView()
@@ -324,10 +299,7 @@ open class SellwildAdView @JvmOverloads constructor(
     fun updateConfig(config: SellwildConfig) {
         if (!::config.isInitialized) return
         this.config = config
-        SellwildEventQueue.shared(context).apply {
-            enabled = SellwildEvents.isEnabled(config.remoteJson)
-            partnerCode = config.partnerCode
-        }
+        SellwildEventQueue.shared(context).applySettings(config)
         // Cheap after the first call; applies changed app-wide values (location).
         SellwildPrebidMobile.bootstrap(context, config)
     }
@@ -342,6 +314,10 @@ open class SellwildAdView @JvmOverloads constructor(
             return
         }
         isPaused = false
+        // Before anything that can hold the request back. Does nothing in a
+        // feed, which has already sent its own.
+        SellwildEventQueue.shared(context)
+            .track(firstAdViewedGuard.viewEvent(SellwildFirstAdViewedGuard.Surface.AD))
         if (isInBackground) {
             onForeground = OnForeground.LOAD
             return
@@ -384,6 +360,7 @@ open class SellwildAdView @JvmOverloads constructor(
      */
     internal fun beginNewPlacement(gpid: String?) {
         gpidOverride = gpid
+        houseEventsSent.clear()
         if (!::config.isInitialized || effectiveRefreshMax <= 0 || nativeEnabled) return
         when (resolvedAdStack) {
             SellwildAdStack.PREBID_ONLY -> {
@@ -856,16 +833,30 @@ open class SellwildAdView @JvmOverloads constructor(
         if (creative != null) {
             view.onTap = { openHouseUrl(creative.clickUrl) }
             view.showImage(creative)
+            houseListingId = null
         } else if (listing != null) {
-            view.onTap = { openHouseUrl(listing.tapUrl(config.partnerCode, config.bhTag)) }
+            view.onTap = {
+                SellwildEventQueue.shared(context).track(SellwildSurfaceEvents.listingClick(listing))
+                openHouseUrl(listing.tapUrl(config.partnerCode, config.bhTag))
+            }
             view.showListing(listing, config)
+            houseListingId = listing.id
         }
     }
 
-    /** Fire the house-impression callback when the backdrop is actually visible. */
+    /**
+     * Fire the house-impression callback when the backdrop is actually visible.
+     * The callback fires on every no-fill; the `houseAdImpression` event goes
+     * once per placement and listing (or image), as on web.
+     */
     private fun recordHouseImpressionIfShowing() {
         val v = houseView ?: return
         if (v.visibility != VISIBLE) return
+        if (houseEventsSent.add(houseListingId.orEmpty())) {
+            SellwildEventQueue.shared(context).track(
+                SellwildSurfaceEvents.houseAdImpression(zoneId.orEmpty(), adSize.width, adSize.height, houseListingId),
+            )
+        }
         listener?.onHouseAdImpression(this, zoneId.orEmpty())
     }
 
@@ -984,6 +975,7 @@ open class SellwildAdView @JvmOverloads constructor(
         // Plain GAM: .gamOnly, or no zone to bid against — no auction, no waiting.
         if (!runAuction || configId.isNullOrEmpty()) {
             prebidWaitAttempts = 0
+            markAuctionStart()
             banner.loadAd(AdManagerAdRequest.Builder().build())
             return
         }
@@ -1003,6 +995,7 @@ open class SellwildAdView @JvmOverloads constructor(
             }
             // Init never came up in time — serve GAM so fill is still attempted.
             prebidWaitAttempts = 0
+            markAuctionStart()
             banner.loadAd(AdManagerAdRequest.Builder().build())
             return
         }
@@ -1012,6 +1005,7 @@ open class SellwildAdView @JvmOverloads constructor(
         // Bidder params are configured server-side in the stored imp. Don't send
         // CMS config inline — it includes non-bidder keys that PBS rejects
         // (parity with iOS, which sends empty bidder params).
+        markAuctionStart()
         gamAuctionUnit?.destroy() // the ad it watched is being replaced
         gamAuctionUnit = SellwildPrebidMobile.startBannerAuction(
             adView = banner,
@@ -1146,6 +1140,7 @@ open class SellwildAdView @JvmOverloads constructor(
         prebidHasRenderedCreative = false
         prebidSlotFailed = false
         renderRetryInFlight = false
+        markAuctionStart()
         prebid.loadAd()
     }
 
@@ -1185,7 +1180,7 @@ open class SellwildAdView @JvmOverloads constructor(
             onClick = {
                 val self = this@SellwildAdView
                 self.listener?.onAdClicked(self)
-                SellwildEventQueue.shared(self.context).track("click", label = self.zoneId.orEmpty())
+                SellwildEventQueue.shared(self.context).track(SellwildSurfaceEvents.adClick(self.zoneId))
             }
             onFailed = { message ->
                 val self = this@SellwildAdView
@@ -1223,18 +1218,22 @@ open class SellwildAdView @JvmOverloads constructor(
             return
         }
         prebidWaitAttempts = 0
+        markAuctionStart()
         native.load()
     }
 
     // ── Internals ──────────────────────────────────────────────────────────
 
     /**
-     * Emit the per-render `adRenderSucceeded` (fires on every render/refresh,
-     * unchanged) plus — once per ad surface — the web-parity `firstAdViewed`.
-     * `firstAdViewed` carries the same `attributes.code` (stamped in the queue
-     * flush) but no label, matching the web widget's payload, and is deduped by
-     * [firstAdViewedGuard] so it lands once per surface mount even across refreshes.
+     * Send `firstAdViewed` when the surface's first auction starts, as the web
+     * widget does. Call right before the request goes out, on every stack: on
+     * GAM_ONLY the plain Google request stands in for the auction.
      */
+    private fun markAuctionStart() {
+        SellwildEventQueue.shared(context).track(firstAdViewedGuard.auctionStartEvent())
+    }
+
+    /** Emit `adRenderSucceeded`: an ad was drawn, on every render and refresh. */
     private fun emitAdRender(bidder: String? = null, cpm: Double? = null, widthDp: Int = 0, heightDp: Int = 0) {
         val q = SellwildEventQueue.shared(context)
         // Bidder, bid CPM and size where Prebid drew the ad and so knows the
@@ -1246,13 +1245,6 @@ open class SellwildAdView @JvmOverloads constructor(
             amount = cpm?.takeIf { it > 0 },
             attributes = if (widthDp > 0 && heightDp > 0) mapOf("size" to "${widthDp}x$heightDp") else null,
         )
-        firstAdViewedGuard.fireOnce {
-            q.track("firstAdViewed")
-            android.util.Log.d(
-                "SellwildEvents",
-                "[firstAdViewed] fired once for this ad surface (zone ${zoneId.orEmpty()})",
-            )
-        }
     }
 
     // ── Boltive (ad quality) ─────────────────────────────────────────────────
@@ -1353,7 +1345,7 @@ open class SellwildAdView @JvmOverloads constructor(
         override fun onAdClicked() {
             val self = this@SellwildAdView
             self.listener?.onAdClicked(self)
-            SellwildEventQueue.shared(self.context).track("click", label = self.zoneId.orEmpty())
+            SellwildEventQueue.shared(self.context).track(SellwildSurfaceEvents.adClick(self.zoneId))
         }
     }
 
@@ -1456,7 +1448,7 @@ open class SellwildAdView @JvmOverloads constructor(
         override fun onAdClicked(bannerView: PrebidBannerView?) {
             val self = this@SellwildAdView
             self.listener?.onAdClicked(self)
-            SellwildEventQueue.shared(self.context).track("click", action = self.renderedBidder, label = self.zoneId.orEmpty())
+            SellwildEventQueue.shared(self.context).track(SellwildSurfaceEvents.adClick(self.zoneId, self.renderedBidder))
         }
 
         override fun onAdClosed(bannerView: PrebidBannerView?) {}
