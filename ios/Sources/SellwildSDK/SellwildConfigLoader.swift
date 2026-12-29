@@ -51,7 +51,9 @@ final class SellwildConfigLoader: @unchecked Sendable {
     init(
         directory: URL? = nil,
         now: @escaping @Sendable () -> TimeInterval = SellwildConfigLoader.secondsSinceBoot,
-        fetch: @escaping Fetch = SellwildSDK.fetchRemotePayload
+        fetch: @escaping Fetch = {
+            await SellwildSDK.fetchRemotePayload(partnerCode: $0, slug: $1, timeout: $2, platform: $3)
+        }
     ) {
         self.directory = directory
         self.now = now
