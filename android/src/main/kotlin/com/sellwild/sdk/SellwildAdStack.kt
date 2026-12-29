@@ -21,6 +21,14 @@ enum class SellwildAdStack {
     GAM_ONLY,
     PREBID_ONLY;
 
+    /** The name iOS uses, for events. */
+    internal val eventName: String
+        get() = when (this) {
+            BOTH -> "both"
+            GAM_ONLY -> "gamOnly"
+            PREBID_ONLY -> "prebidOnly"
+        }
+
     companion object {
         /** Parse a CDN string (case/alias tolerant). Returns null if unknown. */
         fun parse(raw: String?): SellwildAdStack? {

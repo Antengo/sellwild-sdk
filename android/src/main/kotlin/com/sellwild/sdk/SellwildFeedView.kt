@@ -189,12 +189,14 @@ open class SellwildFeedView @JvmOverloads constructor(
     private val adapter = RowAdapter()
 
     /**
-     * One `firstAdViewed` guard for the whole feed surface — the feed is one
-     * "page", so every ad row shares it and only the first render across the feed
-     * fires `firstAdViewed` (web parity). A new feed instance (screen mount) gets
+     * One guard for the whole feed surface — the feed is one "page", so every ad
+     * row shares it: one `view`, and one `firstAdViewed` when the feed's first
+     * auction starts (web parity). A new feed instance (screen mount) gets
      * a fresh guard and fires again. See [SellwildFirstAdViewedGuard].
      */
-    private val firstAdViewedGuard = SellwildFirstAdViewedGuard()
+    private val firstAdViewedGuard = SellwildFirstAdViewedGuard(SellwildFirstAdViewedGuard.Surface.FEED)
+    private val viewSeenWatch = SellwildSeenWatch(this)
+    private var watchesSeen = false
 
     init {
         orientation = VERTICAL
@@ -249,8 +251,22 @@ open class SellwildFeedView @JvmOverloads constructor(
         // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
         // stand-ins for the listings, so their auctions don't wait for the
         // listings fetch. Off (default): the header alone, as before.
-        if (adsBeforeListings && !loadSucceeded && listings.isEmpty()) adapter.showPlaceholders()
+        if (adsBeforeListings && !loadSucceeded && listings.isEmpty()) {
+            sendView(config) // these ad rows can load before the host calls load()
+            adapter.showPlaceholders()
+        }
         adapter.notifyDataSetChanged()
+    }
+
+    /** The feed's one `view` event, then `viewSeen` once it has been on screen. */
+    private fun sendView(config: SellwildConfig) {
+        val queue = SellwildEventQueue.shared(context)
+        queue.applySettings(config)
+        queue.track(firstAdViewedGuard.viewEvent(SellwildFirstAdViewedGuard.Surface.FEED))
+        // Not tied to `view`: an ad row's request may have sent that one.
+        if (watchesSeen) return
+        watchesSeen = true
+        viewSeenWatch.start { queue.track(firstAdViewedGuard.seenEvent()) }
     }
 
     // MOBILE_BANNER_POS, read once per config rather than on every row bind.
@@ -270,10 +286,12 @@ open class SellwildFeedView @JvmOverloads constructor(
             listener?.onError("SellwildFeedView.load() called before setup()")
             return
         }
+        sendView(cfg)
         loadJob?.cancel()
         loadJob = scope.launch {
             refreshLayout.isRefreshing = true
             val client = SellwildAPIClient(context)
+            val startedAt = android.os.SystemClock.elapsedRealtime()
             val result = client.fetchListings(cfg)
             result.onSuccess { response ->
                 // After the primary fetch, optionally disperse geo-based
@@ -282,12 +300,23 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // fails/404s, the primary feed renders unchanged.
                 listings = applyLocalizedDispersion(cfg, client, response.listings)
                 refreshLayout.isRefreshing = false
+                SellwildEventQueue.shared(context).trackDetail {
+                    val ms = android.os.SystemClock.elapsedRealtime() - startedAt
+                    SellwildEventFields(
+                        "listingsLoaded",
+                        attributes = firstAdViewedGuard.attributes() + mapOf("count" to "${listings.size}", "ms" to "$ms"),
+                    )
+                }
                 loadSucceeded = true
                 adapter.rebuild()
                 listener?.onLoad()
                 // Reliable "listings bound" signal (count == 0 ⇒ empty/header-only).
                 listener?.onFeedReady(listings.size)
             }.onFailure { t ->
+                // A cancelled load (detach, reload) is not a failure.
+                if (t !is kotlinx.coroutines.CancellationException) {
+                    SellwildEventQueue.shared(context).track(firstAdViewedGuard.listingsErrorEvent(t.message))
+                }
                 refreshLayout.isRefreshing = false
                 // A listings failure must not take the ads down with it. Until a
                 // fetch has succeeded there are no listings, and the scheduler
@@ -333,6 +362,7 @@ open class SellwildFeedView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        viewSeenWatch.attachChanged(true)
         startLayoutSelfHealIfEnabled()
         // Self-heal the "config arrived late / detached mid-load during a fast
         // scroll" race: if we have a config but no successful load yet (and none
@@ -345,6 +375,7 @@ open class SellwildFeedView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        viewSeenWatch.attachChanged(false)
         stopLayoutSelfHeal()
         // Cancel only the in-flight fetch — NOT the whole scope. `scope.cancel()`
         // is terminal (the scope is a val, never recreated), so cancelling it on a
@@ -365,6 +396,7 @@ open class SellwildFeedView @JvmOverloads constructor(
      */
     fun destroy() {
         stopLayoutSelfHeal()
+        viewSeenWatch.stop()
         loadJob?.cancel()
         loadJob = null
         scope.cancel()
@@ -613,6 +645,7 @@ open class SellwildFeedView @JvmOverloads constructor(
      *  through the host hook, falling back to opening the listing URL. */
     private fun handleFeedListingTap(listing: SellwildListing) {
         val cfg = config ?: return
+        SellwildEventQueue.shared(context).track(SellwildSurfaceEvents.listingClick(listing))
         val handled = listener?.onListingTap(listing) ?: false
         if (!handled) openUrl(listing.tapUrl(cfg.partnerCode, cfg.bhTag))
     }
@@ -866,6 +899,7 @@ open class SellwildFeedView @JvmOverloads constructor(
         private var boundZoneId: String? = null
         // The feed row this view last showed, to tell a new row from a rebind.
         private var boundRow: Int? = null
+        private var surfaceGuard: SellwildFirstAdViewedGuard? = null
         private var config: SellwildConfig? = null
         private var houseListing: SellwildListing? = null
         // A CMS house IMAGE renders in-slot via the ad view (MREC), so when one is
@@ -908,6 +942,7 @@ open class SellwildFeedView @JvmOverloads constructor(
             this.config = config
             this.houseListing = houseListing
             this.onHouseImpression = onHouseImpression
+            this.surfaceGuard = surfaceGuard
             this.onListingTap = onListingTap
             this.onRowResize = onRowResize
             this.hasHouseImage =
@@ -920,6 +955,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // nothing. Refresh the fallback content if it's currently showing.
                 if (boundRow != row) {
                     boundRow = row
+                    adView?.feedRow = row
                     adView?.bannerPosition = bannerPos
                     adView?.beginNewPlacement(gpid)
                 } else {
@@ -942,6 +978,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                 // Share the feed's surface guard so firstAdViewed fires once for
                 // the whole feed, not once per ad row (web parity).
                 firstAdViewedGuard = surfaceGuard
+                feedRow = row
                 layoutParams = LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1027,6 +1064,9 @@ open class SellwildFeedView @JvmOverloads constructor(
             fallbackCard.bind(cfg, listing) { onListingTap?.invoke(it) }
             fallbackCard.visibility = VISIBLE
             onHouseImpression?.invoke(boundZoneId ?: "")
+            SellwildEventQueue.shared(context).trackDetail {
+                surfaceGuard?.houseAdImpression(boundRow, boundZoneId.orEmpty(), size.width, size.height, listing.id)
+            }
             requestLayout()
             onRowResize?.invoke()
         }

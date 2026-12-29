@@ -111,12 +111,15 @@ public final class SellwildFeedView: UIView {
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let refreshControl = UIRefreshControl()
     private let apiClient = SellwildAPIClient()
-    /// One `firstAdViewed` guard for the whole feed surface — shared across every
-    /// ad row so `firstAdViewed` fires once per feed mount, not once per row (web
+    /// One guard for the whole feed surface — shared across every ad row so
+    /// `view` and `firstAdViewed` fire once per feed mount, not once per row (web
     /// parity). A new feed instance (screen mount) gets a fresh guard and fires
-    /// again. `fileprivate` so the same-file `AdRowCell` can read it via `owner`.
+    /// again. `AdRowCell` reads it via `owner`.
     /// See `SellwildFirstAdViewedGuard`.
-    fileprivate let firstAdViewedGuard = SellwildFirstAdViewedGuard()
+    let firstAdViewedGuard = SellwildFirstAdViewedGuard(surface: .feed)
+    private let viewSeenWatch = SellwildSeenWatch()
+    /// When the current listings fetch started, for the detailed `listingsLoaded`.
+    private var loadStartedAt: Date?
 
     /// KVO token for `tableView.contentSize`, driving the content-height
     /// callback and self-sizing. Torn down in `deinit`.
@@ -136,6 +139,8 @@ public final class SellwildFeedView: UIView {
         // MOBILE_FEED_ADS_BEFORE_LISTINGS: show the first ad rows now, among
         // stand-ins for the listings, so their auctions don't wait for the
         // listings fetch. Off (default): the header alone, as before.
+        // The stand-in rows hold ads, which can load before the host calls load().
+        if adsBeforeListings { sendView() }
         rows = adsBeforeListings ? placeholderRows() : [.header]
         tableView.reloadData()
     }
@@ -160,6 +165,25 @@ public final class SellwildFeedView: UIView {
 
     // MARK: Public API
 
+    /// The feed's one `view` event, then `viewSeen` once it has been on screen.
+    private func sendView() {
+        SellwildAPIClient.shared.applyEventSettings(config)
+        if let view = firstAdViewedGuard.viewEvent(from: .feed) { SellwildAPIClient.shared.sendEvent(view) }
+        // Not tied to `view`: an ad row's request may have sent that one.
+        guard !watchesSeen else { return }
+        watchesSeen = true
+        viewSeenWatch.start(self) { [weak self] in
+            SellwildAPIClient.shared.sendEvent(ifAny: self?.firstAdViewedGuard.seenEvent())
+        }
+    }
+
+    private var watchesSeen = false
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        viewSeenWatch.windowChanged()
+    }
+
     /// Swap the config and re-derive the schedule without kicking off a fetch.
     public func update(config: SellwildConfig) {
         self.config = config
@@ -171,9 +195,11 @@ public final class SellwildFeedView: UIView {
 
     /// Fetch listings and render the feed.
     public func load() {
+        sendView()
         NSLog("[Sellwild] load() partner=%@ col1=%@ listingsUrl=%@",
               config.partnerCode, config.col1 ?? "(nil)", config.effectiveListingsUrl)
         refreshControl.beginRefreshing()
+        loadStartedAt = Date()
         apiClient.fetchListings(config: config) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -185,6 +211,9 @@ public final class SellwildFeedView: UIView {
                     self.applyLocalizedDispersion(primary: response.listings)
                 case .failure(let error):
                     NSLog("[Sellwild] fetchListings FAILED: %@", error.localizedDescription)
+                    SellwildAPIClient.shared.sendEvent(
+                        ifAny: self.firstAdViewedGuard.listingsErrorEvent(error.localizedDescription)
+                    )
                     self.delegate?.sellwildFeed(self, didFailWithError: error.localizedDescription)
                     self.renderAdsAfterListingsFailure()
                 }
@@ -257,6 +286,13 @@ public final class SellwildFeedView: UIView {
 
     private func finishLoad(with listings: [SellwildListing]) {
         self.listings = listings
+        SellwildAPIClient.shared.sendDetail(SellwildEvent(
+            event: "listingsLoaded",
+            attributes: firstAdViewedGuard.attributes.merging([
+                "count": "\(listings.count)",
+                "ms": "\(max(0, Int(Date().timeIntervalSince(loadStartedAt ?? Date()) * 1000)))",
+            ]) { $1 }
+        ))
         self.rebuildRows()
         NSLog("[Sellwild] rebuildRows -> rowCount=%d", self.rows.count)
         self.delegate?.sellwildFeedDidLoad(self)
@@ -533,6 +569,7 @@ public final class SellwildFeedView: UIView {
     }
 
     fileprivate func handleListingTap(_ listing: SellwildListing) {
+        SellwildAPIClient.shared.sendEvent(ifAny: SellwildSurfaceEvents.listingClick(listing))
         let handled = delegate?.sellwildFeed(self, didTapListing: listing) ?? false
         if !handled {
             openURL(listing.tapURL(partnerCode: config.partnerCode, bhTag: config.bhTag))
@@ -1031,6 +1068,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
             if boundRow != row {
                 boundRow = row
                 adView?.bannerPosition = SellwildAdRules.bannerPosition(enabled: owner.sendsBannerPos, rowIndex: row)
+                adView?.feedRow = row
                 adView?.beginNewPlacement(gpid: gpid)
             }
             // Refresh the fallback content if it's currently showing.
@@ -1047,6 +1085,7 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         // Share the feed's surface guard so firstAdViewed fires once for the whole
         // feed, not once per ad row (web parity).
         ad.firstAdViewedGuard = owner.firstAdViewedGuard
+        ad.feedRow = row
         // The feed owns the LISTING fallback (rendered full-width below); the ad
         // view only handles a house IMAGE backdrop in-slot, so don't hand it a
         // listing.
@@ -1102,6 +1141,9 @@ private final class AdRowCell: UITableViewCell, SellwildAdViewDelegate {
         fallbackCard.isHidden = false
         NSLayoutConstraint.activate(cardConstraints)
         owner?.handleHouseAdImpression(boundZoneId ?? "")
+        SellwildAPIClient.shared.sendDetail(owner?.firstAdViewedGuard.houseAdImpression(
+            row: boundRow, zoneId: boundZoneId ?? "", size: adView?.adSize.cgSize ?? .zero, listingId: listing.id
+        ))
         owner?.reflowRowHeights()
     }
 
