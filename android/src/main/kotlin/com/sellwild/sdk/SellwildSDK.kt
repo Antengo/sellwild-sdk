@@ -59,7 +59,7 @@ object SellwildSDK {
      * the config-fetch User-Agent beacon. Keep in lockstep with the
      * `build.gradle.kts` version and the other platforms' version constants.
      */
-    const val SDK_VERSION = "1.13.0"
+    const val SDK_VERSION = "1.14.0"
 
     /** HTTP statuses that mean "this config was removed". */
     internal val GONE_STATUS_CODES = setOf(404, 410)
