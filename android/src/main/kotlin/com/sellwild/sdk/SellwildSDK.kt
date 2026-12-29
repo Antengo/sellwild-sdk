@@ -20,7 +20,7 @@ import java.net.URL
  * In 1.2.0+, partners can integrate the SDK with just a `partnerCode` and
  * `slug`. Everything else — listings URL, ad zones, app identity, refresh
  * intervals, waterfall partners, compliance flags — is fetched from the
- * Sellwild CDN at app launch.
+ * Sellwild CDN.
  *
  * ```kotlin
  * val config = SellwildSDK.configure(
@@ -28,6 +28,10 @@ import java.net.URL
  *     slug = "acme-main"
  * )
  * ```
+ *
+ * Call it as often as you like: a config downloaded in the last 5 minutes is
+ * returned from memory, and calls made together share one download. See
+ * [SellwildConfigLoader].
  *
  * Every successful fetch is also saved to the app's private storage (one file
  * per `partnerCode` + `slug`, no expiry). When a later fetch fails — network
@@ -87,8 +91,9 @@ object SellwildSDK {
      * @param partnerCode The partner identifier provisioned by Sellwild.
      * @param slug The CMS slug for this app's config (e.g. `"acme-main"`).
      * @param timeoutMs Network timeout in milliseconds. Default `5000`.
-     * @param useCachedConfigFirst Default `false`. When `true` and a config is
-     *   saved from an earlier launch, return that one at once and download the
+     * @param useCachedConfigFirst Default `false`. When `true`, nothing was
+     *   downloaded in the last 5 minutes and a config is saved from an earlier
+     *   download, return that one at once and download the
      *   current one in the background. The download is saved and is what the
      *   next `configure` call returns, so a change made by Sellwild reaches the
      *   app one `configure` call later. With nothing saved yet, the call waits
@@ -104,26 +109,9 @@ object SellwildSDK {
         useCachedConfigFirst: Boolean = false,
         overrides: ((SellwildConfig) -> SellwildConfig)? = null,
     ): SellwildConfig = withContext(Dispatchers.IO) {
-        // Last-good-config cache lives in the app's private files dir. No
-        // Context (init provider didn't run) → no caching, silently.
-        val cacheDir = runCatching {
-            appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
-        }.getOrNull()
-
-        val saved = if (useCachedConfigFirst) savedConfig(partnerCode, slug, cacheDir) else null
-        var config = if (saved != null) {
-            // Bring the saved copy up to date for the next configure() call.
-            refreshScope.launch {
-                val fetched = fetch(partnerCode, slug, timeoutMs)
-                resolveConfig(partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied)
-            }
-            saved
-        } else {
-            val fetched = fetch(partnerCode, slug, timeoutMs)
-            // Fresh body when usable, else the cached one, else defaults — silent
-            // either way.
-            resolveConfig(partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied)
-        }
+        var config = loader.load(
+            partnerCode, slug, timeoutMs, useCachedConfigFirst, cacheDir(), "android",
+        )
 
         overrides?.let { config = it(config) }
 
@@ -138,13 +126,51 @@ object SellwildSDK {
         config
     }
 
-    /** Runs the background download behind `useCachedConfigFirst`. */
-    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Decides whether [configure] downloads or reuses; holds the recent config. */
+    private val loader = SellwildConfigLoader(fetch = ::fetch)
+
+    /**
+     * Where the last good config is saved: the app's private files dir. No
+     * Context (init provider didn't run) → nothing saved, silently.
+     */
+    private fun cacheDir(): File? = runCatching {
+        appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
+    }.getOrNull()
+
+    /**
+     * Make the next [configure] call download the config again instead of
+     * reusing one from the last 5 minutes. Configs already returned, and the
+     * copy saved on disk for offline launches, are not touched.
+     */
+    fun clearRemoteConfigCache() = loader.clear()
+
+    /**
+     * For the React Native bridge, which builds its config in JavaScript: the
+     * raw config JSON, found by the same rules as [configure], or null when
+     * there is none (never downloaded, or removed by Sellwild). A callback, on
+     * a background thread, because the bridge does not depend on coroutines.
+     */
+    fun remoteConfigJson(
+        partnerCode: String,
+        slug: String,
+        timeoutMs: Int,
+        useCachedConfigFirst: Boolean,
+        onResult: (String?) -> Unit,
+    ) {
+        bridgeScope.launch {
+            val config = loader.load(
+                partnerCode, slug, timeoutMs, useCachedConfigFirst, cacheDir(), "react-native",
+            )
+            onResult(config.remoteJson)
+        }
+    }
+
+    private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** What one request for the config file returned. */
-    private class Fetched(val body: String?, val gone: Boolean, val denied: Boolean)
+    internal class Fetched(val body: String?, val gone: Boolean, val denied: Boolean)
 
-    private fun fetch(partnerCode: String, slug: String, timeoutMs: Int): Fetched {
+    private fun fetch(partnerCode: String, slug: String, timeoutMs: Int, platform: String): Fetched {
         // Null on ANY failure: network error, timeout or non-2xx.
         // 404/410 = this config was removed (see GONE_STATUS_CODES). 403 may be
         // that or a passing refusal (see DENIED_ANSWERS_BEFORE_GONE).
@@ -156,10 +182,10 @@ object SellwildSDK {
             connection.requestMethod = "GET"
             connection.connectTimeout = timeoutMs
             connection.readTimeout = timeoutMs
-            // Version beacon: fires on every config fetch (independent of the
+            // Version beacon: fires on every config download (independent of the
             // events kill switch) and lands in CloudFront cs(User-Agent) logs for
             // an installed-base census.
-            connection.setRequestProperty("User-Agent", "SellwildSDK/$SDK_VERSION (android)")
+            connection.setRequestProperty("User-Agent", "SellwildSDK/$SDK_VERSION ($platform)")
             val status = connection.responseCode
             when {
                 status in 200..299 -> connection.inputStream.bufferedReader().readText()

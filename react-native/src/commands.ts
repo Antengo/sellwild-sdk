@@ -1,5 +1,5 @@
 import { NativeModules } from 'react-native'
-import { configure as coreConfigure } from '@sellwild/sdk-core'
+import { configure as coreConfigure, setRemoteConfigLoader } from '@sellwild/sdk-core'
 import type { SellwildConfig, SellwildEid, SellwildGeo } from '@sellwild/sdk-core'
 import { toNativeConfig } from './nativeConfig'
 
@@ -11,8 +11,27 @@ const SellwildRNModule = NativeModules.SellwildRNModule as
       setGeo?: (geo: Record<string, unknown>) => void
       setExternalUserIds?: (eids: SellwildEid[]) => void
       prewarm?: (config: Record<string, unknown>) => void
+      remoteConfigJson?: (
+        partnerCode: string,
+        slug: string,
+        timeoutMs: number,
+        useCachedConfigFirst: boolean,
+      ) => Promise<string | null>
+      clearRemoteConfigCache?: () => void
     }
   | undefined
+
+// Let the native SDK find the config, so React Native apps reuse, refresh and
+// save it exactly as native apps do. Without the native module, the core falls
+// back to its own download.
+const remoteConfigJson = SellwildRNModule?.remoteConfigJson
+if (remoteConfigJson) {
+  setRemoteConfigLoader({
+    load: (partnerCode, slug, { timeout, useCachedConfigFirst }) =>
+      remoteConfigJson(partnerCode, slug, timeout, useCachedConfigFirst),
+    clear: () => SellwildRNModule?.clearRemoteConfigCache?.(),
+  })
+}
 
 /**
  * Set or update partner-supplied geo at runtime (OpenRTB `device.geo`) for

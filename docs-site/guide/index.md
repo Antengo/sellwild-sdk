@@ -6,7 +6,7 @@ The Sellwild SDK puts programmatic ads and Sellwild marketplace listings into iO
 
 <ArchitectureDiagram />
 
-1. At launch, `configure(partnerCode, slug)` downloads your app's settings from Sellwild: ad placements, sizes, refresh and the listings to show. On iOS and Android the last good copy stays on the device, so ads still load if a later download fails.
+1. At launch, `configure(partnerCode, slug)` downloads your app's settings from Sellwild: ad placements, sizes, refresh and the listings to show. The last good copy stays on the device (React Native: from 1.15.0), so ads still load if a later download fails.
 2. When a banner or a feed ad slot loads, the SDK sends one ad request to Sellwild's server, where demand partners bid.
 3. The winning ad renders in a native ad view. If no ad wins, the slot shows a Sellwild house ad or stays empty.
 4. Callbacks tell your app what happened: rendered, clicked, failed, house ad shown. See [Ad events](/guide/ad-events).

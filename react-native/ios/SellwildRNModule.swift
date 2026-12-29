@@ -1,4 +1,5 @@
 import Foundation
+import React
 import SellwildSDK
 
 /// React Native method module for the native Sellwild SDK's runtime setters.
@@ -38,6 +39,35 @@ final class SellwildRNModule: NSObject {
             return SellwildEid(source: source, uids: uids)
         }
         SellwildPrebidMobile.setExternalUserIds(mapped)
+    }
+
+    /// JS: `await SellwildRNModule.remoteConfigJson(partnerCode, slug, timeoutMs, useCachedConfigFirst)`.
+    /// Resolves to the raw config JSON, found by the same rules as the native
+    /// `SellwildSDK.configure`, or null when there is none. Never rejects.
+    @objc(remoteConfigJson:slug:timeoutMs:useCachedConfigFirst:resolver:rejecter:)
+    func remoteConfigJson(
+        _ partnerCode: String,
+        slug: String,
+        timeoutMs: Double,
+        useCachedConfigFirst: Bool,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        Task {
+            let json = await SellwildSDK.remoteConfigJSON(
+                partnerCode: partnerCode,
+                slug: slug,
+                timeout: timeoutMs / 1000,
+                useCachedConfigFirst: useCachedConfigFirst
+            )
+            resolve(json.flatMap { String(data: $0, encoding: .utf8) })
+        }
+    }
+
+    /// JS: `SellwildRNModule.clearRemoteConfigCache()`.
+    @objc(clearRemoteConfigCache)
+    func clearRemoteConfigCache() {
+        SellwildSDK.clearRemoteConfigCache()
     }
 
     /// JS: `SellwildRNModule.prewarm(nativeConfig)`. Pre-initializes the native ad
