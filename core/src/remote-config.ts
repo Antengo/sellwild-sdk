@@ -243,72 +243,189 @@ export interface RemoteConfigOptions {
   signal?: AbortSignal
   /** Timeout in ms (default: 5000) */
   timeout?: number
+  /**
+   * React Native only, default `false`. When `true` and settings are saved on
+   * the device from an earlier download, return those at once and download the
+   * current ones in the background, for the next call.
+   */
+  useCachedConfigFirst?: boolean
 }
 
-/** Cache of fetched remote configs keyed by slug */
-const remoteConfigCache = new Map<string, Partial<SellwildConfig>>()
+/**
+ * Finds the raw config JSON some other way than `fetch`. The React Native
+ * package sets one that calls the native SDK, so React Native apps follow the
+ * iOS and Android rules exactly, the copy saved on the device included.
+ */
+export interface RemoteConfigLoader {
+  /** The raw config JSON, or null when there is none. */
+  load(
+    partnerCode: string,
+    slug: string,
+    options: { timeout: number; useCachedConfigFirst: boolean },
+  ): Promise<string | null>
+  /** Make the next `load` download again. */
+  clear(): void
+}
+
+let remoteConfigLoader: RemoteConfigLoader | null = null
+
+/** Set by the React Native package. Pass null to go back to `fetch`. */
+export function setRemoteConfigLoader(loader: RemoteConfigLoader | null): void {
+  remoteConfigLoader = loader
+}
+
+/** How long a downloaded config is reused. Matches the CDN's `max-age`. */
+const REUSE_MS = 300_000
+
+/** How many 403 answers in a row mean the config was removed. */
+const DENIED_ANSWERS_BEFORE_GONE = 3
+
+interface CachedConfig {
+  config: Partial<SellwildConfig>
+  at: number
+}
+
+/** The last good download per URL. Older than `REUSE_MS`, it is only a fallback. */
+const lastGood = new Map<string, CachedConfig>()
+/** Downloads in progress, per URL and timeout. */
+const running = new Map<string, Promise<Partial<SellwildConfig>>>()
+/** 403 answers in a row, per URL. */
+const denied = new Map<string, number>()
 
 /**
- * Fetches the app config JSON from the CDN and returns a partial SellwildConfig.
+ * Returns the app config JSON from the CDN as a partial SellwildConfig.
  *
  * URL pattern: {baseUrl}/app/{partnerCode}/{slug}.json
  *
  * Example: fetchRemoteConfig('acme', 'acme-acme')
  *   → https://widget.sellwild.com/app/acme/acme-acme.json
  *
- * On failure (network error, 404, timeout) returns an empty object so the SDK
- * falls back to its static defaults — remote config is additive, never blocking.
+ * The rules are the ones in the native SDKs (`SellwildConfigLoader`):
+ *  1. A config downloaded in the last 5 minutes is returned from memory.
+ *  2. After that the next call downloads again and waits for it.
+ *  3. Calls made while a download is running share it.
+ *  4. When a download fails, the last good config is used, and the next call
+ *     tries again. A 404, a 410 or three 403s in a row mean the config was
+ *     removed, so it is not used.
+ *
+ * With nothing to fall back on it returns an empty object, so the SDK uses its
+ * static defaults — remote config is additive, never blocking.
  */
 export async function fetchRemoteConfig(
   partnerCode: string,
   slug: string,
   options: RemoteConfigOptions = {}
 ): Promise<Partial<SellwildConfig>> {
-  const cacheKey = `${partnerCode}/${slug}`
-  if (remoteConfigCache.has(cacheKey)) {
-    return remoteConfigCache.get(cacheKey)!
-  }
-
-  const baseUrl = options.baseUrl || WIDGET_BASE_URL
-  const url = `${baseUrl}/app/${partnerCode}/${slug}.json`
   const timeout = options.timeout ?? 5000
 
+  // The loader knows only the default CDN.
+  const pending = remoteConfigLoader && !options.baseUrl
+    ? loadWith(remoteConfigLoader, partnerCode, slug, timeout, options.useCachedConfigFirst ?? false)
+    : download(`${options.baseUrl || WIDGET_BASE_URL}/app/${partnerCode}/${slug}.json`, timeout)
+  return options.signal ? unlessAborted(pending, options.signal) : pending
+}
+
+async function loadWith(
+  loader: RemoteConfigLoader,
+  partnerCode: string,
+  slug: string,
+  timeout: number,
+  useCachedConfigFirst: boolean,
+): Promise<Partial<SellwildConfig>> {
+  try {
+    const json = await loader.load(partnerCode, slug, { timeout, useCachedConfigFirst })
+    return json ? mapRemoteConfig(JSON.parse(json) as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Resolves to an empty config on abort; the shared download goes on. */
+function unlessAborted(
+  pending: Promise<Partial<SellwildConfig>>,
+  signal: AbortSignal,
+): Promise<Partial<SellwildConfig>> {
+  if (signal.aborted) return Promise.resolve({})
+  return new Promise((resolve) => {
+    const onAbort = () => resolve({})
+    signal.addEventListener('abort', onAbort)
+    pending.then((config) => {
+      signal.removeEventListener('abort', onAbort)
+      resolve(config)
+    })
+  })
+}
+
+function download(url: string, timeout: number): Promise<Partial<SellwildConfig>> {
+  const cached = lastGood.get(url)
+  const age = cached ? Date.now() - cached.at : -1
+  // A negative age means the device clock was moved back.
+  if (cached && age >= 0 && age < REUSE_MS) return Promise.resolve(cached.config)
+
+  // The timeout is part of the key: a caller never waits longer than it asked
+  // to because it joined a more patient download.
+  const key = `${timeout} ${url}`
+  const joined = running.get(key)
+  if (joined) return joined
+
+  const started: Promise<Partial<SellwildConfig>> = request(url, timeout).then((outcome) => {
+    // Cleared while it ran: answer the callers, keep nothing.
+    if (running.get(key) !== started) return typeof outcome === 'string' ? {} : outcome
+    running.delete(key)
+    if (typeof outcome !== 'string') {
+      lastGood.set(url, { config: outcome, at: Date.now() })
+      denied.delete(url)
+      return outcome
+    }
+    const refusals = outcome === 'denied' ? (denied.get(url) ?? 0) + 1 : 0
+    if (outcome === 'denied') denied.set(url, refusals)
+    if (outcome === 'gone' || refusals >= DENIED_ANSWERS_BEFORE_GONE) {
+      lastGood.delete(url)
+      denied.delete(url)
+    }
+    return lastGood.get(url)?.config ?? {}
+  })
+  running.set(key, started)
+  return started
+}
+
+/** One request. Never rejects. */
+async function request(
+  url: string,
+  timeout: number,
+): Promise<Partial<SellwildConfig> | 'gone' | 'denied' | 'failed'> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
-
-  // Combine external signal with timeout
-  if (options.signal) {
-    options.signal.addEventListener('abort', () => controller.abort())
-  }
-
   try {
     // Version beacon: a `SellwildSDK/<version> (react-native)` User-Agent fires
-    // on every config fetch (independent of the events kill switch) and lands in
-    // CloudFront cs(User-Agent) logs for an installed-base census. RN honors the
-    // custom UA; browsers ignore it (web is out of scope for app census). No
+    // on every config download (independent of the events kill switch) and lands
+    // in CloudFront cs(User-Agent) logs for an installed-base census. RN honors
+    // the custom UA; browsers ignore it (web is out of scope for app census). No
     // query params — that would fragment the CloudFront cache.
     const res = await fetch(url, {
       signal: controller.signal,
       headers: { 'User-Agent': `SellwildSDK/${SDK_VERSION} (react-native)` },
     })
-    if (!res.ok) return {}
-
-    const raw = await res.json() as Record<string, unknown>
-    const config = mapRemoteConfig(raw)
-    remoteConfigCache.set(cacheKey, config)
-    return config
+    if (res.status === 404 || res.status === 410) return 'gone'
+    if (res.status === 403) return 'denied'
+    if (!res.ok) return 'failed'
+    const raw: unknown = await res.json()
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return 'failed'
+    return mapRemoteConfig(raw as Record<string, unknown>)
   } catch {
-    // Network error or timeout — fall back to static config
-    return {}
+    return 'failed'
   } finally {
     clearTimeout(timer)
   }
 }
 
 /**
- * Clears the remote config cache. Call on app foreground or session refresh
- * to pick up CMS changes.
+ * Makes the next `configure` download the config again instead of reusing one
+ * from the last 5 minutes.
  */
 export function clearRemoteConfigCache(): void {
-  remoteConfigCache.clear()
+  lastGood.clear()
+  running.clear()
+  denied.clear()
+  remoteConfigLoader?.clear()
 }

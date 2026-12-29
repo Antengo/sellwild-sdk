@@ -1,5 +1,6 @@
 package com.sellwild.rnsdk
 
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -58,6 +59,30 @@ class SellwildModule(reactContext: ReactApplicationContext) :
         val ctx = reactApplicationContext
         val cfg = SellwildBannerViewManager.configFromMap(config)
         UiThreadUtil.runOnUiThread { SellwildSDK.prewarm(ctx, cfg) }
+    }
+
+    /**
+     * JS: `await SellwildRNModule.remoteConfigJson(partnerCode, slug, timeoutMs, useCachedConfigFirst)`.
+     * Resolves to the raw config JSON, found by the same rules as the native
+     * [SellwildSDK.configure], or null when there is none. Never rejects.
+     */
+    @ReactMethod
+    fun remoteConfigJson(
+        partnerCode: String,
+        slug: String,
+        timeoutMs: Double,
+        useCachedConfigFirst: Boolean,
+        promise: Promise,
+    ) {
+        SellwildSDK.remoteConfigJson(partnerCode, slug, timeoutMs.toInt(), useCachedConfigFirst) {
+            promise.resolve(it)
+        }
+    }
+
+    /** JS: `SellwildRNModule.clearRemoteConfigCache()`. */
+    @ReactMethod
+    fun clearRemoteConfigCache() {
+        SellwildSDK.clearRemoteConfigCache()
     }
 
     private fun toEids(arr: ReadableArray?): List<SellwildEid> {

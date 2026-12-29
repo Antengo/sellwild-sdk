@@ -110,7 +110,7 @@ All SDK traffic uses HTTPS, so you need no App Transport Security exceptions or 
 
 ## Configure
 
-Call `configure()` once, early, and pass the result to every Sellwild component. It downloads your app's settings from Sellwild and starts the native ad SDKs, so the first ad loads faster. It never throws: if the download fails, it resolves with default settings.
+Call `configure()` once, early, and pass the result to every Sellwild component. It downloads your app's settings from Sellwild and starts the native ad SDKs, so the first ad loads faster. It never throws. If the download fails, it uses the last settings saved on the device (from 1.15.0), or default settings, which load no ads, when there are none.
 
 ```tsx
 import { configure, type SellwildConfig } from '@sellwild/react-native-sdk';
@@ -124,7 +124,8 @@ The optional third argument takes:
 |---|---|---|
 | `overrides` | `Partial<SellwildConfig>` | Values your app controls. Supported: `appBundleId` (Android only), `appStoreUrl`, `geo`, `debug`. |
 | `timeout` | `number` | Milliseconds to wait for the settings. Default `5000`. |
-| `signal` | `AbortSignal` | Cancels the request. |
+| `useCachedConfigFirst` | `boolean` | Default `false`. From 1.15.0: start from the settings saved by an earlier download without waiting, and download the current ones for the next call. |
+| `signal` | `AbortSignal` | Stops waiting; the call resolves with default settings. |
 
 ```tsx
 const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
@@ -135,6 +136,12 @@ const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
 Sellwild normally sets your bundle ID and store URL for each platform, so you rarely need to override them.
 
 Sellwild manages ad placements, demand, refresh and similar settings for your app remotely; ask your Sellwild contact to change them.
+
+### Calling it more than once
+
+From 1.15.0, `configure()` is safe to call on every screen. It returns settings downloaded in the last 5 minutes at once, and calls made at the same time share one download. After 5 minutes the next call downloads again and waits for it, so a change Sellwild makes reaches an open app within about 5 minutes. Your `overrides` run on every call. To force a new download, call `clearRemoteConfigCache()` first.
+
+Before 1.15.0, React Native kept the first settings until the app was closed.
 
 Keep the config object stable: store it in state or a context once. A new object on each render makes the native views reload.
 

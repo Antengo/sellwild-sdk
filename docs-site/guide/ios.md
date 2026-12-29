@@ -126,9 +126,15 @@ Sellwild manages ad placements, demand, refresh and similar settings for your ap
 - If there are none yet (a first launch with no network), it returns defaults. The feed then shows listings but no ads until a later `configure` succeeds.
 - If Sellwild has removed your app's settings, it deletes the saved copy and returns defaults.
 
+### Calling it more than once
+
+From 1.15.0, `configure` is safe to call on every screen. It returns settings downloaded in the last 5 minutes at once, and calls made at the same time share one download. After 5 minutes the next call downloads again and waits for it, so a change Sellwild makes reaches an open app within about 5 minutes. Your `overrides` run on every call. To force a new download, call `SellwildSDK.clearRemoteConfigCache()` first.
+
+Before 1.15.0, every call downloads the settings, so call it once and keep the result.
+
 ### Start without waiting for the download
 
-By default `configure` waits for the download before it returns. Pass `useCachedConfigFirst: true` to get the settings saved by an earlier launch at once; the SDK then downloads the current ones in the background and saves them for the next `configure` call. A change Sellwild makes to your settings therefore reaches your app one call later, usually on the next launch. On a first launch, with nothing saved, the call waits as usual.
+When it has no recent settings, `configure` waits for the download before it returns. Pass `useCachedConfigFirst: true` to get the settings saved by an earlier download at once; the SDK then downloads the current ones in the background and saves them for the next `configure` call. A change Sellwild makes to your settings therefore reaches your app one call later, usually on the next launch. On a first launch, with nothing saved, the call waits as usual.
 
 ## Marketplace feed
 

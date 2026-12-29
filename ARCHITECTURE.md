@@ -76,27 +76,29 @@ sequenceDiagram
     participant Config as SellwildConfig
 
     App->>SDK: configure(partnerCode, slug)
+    Note over SDK: downloaded in the last 5 minutes: return it from memory
     SDK->>CDN: GET /app/{partnerCode}/{slug}.json
     alt 200 OK
         CDN-->>SDK: { CODE, LISTINGS, BANNER_ZID, ... }
         SDK->>SDK: map typed fields → camelCase
         SDK->>SDK: keep raw JSON in .remote
         SDK->>SDK: apply defaults
-        SDK->>SDK: save as last good copy (iOS, Android)
+        SDK->>SDK: save as last good copy
         SDK->>SDK: bootstrap Prebid Mobile + Google Mobile Ads
     else network error / timeout
-        SDK->>SDK: last saved config (iOS, Android), else defaults
+        SDK->>SDK: last saved config, else defaults
     else 404 / 410, or the third 403 in a row
         SDK->>SDK: delete saved copy, use defaults
     else first or second 403 in a row
-        SDK->>SDK: last saved config (iOS, Android), else defaults
+        SDK->>SDK: last saved config, else defaults
     end
     SDK-->>App: SellwildConfig
 ```
 
 **Invariants**
-- `configure(partnerCode, slug)` never throws. On a network failure it returns the last config saved on the device (iOS, Android), else defaults with no ad zones. A 404 or 410 means the config was removed: the saved copy is deleted and defaults are used. The CDN answers 403 for a missing file, but so can a network filter, so one 403 keeps the saved copy and only three in a row, counted across launches, delete it. To stop ads at once, publish a config without ad zones instead of deleting the file. The TS core keeps its cache in memory only.
-- `configure(..., useCachedConfigFirst: true)` (iOS, Android) returns the saved config without waiting and downloads the current one in the background; the next `configure` call returns that one.
+- `configure(partnerCode, slug)` never throws. On a network failure it returns the last config saved on the device, else defaults with no ad zones. A 404 or 410 means the config was removed: the saved copy is deleted and defaults are used. The CDN answers 403 for a missing file, but so can a network filter, so one 403 keeps the saved copy and only three in a row, counted across launches, delete it. To stop ads at once, publish a config without ad zones instead of deleting the file. React Native gets its config JSON from the native SDK, so it follows the same rules; the TS core on its own keeps the last good config in memory only.
+- A downloaded config is reused for 5 minutes (`SellwildConfigLoader` on iOS and Android, `remote-config.ts` in the core), calls made together share one download, and only a good download is reused. After 5 minutes the call waits for a new download instead of returning the old config: most visits last seconds, so returning it would run whole visits on hours-old settings. `clearRemoteConfigCache()` forces a download.
+- `configure(..., useCachedConfigFirst: true)` with nothing recent in memory returns the saved config without waiting and downloads the current one in the background; the next `configure` call returns that one.
 - `config.remote` is filled whenever the fetch succeeds and holds every key, including ones without a typed field.
 - TS core, React Native, iOS and Android each have a `configure()` of the same shape. The React Native one also prewarms the native ad stack.
 - On the native platforms `configure()` bootstraps Prebid Mobile and the Google Mobile Ads SDK (idempotent), so the first ad load doesn't race an uninitialised auction.

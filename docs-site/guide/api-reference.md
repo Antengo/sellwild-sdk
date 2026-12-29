@@ -8,7 +8,7 @@ Sellwild manages ad placements, demand, refresh and similar settings for your ap
 
 Call `configure` once at app start, before you show a feed or a banner. It downloads your app's settings from `https://widget.sellwild.com/app/{partnerCode}/{slug}.json`, starts the ad SDKs, and returns the `SellwildConfig` you pass to every view.
 
-It never throws. If the download fails, iOS and Android use the last copy saved on the device. With no saved copy, they return defaults with no ad placements, so no ads load until a later `configure` succeeds.
+It never throws. From 1.15.0 it returns settings downloaded in the last 5 minutes without a new download. If the download fails, it uses the last copy saved on the device (React Native: from 1.15.0). With no saved copy, they return defaults with no ad placements, so no ads load until a later `configure` succeeds.
 
 ::: code-group
 
@@ -52,6 +52,7 @@ function configure(
   options?: {
     timeout?: number              // ms, default 5000
     signal?: AbortSignal
+    useCachedConfigFirst?: boolean  // 1.15.0 and later
     overrides?: Partial<SellwildConfig>
   },
 ): Promise<SellwildConfig>
@@ -70,10 +71,10 @@ const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
 |---|---|
 | `partnerCode`, `slug` | The two strings Sellwild gives you. |
 | `timeout` / `timeoutMs` | How long to wait for the download. Seconds on iOS, milliseconds on Android and React Native. |
-| `useCachedConfigFirst` | iOS and Android, default `false`. When `true` and settings are saved from an earlier launch, `configure` returns them at once and downloads the current ones in the background. The download is saved and is what the next `configure` call returns, so a change Sellwild makes reaches your app one `configure` call later. With nothing saved yet, the call waits for the download. |
+| `useCachedConfigFirst` | Default `false`; React Native from 1.15.0. When `true` and settings are saved from an earlier download, `configure` returns them at once and downloads the current ones in the background. The download is saved and is what the next `configure` call returns, so a change Sellwild makes reaches your app one `configure` call later. With nothing saved yet, the call waits for the download. |
 | `overrides` | Change the fields in the next section after the download. Your values win. |
 
-React Native keeps the downloaded settings in memory for the life of the JavaScript process; `clearRemoteConfigCache()` makes the next `configure` download them again.
+`clearRemoteConfigCache()` makes the next `configure` download the settings again instead of reusing recent ones. On iOS and Android it is `SellwildSDK.clearRemoteConfigCache()`, from 1.15.0. Before 1.15.0, React Native kept the settings in memory until the app was closed.
 
 ## SellwildConfig
 

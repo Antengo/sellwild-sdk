@@ -441,7 +441,7 @@ function NativeScreen() {
       })
   }, [])
 
-  // On app foreground, clear cache so next init picks up CMS changes
+  // Make the next mount download again, so a CMS change shows at once
   useEffect(() => {
     return () => { clearRemoteConfigCache() }
   }, [])

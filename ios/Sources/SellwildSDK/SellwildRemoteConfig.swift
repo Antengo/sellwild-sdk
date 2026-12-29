@@ -5,7 +5,7 @@ import Foundation
 /// In 1.2.0+, partners can integrate the SDK with just a `partnerCode` and
 /// `slug`. Everything else — listings URL, ad zones, app identity, refresh
 /// intervals, waterfall partners, compliance flags — is fetched from the
-/// Sellwild CDN at app launch.
+/// Sellwild CDN.
 ///
 /// ```swift
 /// let config = await SellwildSDK.configure(
@@ -13,6 +13,10 @@ import Foundation
 ///     slug: "acme-main"
 /// )
 /// ```
+///
+/// Call it as often as you like: a config downloaded in the last 5 minutes is
+/// returned from memory, and calls made together share one download. See
+/// `SellwildConfigLoader`.
 ///
 /// Every successful fetch is persisted to disk (see `SellwildConfigCache`).
 /// On a network failure, timeout, server error or malformed response the call
@@ -50,8 +54,9 @@ public enum SellwildSDK {
     ///   - partnerCode: The partner identifier provisioned by Sellwild.
     ///   - slug: The CMS slug for this app's config (e.g. `"acme-main"`).
     ///   - timeout: Network timeout in seconds. Default `5.0`.
-    ///   - useCachedConfigFirst: Default `false`. When `true` and a config is
-    ///     saved from an earlier launch, return that one at once and download
+    ///   - useCachedConfigFirst: Default `false`. When `true`, nothing was
+    ///     downloaded in the last 5 minutes and a config is saved from an
+    ///     earlier download, return that one at once and download
     ///     the current one in the background. The download is saved and is
     ///     what the next `configure` call returns, so a change made by
     ///     Sellwild reaches the app one `configure` call later. With nothing
@@ -66,24 +71,13 @@ public enum SellwildSDK {
         useCachedConfigFirst: Bool = false,
         overrides: ((inout SellwildConfig) -> Void)? = nil
     ) async -> SellwildConfig {
-        var config: SellwildConfig
-        if useCachedConfigFirst, let saved = savedConfig(partnerCode: partnerCode, slug: slug) {
-            config = saved
-            // Bring the saved copy up to date for the next configure() call.
-            Task.detached(priority: .utility) {
-                let outcome = await fetchRemotePayload(
-                    partnerCode: partnerCode, slug: slug, timeout: timeout
-                )
-                _ = resolveConfig(partnerCode: partnerCode, slug: slug, outcome: outcome)
-            }
-        } else {
-            let outcome = await fetchRemotePayload(
-                partnerCode: partnerCode, slug: slug, timeout: timeout
-            )
-            config = resolveConfig(
-                partnerCode: partnerCode, slug: slug, outcome: outcome
-            )
-        }
+        var config = await SellwildConfigLoader.shared.load(
+            partnerCode: partnerCode,
+            slug: slug,
+            timeout: timeout,
+            useCachedConfigFirst: useCachedConfigFirst,
+            platform: "ios"
+        )
 
         overrides?(&config)
 
@@ -98,6 +92,31 @@ public enum SellwildSDK {
         await MainActor.run { SellwildPrebidMobile.bootstrap(with: config) }
 
         return config
+    }
+
+    /// Make the next `configure` call download the config again instead of
+    /// reusing one from the last 5 minutes. Configs already returned, and the
+    /// copy saved on disk for offline launches, are not touched.
+    public static func clearRemoteConfigCache() {
+        SellwildConfigLoader.shared.clear()
+    }
+
+    /// For the React Native bridge, which builds its config in JavaScript: the
+    /// raw config JSON, found by the same rules as `configure`, or nil when
+    /// there is none (never downloaded, or removed by Sellwild).
+    public static func remoteConfigJSON(
+        partnerCode: String,
+        slug: String,
+        timeout: TimeInterval = 5.0,
+        useCachedConfigFirst: Bool = false
+    ) async -> Data? {
+        await SellwildConfigLoader.shared.load(
+            partnerCode: partnerCode,
+            slug: slug,
+            timeout: timeout,
+            useCachedConfigFirst: useCachedConfigFirst,
+            platform: "react-native"
+        ).remoteJSON
     }
 
     /// The config saved by the last good download for this partner + slug,
@@ -160,7 +179,8 @@ public enum SellwildSDK {
     static func fetchRemotePayload(
         partnerCode: String,
         slug: String,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        platform: String
     ) async -> FetchOutcome {
         // A partnerCode/slug that can't form a URL is treated like a fetch
         // failure rather than crashing the host app.
@@ -171,10 +191,10 @@ public enum SellwildSDK {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        // Version beacon: fires on every config fetch (independent of the events
+        // Version beacon: fires on every config download (independent of the events
         // kill switch) and lands in CloudFront cs(User-Agent) logs for an
         // installed-base census.
-        request.setValue("SellwildSDK/\(sdkVersion) (ios)", forHTTPHeaderField: "User-Agent")
+        request.setValue("SellwildSDK/\(sdkVersion) (\(platform))", forHTTPHeaderField: "User-Agent")
 
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse

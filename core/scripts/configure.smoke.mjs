@@ -3,7 +3,7 @@
 // Run with: `node core/scripts/configure.smoke.mjs` from the repo root.
 // Requires `core/dist` to exist — run `npm run build` in core first.
 
-import { configure, clearRemoteConfigCache, fetchRemoteConfig, resolveListingsUrl, resolveAdStack, parseAdStack } from '../dist/index.js'
+import { configure, clearRemoteConfigCache, fetchRemoteConfig, resolveListingsUrl, resolveAdStack, parseAdStack, setRemoteConfigLoader } from '../dist/index.js'
 
 let pass = 0
 let fail = 0
@@ -197,6 +197,87 @@ const origFetch = globalThis.fetch
   const config = await configure('acme', 'acme-default')
   check('no AD_STACK keys → adStack undefined', config.adStack === undefined)
   check('no AD_STACK keys → resolves prebidOnly', resolveAdStack(config, '43') === 'prebidOnly')
+}
+
+// Tests 11 to 17 — when it downloads and when it reuses. The iOS and Android
+// SellwildConfigLoader tests check the same cases.
+{
+  const realNow = Date.now
+  let now = 1_000_000
+  Date.now = () => now
+  // Answers are used in order; the last one repeats. A number is a status code,
+  // null a network error.
+  const cdn = (answers, delayMs = 0) => {
+    const fn = async (url) => {
+      fn.calls.push(url)
+      const next = answers.length > 1 ? answers.shift() : answers[0]
+      if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
+      if (next === null) throw new Error('offline')
+      if (typeof next === 'number') return new Response('', { status: next })
+      return new Response(JSON.stringify({ TITLE: next }), { status: 200 })
+    }
+    fn.calls = []
+    clearRemoteConfigCache()
+    globalThis.fetch = fn
+    return fn
+  }
+  const title = async (slug = 'main', options) => (await fetchRemoteConfig('acme', slug, options)).title
+
+  let mock = cdn(['one', 'two'])
+  await title()
+  now += 299_999
+  check('reused within five minutes', (await title()) === 'one' && mock.calls.length === 1)
+  now += 1
+  check('downloaded again after five minutes', (await title()) === 'two' && mock.calls.length === 2)
+
+  mock = cdn(['one'], 50)
+  const together = await Promise.all(Array.from({ length: 8 }, () => title()))
+  check('calls made together share one download', together.every((t) => t === 'one') && mock.calls.length === 1)
+
+  cdn(['one', 'two'])
+  await title()
+  check('another slug downloads its own', (await title('other')) === 'two')
+
+  cdn(['one', null, 'two'])
+  await title()
+  now += 300_000
+  check('a failure uses the last good config', (await title()) === 'one')
+  check('a failure is not reused', (await title()) === 'two')
+
+  cdn(['one', 404, null])
+  await title()
+  now += 300_000
+  check('a removed config is not used', (await title()) === undefined && (await title()) === undefined)
+
+  cdn(['one', 403])
+  await title()
+  now += 300_000
+  const refused = [await title(), await title(), await title()]
+  check('three 403s in a row mean removed', refused.join() === 'one,one,', refused)
+
+  mock = cdn(['one'], 50)
+  const abort = new AbortController()
+  const [aborted, shared] = [title('main', { signal: abort.signal }), title()]
+  abort.abort()
+  check('abort ends only its own call', (await aborted) === undefined && (await shared) === 'one' && mock.calls.length === 1)
+
+  // Test 18 — React Native: the native SDK answers instead of fetch.
+  mock = cdn(['fetched'])
+  const asked = []
+  let cleared = 0
+  setRemoteConfigLoader({
+    load: async (...args) => { asked.push(args); return JSON.stringify({ TITLE: 'native' }) },
+    clear: () => { cleared++ },
+  })
+  const native = await configure('acme', 'main', { timeout: 900, useCachedConfigFirst: true })
+  check('loader answers instead of fetch', native.title === 'native' && mock.calls.length === 0)
+  check('loader gets the options', JSON.stringify(asked) === JSON.stringify([['acme', 'main', { timeout: 900, useCachedConfigFirst: true }]]), asked)
+  clearRemoteConfigCache()
+  check('clear reaches the loader', cleared === 1)
+  setRemoteConfigLoader({ load: async () => null, clear: () => {} })
+  check('loader with nothing gives defaults', (await configure('acme', 'main')).partnerCode === 'acme')
+  setRemoteConfigLoader(null)
+  Date.now = realNow
 }
 
 globalThis.fetch = origFetch
