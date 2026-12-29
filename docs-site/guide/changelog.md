@@ -1,6 +1,6 @@
 # Changelog and upgrading
 
-iOS, Android and React Native share one version number and are released together. The current version is **1.14.0**.
+iOS, Android and React Native share one version number and are released together. The current version is **1.15.0**.
 
 ## Versions
 
@@ -8,6 +8,7 @@ Changes that affect your app. Internal fixes are left out.
 
 | Version | Changes |
 |---|---|
+| **1.15.0** | All platforms: `configure` is now safe to call on every screen. It reuses settings downloaded in the last 5 minutes, and calls made at the same time share one download; after that the next call downloads them again and waits. `overrides` still apply on every call. iOS and Android: new `SellwildSDK.clearRemoteConfigCache()` makes the next `configure` download again. React Native: `configure` now follows the same rules as native apps. It falls back to the settings saved on the device when a download fails, supports `useCachedConfigFirst`, and picks up changed settings without an app restart. See [iOS](/guide/ios), [Android](/guide/android) and [React Native](/guide/react-native). You don't need to change any code. |
 | **1.14.0** | iOS and Android, including React Native apps: the SDK's own analytics events now follow the feed or banner from start to finish: loaded, first ad request, seen on screen, listings that failed to load, and taps on listings as well as ads. The SDK sends them to Sellwild; your app's callbacks are unchanged. Sellwild can turn on more detailed events for a while when looking into a problem; they are off by default. [Privacy](/guide/privacy) lists what is sent, so check your store privacy answers against it. You don't need to change any code. |
 | **1.13.0** | iOS and Android: `configure` takes a new `useCachedConfigFirst` option that returns the settings saved by an earlier launch at once, without waiting for the download. It is off unless you set it; not available in React Native yet. See [iOS](/guide/ios) and [Android](/guide/android). Android: new `updateConfig` on `SellwildAdView` replaces a banner's config without asking for a new ad. Fixes: ads with video or audio no longer keep the page busy while muted; each ad row in a feed keeps its own refresh limit when rows are reused; a slot that stopped after repeated failed requests starts again when it returns to the screen; one failed settings download no longer discards the saved settings. React Native: the banner keeps its ad when unrelated `config` values change, and the Android banner applies the same remote settings as the feed. Several new ad settings are off until Sellwild switches them on for your app. You don't need to change anything. |
 | **1.12.2** | Android: the SDK sends its analytics events in batches, at most 10 seconds apart, as iOS already does, so it opens fewer network connections. Events still waiting are sent when your app goes to the background. You don't need to change anything. |
@@ -43,12 +44,12 @@ The CocoaPods trunk no longer accepts new versions, so 1.10.0 and later are not 
 platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
-pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.14.0'
+pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => '1.15.0'
 pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => '1.5.1'
 ```
 
-Then run `pod install --repo-update`. React Native apps add the same lines to `ios/Podfile`. Swift Package Manager users only change the version: `.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.14.0")`.
+Then run `pod install --repo-update`. React Native apps add the same lines to `ios/Podfile`. Swift Package Manager users only change the version: `.package(url: "https://github.com/Antengo/sellwild-sdk.git", from: "1.15.0")`.
 
 ### iOS 15 (1.11.0 and later)
 
@@ -93,7 +94,7 @@ Every row of the feed is native: listing cards, and ads between them. The listin
 
 ### Steps
 
-1. **Upgrade** to 1.14.0. On iOS with CocoaPods, use the [git-tag lines](#cocoapods-use-the-git-tag-lines-1-10-0-and-later).
+1. **Upgrade** to 1.15.0. On iOS with CocoaPods, use the [git-tag lines](#cocoapods-use-the-git-tag-lines-1-10-0-and-later).
 2. **Swap the component.** For React Native:
 
    ```tsx
