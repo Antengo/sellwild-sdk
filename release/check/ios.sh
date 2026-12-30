@@ -6,7 +6,9 @@
 #   2. CocoaPods: release-checks/cocoapods, with the assembled files as a tagged
 #      git repo. It runs the podspec's own download step, next to upstream
 #      PrebidMobile.
-# Usage: release/check/ios.sh <frameworks dir from build.sh> <new or empty work dir> [spm|pods]
+#   3. The oldest Google Mobile Ads we allow (Package.swift): the frameworks
+#      are compiled against the newest, and an app may still have the oldest.
+# Usage: release/check/ios.sh <frameworks dir from build.sh> <new or empty work dir> [spm|pods|oldest-ads]
 set -euo pipefail
 export LANG=en_US.UTF-8
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,7 +32,7 @@ build() { # name, xcodebuild arguments...
   echo "$name: builds"
 }
 
-if [ "$only" != pods ]; then
+if [ "$only" = all ] || [ "$only" = spm ]; then
   mkdir "$work/spm"
   cp -R "$root/samples/feed-demo-ios/SellwildSample" "$root/ios/Tests/DocsVerifyTests" "$work/spm/"
   # The sample's project, on the compiled package.
@@ -69,7 +71,7 @@ YML
     -derivedDataPath "$work/spm/dd-two" -clonedSourcePackagesDirPath "$work/spm/packages"
 fi
 
-if [ "$only" != spm ]; then
+if [ "$only" = all ] || [ "$only" = pods ]; then
   version="$(sed -n "s/^ *s\.version *= *'\([^']*\)'.*/\1/p" "$repo/SellwildSDK.podspec")"
   fork="$(sed -n "s/^ *s\.dependency 'SellwildPrebid', *'\([^']*\)'.*/\1/p" "$repo/SellwildSDK.podspec")"
   # What the public repo holds at the tag: no frameworks in git.
@@ -84,4 +86,19 @@ if [ "$only" != spm ]; then
   if find "$work/pods/Pods/SellwildSDK" -name '*.swift' | grep -q .; then echo "check: the pod has Swift source" >&2; exit 1; fi
   build pods build -workspace "$work/pods/ReleaseCheck.xcworkspace" -scheme ReleaseCheck -configuration Debug \
     -derivedDataPath "$work/pods/dd"
+fi
+
+if [ "$only" = all ] || [ "$only" = oldest-ads ]; then
+  oldest="$(sed -n 's/.*google-mobile-ads\.git", "\([0-9.]*\)"\.\..*/\1/p' "$repo/Package.swift")"
+  [ -n "$oldest" ] || { echo "check: no Google Mobile Ads range in Package.swift" >&2; exit 1; }
+  mkdir "$work/oldest"
+  cp -R "$repo" "$work/oldest/repo"
+  sed "s#google-mobile-ads\.git\", .*#google-mobile-ads.git\", exact: \"$oldest\"),#" "$repo/Package.swift" > "$work/oldest/repo/Package.swift"
+  grep -q "exact: \"$oldest\"" "$work/oldest/repo/Package.swift"
+  cp -R "$root/samples/feed-demo-ios/SellwildSample" "$work/oldest/"
+  sed "s#path: ../../#path: repo#" "$root/samples/feed-demo-ios/project.yml" > "$work/oldest/project.yml"
+  (cd "$work/oldest" && xcodegen generate --quiet)
+  build oldest-ads build -project "$work/oldest/SellwildSample.xcodeproj" -scheme SellwildSample -configuration Release \
+    -derivedDataPath "$work/oldest/dd"
+  echo "oldest-ads: Google Mobile Ads $oldest"
 fi

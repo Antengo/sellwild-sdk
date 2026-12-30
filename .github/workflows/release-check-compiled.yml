@@ -6,7 +6,8 @@ name: Release check (compiled packages)
 #   frameworks the iOS XCFrameworks, on the oldest Xcode we support, because
 #              an older Swift compiler can't read a newer one's interface
 #   install    those frameworks in apps on the newest Xcode: Swift Package
-#              Manager (and it runs), and CocoaPods next to PrebidMobile
+#              Manager (and it runs), CocoaPods next to PrebidMobile, and the
+#              oldest Google Mobile Ads we allow
 # For a release, run it by hand on the release commit and use its artifacts.
 on:
   workflow_dispatch:
@@ -78,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        with: [spm, pods]
+        with: [spm, pods, oldest-ads]
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
