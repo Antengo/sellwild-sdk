@@ -5,11 +5,11 @@ import XCTest
 /// tolerant parser reads it (and real JSON) and rejects garbage.
 final class SellwildS2SConfigTests: XCTestCase {
 
-    /// Verbatim shape of the live weatherbug CDN value.
+    /// Verbatim shape of the live acme CDN value.
     private let liveSample = """
     [{
-      accountId: 'weatherbug',
-      bidders: ['ix', 'medianet'],
+      accountId: 'acme',
+      bidders: ['bidder1', 'bidder2'],
       adapter: 'prebidServer',
       enabled: true,
       endpoint: {
@@ -28,7 +28,7 @@ final class SellwildS2SConfigTests: XCTestCase {
         XCTAssertEqual(
             SellwildS2SConfig.parse(liveSample),
             SellwildS2SConfig(
-                accountId: "weatherbug",
+                accountId: "acme",
                 endpoint: "https://prebid.sellwild.com/openrtb2/auction",
                 timeout: 1300
             )
@@ -36,7 +36,7 @@ final class SellwildS2SConfigTests: XCTestCase {
     }
 
     func testParsesJSLiteralWithTrailingCommasAndEscapedQuotes() {
-        let s = "{ accountId: 'it\\'s \"x\"', endpoint: 'https://a.example/auction', timeout: 900, bidders: ['ix',], }"
+        let s = "{ accountId: 'it\\'s \"x\"', endpoint: 'https://a.example/auction', timeout: 900, bidders: ['b1',], }"
         XCTAssertEqual(
             SellwildS2SConfig.parse(s),
             SellwildS2SConfig(accountId: "it's \"x\"", endpoint: "https://a.example/auction", timeout: 900)

@@ -13,12 +13,11 @@ import Foundation
 ///     the copy saved on disk, and the next call tries the download again.
 final class SellwildConfigLoader: @unchecked Sendable {
 
-    static let shared = SellwildConfigLoader()
-
     /// How long a downloaded config is reused. Matches the CDN's `max-age`.
     static let reuseSeconds: TimeInterval = 300
 
-    typealias Fetch = @Sendable (
+    /// One download. It reports its own failure.
+    typealias Fetch = (
         _ partnerCode: String, _ slug: String, _ timeout: TimeInterval, _ platform: String
     ) async -> SellwildSDK.FetchOutcome
 
@@ -42,18 +41,19 @@ final class SellwildConfigLoader: @unchecked Sendable {
     private let lock = NSLock()
     private var recent: [Key: (config: SellwildConfig, at: TimeInterval)] = [:]
     private var running: [DownloadKey: Download] = [:]
+    /// How long each good download took, until `configure` records it.
+    private var downloadMs: [Key: Double] = [:]
 
     private let directory: URL?
     private let now: @Sendable () -> TimeInterval
     private let fetch: Fetch
 
-    /// The parameters are for tests; production uses `shared`.
+    /// `SellwildSDK.ConfigureEnvironment` makes the one partners use. `now` is
+    /// for tests.
     init(
         directory: URL? = nil,
         now: @escaping @Sendable () -> TimeInterval = SellwildConfigLoader.secondsSinceBoot,
-        fetch: @escaping Fetch = {
-            await SellwildSDK.fetchRemotePayload(partnerCode: $0, slug: $1, timeout: $2, platform: $3)
-        }
+        fetch: @escaping Fetch
     ) {
         self.directory = directory
         self.now = now
@@ -96,6 +96,14 @@ final class SellwildConfigLoader: @unchecked Sendable {
         running.removeAll()
     }
 
+    /// The time of the last good download, in milliseconds, or nil when it was
+    /// already taken or nothing was downloaded: a reused config is no download.
+    func takeDownloadMs(partnerCode: String, slug: String) -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        return downloadMs.removeValue(forKey: Key(partnerCode: partnerCode, slug: slug))
+    }
+
     private func recentConfig(_ key: Key) -> SellwildConfig? {
         lock.lock()
         defer { lock.unlock() }
@@ -113,11 +121,13 @@ final class SellwildConfigLoader: @unchecked Sendable {
 
         let id = UUID()
         let task = Task.detached(priority: .userInitiated) { [self] in
+            let started = SellwildTiming.monotonic()
             let outcome = await fetch(partnerCode, slug, timeout, platform)
+            let ms = (SellwildTiming.monotonic() - started) * 1000
             let config = SellwildSDK.resolveConfig(
                 partnerCode: partnerCode, slug: slug, outcome: outcome, cacheDirectory: directory
             )
-            finish(key, id: id, outcome: outcome, config: config)
+            finish(key, id: id, ms: ms, outcome: outcome, config: config)
             return config
         }
         running[key] = Download(id: id, task: task)
@@ -125,7 +135,7 @@ final class SellwildConfigLoader: @unchecked Sendable {
     }
 
     private func finish(
-        _ key: DownloadKey, id: UUID, outcome: SellwildSDK.FetchOutcome, config: SellwildConfig
+        _ key: DownloadKey, id: UUID, ms: Double, outcome: SellwildSDK.FetchOutcome, config: SellwildConfig
     ) {
         lock.lock()
         defer { lock.unlock() }
@@ -134,6 +144,7 @@ final class SellwildConfigLoader: @unchecked Sendable {
         running[key] = nil
         if case .payload = outcome {
             recent[key.key] = (config, now())
+            downloadMs[key.key] = ms
         } else if outcome == .gone {
             recent[key.key] = nil
         }

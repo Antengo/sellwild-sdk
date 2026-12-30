@@ -10,8 +10,8 @@ final class SellwildPrebidAppBundleTests: XCTestCase {
 
     func testParsesNumericAppStoreId() {
         XCTAssertEqual(
-            SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/us/app/weatherbug/id281940292"),
-            "281940292"
+            SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/us/app/acme/id123456789"),
+            "123456789"
         )
     }
 
@@ -26,7 +26,7 @@ final class SellwildPrebidAppBundleTests: XCTestCase {
     }
 
     func testNilWhenNoIdSegment() {
-        XCTAssertNil(SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/us/app/weatherbug"))
+        XCTAssertNil(SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/us/app/acme"))
         XCTAssertNil(SellwildPrebidMobile.appStoreId(from: nil))
         XCTAssertNil(SellwildPrebidMobile.appStoreId(from: ""))
     }
@@ -35,6 +35,6 @@ final class SellwildPrebidAppBundleTests: XCTestCase {
         // Anchored on a URL boundary: "idea-app" (no digit after id) and a trailing
         // non-boundary char must NOT be treated as an app id.
         XCTAssertNil(SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/app/idea-app/foo"))
-        XCTAssertNil(SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/app/id281940292abc"))
+        XCTAssertNil(SellwildPrebidMobile.appStoreId(from: "https://apps.apple.com/app/id123456789abc"))
     }
 }

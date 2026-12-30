@@ -83,21 +83,28 @@ enum SellwildAdRules {
         enabled && refreshMax <= 0 && slotFailed
     }
 
+    /// What a slot was doing when a request ended without an ad.
+    struct FailedRequest {
+        /// The auction had no winner, so there was no creative to render.
+        var auctionFailed: Bool
+        /// The request was itself the retry.
+        var wasRetry: Bool
+        var attached: Bool
+        var paused: Bool
+        var inBackground: Bool
+    }
+
     /// Whether a failure gets one new request: a won creative that failed to
     /// render (not an auction with no bids), not itself the retry, with the
     /// slot attached, the app in front, and room in the refresh cap.
     static func retriesAfterRenderFailure(
         enabled: Bool,
-        auctionFailed: Bool,
-        wasRetry: Bool,
-        attached: Bool,
-        paused: Bool,
-        inBackground: Bool,
+        failure: FailedRequest,
         refreshMax: Int,
         hasRefreshBudget: Bool
     ) -> Bool {
-        enabled && !auctionFailed && !wasRetry && attached && !paused && !inBackground
-            && (refreshMax <= 0 || hasRefreshBudget)
+        enabled && !failure.auctionFailed && !failure.wasRetry && failure.attached && !failure.paused
+            && !failure.inBackground && (refreshMax <= 0 || hasRefreshBudget)
     }
 
     /// `banner.pos` for a feed ad, or nil to send none. Only the ad directly

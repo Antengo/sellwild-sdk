@@ -1,11 +1,10 @@
 import XCTest
 @testable import SellwildSDK
 
-/// Last-good remote config cache + the fetched-vs-cached decision in
-/// `SellwildSDK.resolveConfig` — all network-free, against a temp directory.
-final class SellwildConfigCacheTests: XCTestCase {
+/// A config cache in a temp directory, for the tests below. Network-free.
+class SellwildConfigCacheTestCase: FailureCapturingTestCase {
 
-    private var dir: URL!
+    private(set) var dir: URL!
 
     override func setUp() {
         super.setUp()
@@ -19,9 +18,18 @@ final class SellwildConfigCacheTests: XCTestCase {
         super.tearDown()
     }
 
-    private func payload(_ object: [String: Any]) -> Data {
-        try! JSONSerialization.data(withJSONObject: object)
+    func payload(_ object: [String: Any], file: StaticString = #filePath, line: UInt = #line) -> Data {
+        do {
+            return try JSONSerialization.data(withJSONObject: object)
+        } catch {
+            XCTFail("payload did not encode: \(error)", file: file, line: line)
+            return Data()
+        }
     }
+}
+
+/// The last good remote config on disk.
+final class SellwildConfigCacheTests: SellwildConfigCacheTestCase {
 
     // MARK: Cache
 
@@ -72,8 +80,97 @@ final class SellwildConfigCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: blocker) }
 
         SellwildConfigCache.store(payload(["CODE": "acme"]), partnerCode: "acme", slug: "acme-main", directory: blocker)
+        let event = capture.only(.storageCacheDirException, label: .storage)
+        XCTAssertEqual(event?.attributes["ctx.op"], "config_cache")
+        XCTAssertNotNil(event?.attributes["errName"])
+
+        resetCapture()
         XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: blocker))
+        SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: blocker)
+        capture.none()
     }
+
+    func testUnwritableCacheFileIsReported() throws {
+        // A directory where the cache file should be: the atomic write fails.
+        let name = SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main")
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent(name).appendingPathComponent("x"),
+                                                withIntermediateDirectories: true)
+        SellwildConfigCache.store(payload(["CODE": "acme"]), partnerCode: "acme", slug: "acme-main", directory: dir)
+        XCTAssertNotNil(capture.only(.storageWriteException, label: .storage))
+
+        resetCapture()
+        XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: dir))
+        XCTAssertNotNil(capture.only(.storageReadException, label: .storage))
+    }
+
+    func testTheDefaultDirectoryIsUnderApplicationSupport() throws {
+        let url = try XCTUnwrap(SellwildConfigCache.fileURL(partnerCode: "acme", slug: "acme-main"))
+        XCTAssertEqual(url.deletingLastPathComponent(), SellwildConfigCache.defaultDirectory)
+        XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "SellwildSDK")
+        XCTAssertEqual(url.lastPathComponent, SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main"))
+    }
+
+    func testACacheFileThatCannotBeDeletedIsReported() throws {
+        SellwildConfigCache.store(payload(["CODE": "acme"]), partnerCode: "acme", slug: "acme-main", directory: dir)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        resetCapture()
+        SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: dir)
+        let event = capture.only(.storageWriteException, label: .storage)
+        XCTAssertEqual(event?.attributes["ctx.op"], "config_cache")
+    }
+
+    /// A 403 count that cannot be kept is reported and reads as the first one,
+    /// so a broken disk never deletes a saved config.
+    func testADeniedCountThatCannotBeKeptIsReported() throws {
+        let url = try XCTUnwrap(SellwildConfigCache.deniedURL(partnerCode: "acme", slug: "acme-main", directory: dir))
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("x"), withIntermediateDirectories: true)
+        XCTAssertEqual(SellwildConfigCache.recordDenied(partnerCode: "acme", slug: "acme-main", directory: dir), 1)
+        let event = capture.only(.storageWriteException, label: .storage)
+        XCTAssertEqual(event?.attributes["ctx.op"], "config_cache")
+    }
+
+    func testMissingCacheFileIsNotAFailure() {
+        XCTAssertNil(SellwildConfigCache.load(partnerCode: "acme", slug: "acme-main", directory: dir))
+        SellwildConfigCache.remove(partnerCode: "acme", slug: "acme-main", directory: dir)
+        capture.none()
+    }
+
+    // MARK: Collisions
+
+    func testKeysThatSanitiseAlikeGetDifferentFiles() {
+        XCTAssertNotEqual(
+            SellwildConfigCache.fileName(partnerCode: "a-b", slug: "c"),
+            SellwildConfigCache.fileName(partnerCode: "a", slug: "b-c")
+        )
+        XCTAssertNotEqual(
+            SellwildConfigCache.fileName(partnerCode: "a/b", slug: "c"),
+            SellwildConfigCache.fileName(partnerCode: "a_b", slug: "c")
+        )
+        let one = payload(["TITLE": "one"])
+        let two = payload(["TITLE": "two"])
+        SellwildConfigCache.store(one, partnerCode: "a-b", slug: "c", directory: dir)
+        SellwildConfigCache.store(two, partnerCode: "a", slug: "b-c", directory: dir)
+        XCTAssertEqual(SellwildConfigCache.load(partnerCode: "a-b", slug: "c", directory: dir), one)
+        XCTAssertEqual(SellwildConfigCache.load(partnerCode: "a", slug: "b-c", directory: dir), two)
+    }
+
+    func testFileNameIsStableAndLengthCapped() {
+        // Same key, same name (the hash must not vary between calls).
+        XCTAssertEqual(
+            SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main"),
+            SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main")
+        )
+        let long = String(repeating: "x", count: 500)
+        let name = SellwildConfigCache.fileName(partnerCode: long, slug: long)
+        XCTAssertLessThan(name.count, 200)
+        // Long keys that differ only past the cap still get different files.
+        XCTAssertNotEqual(name, SellwildConfigCache.fileName(partnerCode: long, slug: long + "y"))
+    }
+}
+
+/// The fetched-vs-cached decision in `SellwildSDK.resolveConfig`.
+final class SellwildResolveConfigTests: SellwildConfigCacheTestCase {
 
     // MARK: resolveConfig
 
@@ -92,7 +189,7 @@ final class SellwildConfigCacheTests: XCTestCase {
             "MOBILE_ZID": ["101"],
             "MOBILE_BANNER_ZID": "201",
             "AD_STACK": "prebidOnly",
-            "FUTURE_KEY": "kept",
+            "FUTURE_KEY": "kept"
         ])
         // A good launch populates the cache…
         _ = SellwildSDK.resolveConfig(
@@ -144,6 +241,8 @@ final class SellwildConfigCacheTests: XCTestCase {
         )
         XCTAssertTrue(config.mobileZids.isEmpty)
         XCTAssertNil(config.remoteJSON)
+        XCTAssertEqual(capture.only(.storageReadException, label: .storage)?.attributes["msg"],
+                       "saved config is not a JSON object")
     }
 
     func testFreshFetchReplacesCachedPayload() {
@@ -159,38 +258,6 @@ final class SellwildConfigCacheTests: XCTestCase {
             partnerCode: "acme", slug: "acme-main", fetched: nil, cacheDirectory: dir
         )
         XCTAssertEqual(config.mobileZids, ["999"])
-    }
-
-    // MARK: Collisions
-
-    func testKeysThatSanitiseAlikeGetDifferentFiles() {
-        XCTAssertNotEqual(
-            SellwildConfigCache.fileName(partnerCode: "a-b", slug: "c"),
-            SellwildConfigCache.fileName(partnerCode: "a", slug: "b-c")
-        )
-        XCTAssertNotEqual(
-            SellwildConfigCache.fileName(partnerCode: "a/b", slug: "c"),
-            SellwildConfigCache.fileName(partnerCode: "a_b", slug: "c")
-        )
-        let one = payload(["TITLE": "one"])
-        let two = payload(["TITLE": "two"])
-        SellwildConfigCache.store(one, partnerCode: "a-b", slug: "c", directory: dir)
-        SellwildConfigCache.store(two, partnerCode: "a", slug: "b-c", directory: dir)
-        XCTAssertEqual(SellwildConfigCache.load(partnerCode: "a-b", slug: "c", directory: dir), one)
-        XCTAssertEqual(SellwildConfigCache.load(partnerCode: "a", slug: "b-c", directory: dir), two)
-    }
-
-    func testFileNameIsStableAndLengthCapped() {
-        // Same key, same name (the hash must not vary between calls).
-        XCTAssertEqual(
-            SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main"),
-            SellwildConfigCache.fileName(partnerCode: "acme", slug: "acme-main")
-        )
-        let long = String(repeating: "x", count: 500)
-        let name = SellwildConfigCache.fileName(partnerCode: long, slug: long)
-        XCTAssertLessThan(name.count, 200)
-        // Long keys that differ only past the cap still get different files.
-        XCTAssertNotEqual(name, SellwildConfigCache.fileName(partnerCode: long, slug: long + "y"))
     }
 
     // MARK: Removed config (404 / 410, or repeated 403)

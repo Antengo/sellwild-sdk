@@ -21,13 +21,13 @@ final class SellwildAdStackTests: XCTestCase {
         XCTAssertNil(SellwildAdStack.parse(42))
     }
 
-    func testResolveDefaultsToPrebidOnly() {
+    func testResolveDefaultsToPrebidOnly() throws {
         // Unknown stack (no config, or config naming no stack) must never
         // resolve to a stack that issues a GAM request.
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: nil, zoneId: "43"), .prebidOnly)
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: nil, zoneId: nil), .prebidOnly)
         XCTAssertEqual(
-            SellwildAdStack.resolve(remoteValues: ["CODE": "acme"], zoneId: "43"),
+            SellwildAdStack.resolve(remoteValues: try AppConfigFactory.remote(["CODE": "examplepub"]), zoneId: "43"),
             .prebidOnly
         )
         // An unparseable value is treated as unknown too.
@@ -37,35 +37,40 @@ final class SellwildAdStackTests: XCTestCase {
         )
     }
 
-    func testResolveExplicitBothStillHonoured() {
-        XCTAssertEqual(SellwildAdStack.resolve(remoteValues: ["AD_STACK": "default"], zoneId: "43"), .both)
-        XCTAssertEqual(SellwildAdStack.resolve(remoteValues: ["AD_STACK": "both"], zoneId: nil), .both)
+    func testResolveExplicitBothStillHonoured() throws {
+        XCTAssertEqual(SellwildAdStack.resolve(remoteValues: try AppConfigFactory.remote(["AD_STACK": "default"]),
+                                               zoneId: "43"),
+                       .both)
+        XCTAssertEqual(SellwildAdStack.resolve(remoteValues: try AppConfigFactory.remote(["AD_STACK": "both"]),
+                                               zoneId: nil),
+                       .both)
         XCTAssertEqual(
-            SellwildAdStack.resolve(remoteValues: ["AD_STACK_BY_ZONE": ["43": "both"]], zoneId: "43"),
+            SellwildAdStack.resolve(remoteValues: try AppConfigFactory.remote(["AD_STACK_BY_ZONE": ["43": "both"]]),
+                                    zoneId: "43"),
             .both
         )
     }
 
-    func testResolveGlobalHardWinsOverPerZone() {
-        let remote: [String: Any] = [
+    func testResolveGlobalHardWinsOverPerZone() throws {
+        let remote = try AppConfigFactory.remote([
             "AD_STACK": "PREBID",
             "AD_STACK_BY_ZONE": ["43": "GAM"],
-        ]
+        ])
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: remote, zoneId: "43"), .prebidOnly)
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: remote, zoneId: nil), .prebidOnly)
     }
 
-    func testResolvePerZoneWhenNoGlobal() {
-        let remote: [String: Any] = [
+    func testResolvePerZoneWhenNoGlobal() throws {
+        let remote = try AppConfigFactory.remote([
             "AD_STACK_BY_ZONE": ["43": "gamOnly", "99": "prebidOnly"],
-        ]
+        ])
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: remote, zoneId: "43"), .gamOnly)
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: remote, zoneId: "99"), .prebidOnly)
         XCTAssertEqual(SellwildAdStack.resolve(remoteValues: remote, zoneId: "7"), .prebidOnly)
     }
 
-    func testResolveOverrideBeatsRemote() {
-        let remote: [String: Any] = ["AD_STACK": "GAM"]
+    func testResolveOverrideBeatsRemote() throws {
+        let remote = try AppConfigFactory.remote(["AD_STACK": "GAM"])
         XCTAssertEqual(
             SellwildAdStack.resolve(remoteValues: remote, zoneId: "43", override: .prebidOnly),
             .prebidOnly

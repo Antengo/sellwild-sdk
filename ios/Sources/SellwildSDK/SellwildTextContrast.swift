@@ -49,9 +49,16 @@ enum SellwildTextContrast {
         return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
     }
 
-    private static func rgba(_ color: UIColor) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        color.getRed(&r, green: &g, blue: &b, alpha: &a)
-        return (r, g, b, a)
+    private struct RGBA {
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+    }
+
+    private static func rgba(_ color: UIColor) -> RGBA {
+        var c = RGBA()
+        color.getRed(&c.r, green: &c.g, blue: &c.b, alpha: &c.a)
+        return c
     }
 }

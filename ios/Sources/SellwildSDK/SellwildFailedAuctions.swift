@@ -28,4 +28,21 @@ enum SellwildFailedAuctions {
     static func restartsOnReattach(stoppedByFailures: Bool, hasRefreshBudget: Bool) -> Bool {
         stoppedByFailures && hasRefreshBudget
     }
+
+    /// The failed auctions in a row of one slot.
+    struct Streak {
+        private(set) var count = 0
+        /// The cap stopped the slot's refresh, until a new streak starts (a
+        /// render, a fresh load, a reattach or another feed row).
+        private(set) var stopped = false
+
+        /// Counts a failure with `message` when the auction itself failed;
+        /// whether refreshing should stop now.
+        mutating func reachesCap(with message: String, max: Int) -> Bool {
+            guard isFailedAuction(message) else { return false }
+            count += 1
+            stopped = reachedCap(count, max: max)
+            return stopped
+        }
+    }
 }

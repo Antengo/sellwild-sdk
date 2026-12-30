@@ -71,7 +71,76 @@ public enum SellwildSDK {
         useCachedConfigFirst: Bool = false,
         overrides: ((inout SellwildConfig) -> Void)? = nil
     ) async -> SellwildConfig {
-        var config = await SellwildConfigLoader.shared.load(
+        await configure(partnerCode: partnerCode, slug: slug, timeout: timeout,
+                        useCachedConfigFirst: useCachedConfigFirst, overrides: overrides,
+                        environment: environment)
+    }
+
+    /// What the public entry points talk to: `live`, unless a test swaps it
+    /// for a stub session, its own events client and a recording bootstrap.
+    static var environment = ConfigureEnvironment.live
+
+    /// What `configure` talks to. Partners always get `live`; tests inject a
+    /// stub session, their own events client and a no-op bootstrap.
+    struct ConfigureEnvironment {
+        /// Where configs download from.
+        let session: URLSession
+        /// `URL(string:)`. Before iOS 17 it returns nil for some partner codes
+        /// and slugs; later versions percent-encode them instead.
+        let makeURL: (String) -> URL?
+        /// Gets the partner code and the event switches at configure time.
+        var events: SellwildAPIClient
+        /// Runs on the main actor once the config is final. The live one
+        /// starts GMA and Prebid Mobile (`SellwildPrebidMobile.bootstrap`).
+        var bootstrap: (SellwildConfig) -> Bool
+        /// Downloads or reuses the config, over `session`. One per
+        /// environment: it holds the configs of the last 5 minutes.
+        let loader: SellwildConfigLoader
+
+        /// `cacheDirectory` is where the last good config is saved
+        /// (`SellwildConfigCache`). nil is the default directory; tests pass a
+        /// temporary one.
+        init(session: URLSession, makeURL: @escaping (String) -> URL?, events: SellwildAPIClient,
+             bootstrap: @escaping (SellwildConfig) -> Bool, cacheDirectory: URL? = nil) {
+            self.session = session
+            self.makeURL = makeURL
+            self.events = events
+            self.bootstrap = bootstrap
+            loader = SellwildConfigLoader(directory: cacheDirectory) { partnerCode, slug, timeout, platform in
+                await SellwildSDK.fetchRemotePayload(
+                    urlString: SellwildSDK.configURLString(partnerCode: partnerCode, slug: slug),
+                    timeout: timeout, platform: platform, session: session, makeURL: makeURL
+                )
+            }
+        }
+
+        static let live = ConfigureEnvironment(
+            session: SellwildNetwork.session,
+            makeURL: { URL(string: $0) },
+            events: .shared,
+            bootstrap: SellwildPrebidMobile.bootstrap(with:)
+        )
+    }
+
+    static func configure(
+        partnerCode: String,
+        slug: String,
+        timeout: TimeInterval,
+        useCachedConfigFirst: Bool = false,
+        overrides: ((inout SellwildConfig) -> Void)?,
+        environment: ConfigureEnvironment
+    ) async -> SellwildConfig {
+        // Partner attribution first, so a failure of the download below carries
+        // the partner, and so does every event sent before any ad view exists.
+        SellwildFailures.setContext {
+            $0.partnerCode = partnerCode
+            $0.slug = slug
+        }
+        environment.events.partnerCode = partnerCode
+
+        // The config of the last 5 minutes, else a download, else the saved
+        // one, else defaults (see the type documentation).
+        var config = await environment.loader.load(
             partnerCode: partnerCode,
             slug: slug,
             timeout: timeout,
@@ -80,6 +149,9 @@ public enum SellwildSDK {
         )
 
         overrides?(&config)
+        applyRuntimeFlags(config, events: environment.events)
+        recordDownloadTime(config, partnerCode: partnerCode, slug: slug, loader: environment.loader)
+        await MainActor.run { SellwildGuards.install() }
 
         // Bootstrap PrebidMobile + GMA SDK as soon as we have a config. This
         // is idempotent — only the first call performs initialization, every
@@ -89,16 +161,136 @@ public enum SellwildSDK {
         // ...on the main actor: GMA `MobileAds.start`, Prebid `initializeSDK`, and
         // `Targeting` mutations are main-thread-sensitive, but this continuation
         // can resume off-main after the URLSession await above.
-        await MainActor.run { SellwildPrebidMobile.bootstrap(with: config) }
+        let bootstrap = environment.bootstrap
+        let configured = config
+        _ = await MainActor.run { bootstrap(configured) }
 
-        return config
+        return configured
+    }
+
+    /// Where a partner's app config lives on the CDN (pure).
+    static func configURLString(partnerCode: String, slug: String) -> String {
+        "https://widget.sellwild.com/app/\(partnerCode)/\(slug).json"
+    }
+
+    /// The config GET (pure): no local cache, and the SDK version in the
+    /// User-Agent. That version beacon fires on every config download
+    /// (independent of the events kill switch) and lands in CloudFront
+    /// cs(User-Agent) logs for an installed-base census.
+    static func configRequest(url: URL, timeout: TimeInterval, platform: String = "ios") -> URLRequest {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("SellwildSDK/\(sdkVersion) (\(platform))", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+}
+
+// MARK: - Remote config fetch and fallback
+
+extension SellwildSDK {
+
+    /// GETs the remote config. Every failure is reported here, once;
+    /// `configure` then falls back without reporting it again. A 404 or 410
+    /// (`.gone`) and a 403 (`.denied`) are reported too: a missing config
+    /// answers 403 AccessDenied XML, not 404.
+    static func fetchRemoteConfig(
+        _ request: URLRequest,
+        session: URLSession
+    ) async -> FetchOutcome {
+        let url = request.url?.absoluteString
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            reportFetchError(error, url: url)
+            return .failed
+        }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let status = (response as? HTTPURLResponse)?.statusCode
+            SellwildFailures.log(code: .configFetchHttp, component: .remoteConfig,
+                                 message: status.map { "HTTP \($0)" } ?? "not an HTTP response",
+                                 httpStatus: status, url: url,
+                                 context: ["timeoutSeconds": request.timeoutInterval])
+            return status.map { fetchOutcome(statusCode: $0, body: data) } ?? .failed
+        }
+        let json: Any
+        do {
+            json = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            SellwildFailures.log(code: .configFetchParse, component: .remoteConfig, error: error, url: url)
+            return .failed
+        }
+        guard json is [String: Any] else {
+            SellwildFailures.log(code: .configParseInvalid, component: .remoteConfig,
+                                 message: "remote config is not a JSON object", url: url)
+            return .failed
+        }
+        return .payload(data)
+    }
+
+    private static func reportFetchError(_ error: Error, url: String?) {
+        switch SellwildLoadFailure.transport(error) {
+        case .cancelled:
+            // The caller cancelled the configure task: not a failure.
+            SellwildLog.debug("[SellwildSDK] remote config fetch cancelled")
+        case .timeout:
+            SellwildFailures.log(code: .configFetchTimeout, component: .remoteConfig, error: error, url: url)
+        case .network:
+            SellwildFailures.log(code: .configFetchNetwork, component: .remoteConfig, error: error, url: url)
+        }
+    }
+
+    /// Applies what the SDK needs before any ad view exists (today
+    /// `SellwildAdView` also sets the first two when it is created): partner
+    /// attribution and the event switches on the events client, and the
+    /// failure context and debug flag. The failure flags stay raw; the pure
+    /// core coerces them (FAILURES.md 5.3, 5.4).
+    static func applyRuntimeFlags(_ config: SellwildConfig, events: SellwildAPIClient) {
+        events.applyEventSettings(config)
+        SellwildFailures.setContext {
+            $0.partnerCode = config.partnerCode
+            $0.debug = config.debug
+        }
+        applyFailureFlags(config.remoteValues)
+        SellwildLog.isEnabled = config.debug
+    }
+
+    /// The remote config's own switches and sample rate for failure reports.
+    private static func applyFailureFlags(_ remote: [String: Any]?) {
+        SellwildFailures.setContext {
+            $0.eventsEnabled = remote?["EVENTS_ENABLED"]
+            $0.failuresEnabled = remote?["FAILURES_ENABLED"]
+            $0.failuresSampleRate = remote?["FAILURES_SAMPLE_RATE"]
+        }
+    }
+
+    /// Records how long this config's download took (`config.fetch`), under its
+    /// own TIMING_* values. Once per download: a reused config records nothing.
+    private static func recordDownloadTime(
+        _ config: SellwildConfig, partnerCode: String, slug: String, loader: SellwildConfigLoader
+    ) {
+        SellwildTiming.remote = config.remoteValues
+        if let ms = loader.takeDownloadMs(partnerCode: partnerCode, slug: slug) {
+            SellwildTiming.record(step: "config.fetch", ms: ms)
+        }
+    }
+
+    /// IAB_CATS as a list. It ships as an array OR a string: one value ("IAB15")
+    /// or comma-separated ("IAB15,IAB19"). Entries are trimmed and blanks
+    /// dropped. nil for any other value, which leaves the base value.
+    static func iabCats(_ value: Any?) -> [String]? {
+        let items = (value as? [String]) ?? (value as? String)?.components(separatedBy: ",")
+        return items?.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     /// Make the next `configure` call download the config again instead of
     /// reusing one from the last 5 minutes. Configs already returned, and the
     /// copy saved on disk for offline launches, are not touched.
     public static func clearRemoteConfigCache() {
-        SellwildConfigLoader.shared.clear()
+        environment.loader.clear()
     }
 
     /// For the React Native bridge, which builds its config in JavaScript: the
@@ -110,13 +302,23 @@ public enum SellwildSDK {
         timeout: TimeInterval = 5.0,
         useCachedConfigFirst: Bool = false
     ) async -> Data? {
-        await SellwildConfigLoader.shared.load(
+        // A failed download is reported with the partner, as in `configure`.
+        SellwildFailures.setContext {
+            $0.partnerCode = partnerCode
+            $0.slug = slug
+        }
+        let loader = environment.loader
+        let config = await loader.load(
             partnerCode: partnerCode,
             slug: slug,
             timeout: timeout,
             useCachedConfigFirst: useCachedConfigFirst,
             platform: "react-native"
-        ).remoteJSON
+        )
+        // The JavaScript core cannot see the download, so its time is recorded here.
+        applyFailureFlags(config.remoteValues)
+        recordDownloadTime(config, partnerCode: partnerCode, slug: slug, loader: loader)
+        return config.remoteJSON
     }
 
     /// The config saved by the last good download for this partner + slug,
@@ -173,33 +375,24 @@ public enum SellwildSDK {
         return .payload(body)
     }
 
-    /// Fetch the raw config payload from the CDN. `.failed` on an unbuildable
-    /// URL, network error, timeout, other non-2xx, or a body that isn't a JSON
-    /// object — the caller then falls back to the saved payload.
+    /// One download of the config JSON at `urlString`, for
+    /// `SellwildConfigLoader`. `platform` goes into the User-Agent.
     static func fetchRemotePayload(
-        partnerCode: String,
-        slug: String,
+        urlString: String,
         timeout: TimeInterval,
-        platform: String
+        platform: String,
+        session: URLSession,
+        makeURL: (String) -> URL?
     ) async -> FetchOutcome {
-        // A partnerCode/slug that can't form a URL is treated like a fetch
-        // failure rather than crashing the host app.
-        guard let url = URL(string:
-            "https://widget.sellwild.com/app/\(partnerCode)/\(slug).json"
-        ) else { return .failed }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = timeout
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        // Version beacon: fires on every config download (independent of the events
-        // kill switch) and lands in CloudFront cs(User-Agent) logs for an
-        // installed-base census.
-        request.setValue("SellwildSDK/\(sdkVersion) (\(platform))", forHTTPHeaderField: "User-Agent")
-
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse
-        else { return .failed }
-        return fetchOutcome(statusCode: http.statusCode, body: data)
+        guard let url = makeURL(urlString) else {
+            // Before iOS 17, URL(string:) rejects some partner codes and slugs.
+            // Fall back as for any other fetch failure (saved copy, else defaults).
+            SellwildFailures.log(code: .configUrlInvalid, component: .configure, severity: .fatal,
+                                 message: "remote config URL could not be built", url: urlString)
+            return .failed
+        }
+        return await fetchRemoteConfig(configRequest(url: url, timeout: timeout, platform: platform),
+                                       session: session)
     }
 
     /// Outcome-based entry point used by `configure`. `.gone` discards the
@@ -270,11 +463,16 @@ public enum SellwildSDK {
             )
         } else if let data = SellwildConfigCache.load(
             partnerCode: partnerCode, slug: slug, directory: cacheDirectory
-        ), let raw = SellwildConfigCache.jsonObject(data) {
-            // Fetch failed — reuse the last good payload exactly as if it had
-            // just been fetched.
-            config = apply(raw, to: config)
-            config.remoteJSON = data
+        ) {
+            if let raw = SellwildConfigCache.jsonObject(data) {
+                // Fetch failed — reuse the last good payload exactly as if it
+                // had just been fetched.
+                config = apply(raw, to: config)
+                config.remoteJSON = data
+            } else {
+                SellwildFailures.log(code: .storageReadException, component: .storage, severity: .warn,
+                                     message: "saved config is not a JSON object", context: ["op": "config_cache"])
+            }
         }
         // else: no fetch and no cache — config retains defaults.
 
@@ -312,30 +510,32 @@ public enum SellwildSDK {
         if let v = raw["CODE"]      as? String { c.partnerCode = v }
         if let v = raw["SLUG"]      as? String { c.slug = v }
         if let v = raw["NAME"]      as? String { c.name = v }
-        if let v = raw["LISTINGS"]  as? String { c.listingsUrl = v }
+        // '' is how the CMS writes "unset" (the real antengo config ships it):
+        // keep the partner's URL or the default cache, never an empty URL.
+        if let v = raw["LISTINGS"]  as? String, !v.isEmpty { c.listingsUrl = v }
 
         // Display
-        if let v = raw["TITLE"]            as? String   { c.title = v }
-        if let v = raw["PARTNER_URL"]      as? String   { c.partnerUrl = v }
-        if let v = raw["COL1"]             as? String   { c.col1 = v }
-        if let v = raw["BH_TAG"]           as? String   { c.bhTag = v }
-        if let v = raw["LINK_TEXT"]        as? String   { c.linkText = v }
-        if let v = raw["BUY_NOW_TEXT"]     as? String   { c.buyNowText = v }
-        if let v = raw["TITLE_COLOR"]      as? String   { c.titleColor = v }
-        if let v = raw["LINK_COLOR"]       as? String   { c.linkColor = v }
-        if let v = raw["FONT_COLOR"]       as? String   { c.fontColor = v }
-        if let v = raw["PRICE_COLOR"]      as? String   { c.priceColor = v }
-        if let v = raw["PRICE_FONT_COLOR"] as? String   { c.priceFontColor = v }
+        if let v = raw["TITLE"]            as? String { c.title = v }
+        if let v = raw["PARTNER_URL"]      as? String { c.partnerUrl = v }
+        if let v = raw["COL1"]             as? String { c.col1 = v }
+        if let v = raw["BH_TAG"]           as? String { c.bhTag = v }
+        if let v = raw["LINK_TEXT"]        as? String { c.linkText = v }
+        if let v = raw["BUY_NOW_TEXT"]     as? String { c.buyNowText = v }
+        if let v = raw["TITLE_COLOR"]      as? String { c.titleColor = v }
+        if let v = raw["LINK_COLOR"]       as? String { c.linkColor = v }
+        if let v = raw["FONT_COLOR"]       as? String { c.fontColor = v }
+        if let v = raw["PRICE_COLOR"]      as? String { c.priceColor = v }
+        if let v = raw["PRICE_FONT_COLOR"] as? String { c.priceFontColor = v }
         if let v = (raw["BG_COLOR"] ?? raw["BACKGROUND"]) as? String { c.bgColor = v }
-        if let v = raw["MARGIN_BOTTOM"]    as? Int      { c.marginBottom = v }
+        if let v = raw["MARGIN_BOTTOM"]    as? Int { c.marginBottom = v }
         if let v = raw["COLORS"]           as? [String] { c.colors = v }
-        if let v = raw["OVERLAY_TITLE"]    as? Bool     { c.overlayTitle = v }
-        if let v = raw["WATERMARK"]        as? Bool     { c.watermark = v }
-        if let v = raw["WATERMARK_TITLE"]  as? String   { c.watermarkTitle = v }
+        if let v = raw["OVERLAY_TITLE"]    as? Bool { c.overlayTitle = v }
+        if let v = raw["WATERMARK"]        as? Bool { c.watermark = v }
+        if let v = raw["WATERMARK_TITLE"]  as? String { c.watermarkTitle = v }
 
         // Ad zones
-        if let v = raw["BANNER_ZID"]         as? String   { c.bannerZid = v }
-        if let v = raw["BOTTOM_BANNER_ZID"]  as? String   { c.bottomBannerZid = v }
+        if let v = raw["BANNER_ZID"]         as? String { c.bannerZid = v }
+        if let v = raw["BOTTOM_BANNER_ZID"]  as? String { c.bottomBannerZid = v }
 
         // Per-platform placement resolution (this mapper only ever runs on iOS
         // — the Swift SDK — so RN hosts on iOS resolve here too).
@@ -360,15 +560,15 @@ public enum SellwildSDK {
         } else if let v = raw["MOBILE_ZID"] as? [String] {
             c.mobileZids = v
         }
-        if let v = raw["HIDE_BANNER_TOP"]    as? Bool     { c.hideBannerTop = v }
-        if let v = raw["HIDE_BANNER_BOTTOM"] as? Bool     { c.hideBannerBottom = v }
-        if let v = raw["GAM"]                as? String   { c.gamTag = v }
-        if let v = raw["DISABLE_GPT"]        as? Bool     { c.disableGpt = v }
-        if let v = raw["AD_DISABLE_DISPLAY"] as? Bool     { c.adDisableDisplay = v }
+        if let v = raw["HIDE_BANNER_TOP"]    as? Bool { c.hideBannerTop = v }
+        if let v = raw["HIDE_BANNER_BOTTOM"] as? Bool { c.hideBannerBottom = v }
+        if let v = raw["GAM"]                as? String { c.gamTag = v }
+        if let v = raw["DISABLE_GPT"]        as? Bool { c.disableGpt = v }
+        if let v = raw["AD_DISABLE_DISPLAY"] as? Bool { c.adDisableDisplay = v }
 
         // Refresh
         // Numbers may arrive as text ("3", "30000"); Android reads those too.
-        if let v = number(raw["AD_REFRESH_MAX"])        { c.adRefreshMax = Int(v) }
+        if let v = number(raw["AD_REFRESH_MAX"]) { c.adRefreshMax = Int(v) }
         if let v = number(raw["AD_REFRESH_MAX_MOBILE"]) { c.adRefreshMaxMobile = Int(v) }
         // AD_REFRESH_INTERVAL is milliseconds (matches web + TS core); the iOS
         // API (`adRefreshInterval`, a TimeInterval) is seconds — convert.
@@ -378,21 +578,15 @@ public enum SellwildSDK {
         if let v = number(raw["MAX_FAILED_AUCTIONS"]) { c.maxFailedAuctions = Int(v) }
 
         // Compliance
-        if let v = raw["GPP_ENABLED"] as? Bool     { c.gppEnabled = v }
-        if let v = raw["TCF_VERSION"] as? Int      { c.tcfVersion = v }
-        // IAB_CATS ships as an array OR a string — one value ("IAB15") or
-        // comma-separated ("IAB15,IAB19"). Trim entries and drop blanks.
-        let rawCats: [String]? = (raw["IAB_CATS"] as? [String])
-            ?? (raw["IAB_CATS"] as? String)?.components(separatedBy: ",")
-        if let v = rawCats {
-            c.iabCats = v.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        }
+        if let v = raw["GPP_ENABLED"] as? Bool { c.gppEnabled = v }
+        if let v = raw["TCF_VERSION"] as? Int { c.tcfVersion = v }
+        if let v = iabCats(raw["IAB_CATS"]) { c.iabCats = v }
 
         // Mobile ad controls
         if let v = raw["ENABLE_INTERSTITIAL"]         as? Bool { c.enableInterstitial = v }
         if let v = raw["ENABLE_FULLSCREEN_VIDEO"]     as? Bool { c.enableFullscreenVideo = v }
-        if let v = raw["INTERSTITIALS_PER_SESSION"]   as? Int  { c.interstitialsPerSession = v }
-        if let v = raw["VIDEO_TAKEOVERS_PER_SESSION"] as? Int  { c.videoTakeoversPerSession = v }
+        if let v = raw["INTERSTITIALS_PER_SESSION"]   as? Int { c.interstitialsPerSession = v }
+        if let v = raw["VIDEO_TAKEOVERS_PER_SESSION"] as? Int { c.videoTakeoversPerSession = v }
 
         // App identity — per-platform override wins (APP_*_IOS), else the shared value.
         // (On the native Prebid path app.bundle is derived from the store URL's numeric id,
@@ -401,142 +595,14 @@ public enum SellwildSDK {
         if let v = (raw["APP_STORE_URL_IOS"] as? String) ?? (raw["APP_STORE_URL"] as? String) { c.appStoreUrl = v }
 
         // Third-party
-        if let v = raw["BOLTIVE"]           as? Bool   { c.boltive = v }
+        if let v = raw["BOLTIVE"]           as? Bool { c.boltive = v }
         if let v = raw["BOLTIVE_CLIENT_ID"] as? String { c.boltiveClientId = v }
-        if let v = raw["LOTAME"]            as? Bool   { c.lotame = v }
+        if let v = raw["LOTAME"]            as? Bool { c.lotame = v }
 
         // Debug
         if let v = raw["DEBUG"] as? Bool { c.debug = v }
         if let v = raw["PBS_DEBUG"] as? Bool { c.pbsDebug = v }
 
         return c
-    }
-}
-
-// MARK: - SellwildConfigCache
-//
-// Last-good remote config, persisted so a failed fetch (offline launch, CDN
-// blip, timeout) still configures ad zones and the ad stack. One file per
-// partnerCode + slug:
-//
-//   <Application Support>/SellwildSDK/config-<partner>-<slug>-<hash>.json
-//
-// <hash> is a stable hash of the raw "partner/slug" key, so keys that
-// sanitize to the same text never share a file.
-//
-// The file holds the raw CDN response body, untouched. No TTL — a stale
-// config beats none. Every disk error is swallowed: caching is best-effort
-// and must never throw or crash the host app.
-
-enum SellwildConfigCache {
-
-    /// Default cache directory, or nil if Application Support is unavailable.
-    static var defaultDirectory: URL? {
-        FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first?
-            .appendingPathComponent("SellwildSDK", isDirectory: true)
-    }
-
-    /// Replace anything outside `[A-Za-z0-9_-]` with `_` so partner/slug are
-    /// safe as a single path component (no separators, no `..`).
-    static func sanitize(_ component: String) -> String {
-        String(component.unicodeScalars.map { u -> Character in
-            switch u {
-            case "A"..."Z", "a"..."z", "0"..."9", "_", "-": return Character(u)
-            default: return "_"
-            }
-        })
-    }
-
-    /// Longest sanitized partner/slug kept in the file name.
-    static let maxComponentLength = 64
-
-    /// Stable (process-independent) FNV-1a hash of the raw key, as hex. Keeps
-    /// keys that sanitize alike ("a-b"+"c" vs "a"+"b-c", "a/b" vs "a_b") in
-    /// separate files. `hashValue` is seeded per process, so it can't be used.
-    static func keyHash(partnerCode: String, slug: String) -> String {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in "\(partnerCode)/\(slug)".utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        return String(hash, radix: 16)
-    }
-
-    static func fileName(partnerCode: String, slug: String) -> String {
-        let partner = String(sanitize(partnerCode).prefix(maxComponentLength))
-        let slugPart = String(sanitize(slug).prefix(maxComponentLength))
-        return "config-\(partner)-\(slugPart)-\(keyHash(partnerCode: partnerCode, slug: slug)).json"
-    }
-
-    static func fileURL(partnerCode: String, slug: String, directory: URL? = nil) -> URL? {
-        (directory ?? defaultDirectory)?
-            .appendingPathComponent(fileName(partnerCode: partnerCode, slug: slug), isDirectory: false)
-    }
-
-    /// Persist a raw config payload. Creates the directory on demand and
-    /// writes atomically. Failures are ignored.
-    static func store(_ data: Data, partnerCode: String, slug: String, directory: URL? = nil) {
-        guard let url = fileURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return }
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try data.write(to: url, options: .atomic)
-        } catch {
-            // Best-effort — a failed write just means no fallback next launch.
-        }
-    }
-
-    /// The last stored payload for this partner + slug, or nil if there is
-    /// none or it can't be read.
-    static func load(partnerCode: String, slug: String, directory: URL? = nil) -> Data? {
-        guard let url = fileURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return nil }
-        return try? Data(contentsOf: url)
-    }
-
-    /// Delete the stored payload for this partner + slug, if any, and its 403
-    /// count. Failures are ignored.
-    static func remove(partnerCode: String, slug: String, directory: URL? = nil) {
-        guard let url = fileURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return }
-        try? FileManager.default.removeItem(at: url)
-        clearDenied(partnerCode: partnerCode, slug: slug, directory: directory)
-    }
-
-    // 403 answers in a row for this partner + slug, kept beside the payload so
-    // the count survives a relaunch. See `SellwildSDK.deniedAnswersBeforeGone`.
-
-    static func deniedURL(partnerCode: String, slug: String, directory: URL? = nil) -> URL? {
-        fileURL(partnerCode: partnerCode, slug: slug, directory: directory)?
-            .appendingPathExtension("denied")
-    }
-
-    /// Count one more 403 and return the new total. Returns 1 when the count
-    /// cannot be read or saved, so a broken disk never deletes a saved config.
-    @discardableResult
-    static func recordDenied(partnerCode: String, slug: String, directory: URL? = nil) -> Int {
-        guard let url = deniedURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return 1 }
-        let previous = (try? String(contentsOf: url, encoding: .utf8)).flatMap { Int($0) } ?? 0
-        let count = max(previous, 0) + 1
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try Data(String(count).utf8).write(to: url, options: .atomic)
-        } catch {
-            return 1
-        }
-        return count
-    }
-
-    static func clearDenied(partnerCode: String, slug: String, directory: URL? = nil) {
-        guard let url = deniedURL(partnerCode: partnerCode, slug: slug, directory: directory) else { return }
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    /// Parse a payload as a JSON object; nil for anything else.
-    static func jsonObject(_ data: Data) -> [String: Any]? {
-        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 }

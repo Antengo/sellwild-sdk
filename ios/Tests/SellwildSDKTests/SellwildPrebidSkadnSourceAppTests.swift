@@ -6,7 +6,7 @@ import SellwildPrebidSDK
 /// (it must be the numeric App Store ID). The SDK stopped setting it in 1.5.0,
 /// which silently dropped SKAdNetwork from every iOS bid request. Pin that the
 /// app-identity step sets it again.
-final class SellwildPrebidSkadnSourceAppTests: XCTestCase {
+final class SellwildPrebidSkadnSourceAppTests: FailureCapturingTestCase {
 
     // Targeting.shared is process-global: save and restore everything touched.
     private var savedSourceApp: String?
