@@ -3,6 +3,15 @@ package com.sellwild.sdk
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.sellwild.sdk.core.ConfigFields
+import com.sellwild.sdk.core.Fetch
+import com.sellwild.sdk.core.RemoteValues
+import com.sellwild.sdk.core.Resolved
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
+import com.sellwild.sdk.failures.SellwildFailureSeverity
+import com.sellwild.sdk.failures.SellwildFailures
+import com.sellwild.sdk.timing.SellwildTiming
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,8 +63,10 @@ import java.net.URL
  * listings endpoint is derived from `partnerCode`). Those defaults carry no ad
  * zones: listings can still load, but [SellwildFeedView] has no ad rows to
  * render and a [SellwildAdView] without a `zoneId` loads nothing until a later
- * [configure] succeeds.
+ * [configure] succeeds. A failed fetch is reported once through logFailure
+ * (config.fetch.*), whether or not a cached config stands in for it.
  */
+@Suppress("TooManyFunctions") // configure() and its steps, each tested on its own
 object SellwildSDK {
 
     /**
@@ -66,6 +77,7 @@ object SellwildSDK {
     const val SDK_VERSION = "1.15.0"
 
     /** HTTP statuses that mean "this config was removed". */
+    @Suppress("MagicNumber") // the HTTP statuses themselves, named by the doc above
     internal val GONE_STATUS_CODES = setOf(404, 410)
 
     /** The CDN's answer for a missing file, which other things can produce too. */
@@ -109,19 +121,35 @@ object SellwildSDK {
         useCachedConfigFirst: Boolean = false,
         overrides: ((SellwildConfig) -> SellwildConfig)? = null,
     ): SellwildConfig = withContext(Dispatchers.IO) {
-        var config = loader.load(
-            partnerCode, slug, timeoutMs, useCachedConfigFirst, cacheDir(), "android",
+        // Partner first, before any fetch, so a config failure carries it. The remote flags
+        // are unset until this call's config is known (FAILURES.md 3.2.4), so a second
+        // configure() is not gated by the last config's kill switch or sample rate.
+        SellwildFailures.setContext {
+            it.copy(
+                partnerCode = partnerCode,
+                slug = slug,
+                eventsEnabled = null,
+                failuresEnabled = null,
+                failuresSampleRate = null
+            )
+        }
+        val loaded = loader.load(
+            partnerCode,
+            slug,
+            timeoutMs,
+            useCachedConfigFirst,
+            configCacheDir(),
+            "android",
         )
-
-        overrides?.let { config = it(config) }
+        val config = overrides?.invoke(loaded) ?: loaded
+        applyRuntimeContext(config, loaded.remoteJson, loader.takeFetchMs(partnerCode, slug))
 
         // Pre-warm Prebid Mobile + GMA as soon as we have a config, matching iOS
         // configure(). Idempotent (the first bootstrap initializes; later ones are
         // cheap), so an explicit prewarm() or the first ad load is harmless. Posted
         // to the main thread: SDK init and Targeting mutations are main-sensitive.
         appContext?.let { ctx ->
-            val resolved = config
-            Handler(Looper.getMainLooper()).post { SellwildPrebidMobile.bootstrap(ctx, resolved) }
+            Handler(Looper.getMainLooper()).post { SellwildPrebidMobile.bootstrap(ctx, config) }
         }
         config
     }
@@ -130,11 +158,19 @@ object SellwildSDK {
     private val loader = SellwildConfigLoader(fetch = ::fetch)
 
     /**
-     * Where the last good config is saved: the app's private files dir. No
-     * Context (init provider didn't run) → nothing saved, silently.
+     * The last-good-config cache in the app's private files dir. No Context (the init
+     * provider didn't run): nothing is saved. A files dir that cannot be read: the same, reported.
      */
-    private fun cacheDir(): File? = runCatching {
+    private fun configCacheDir(): File? = runCatching {
         appContext?.filesDir?.let { SellwildConfigCache.directory(it) }
+    }.onFailure { e ->
+        SellwildFailures.log(
+            code = SellwildFailureCode.STORAGE_READ_EXCEPTION,
+            component = SellwildFailureComponent.STORAGE,
+            severity = SellwildFailureSeverity.WARN,
+            error = e,
+            context = mapOf("op" to "config_cache"),
+        )
     }.getOrNull()
 
     /**
@@ -149,6 +185,9 @@ object SellwildSDK {
      * raw config JSON, found by the same rules as [configure], or null when
      * there is none (never downloaded, or removed by Sellwild). A callback, on
      * a background thread, because the bridge does not depend on coroutines.
+     *
+     * A failed download is reported here, as in [configure]. The JavaScript core
+     * reads the fields, so it reports the values it could not use.
      */
     fun remoteConfigJson(
         partnerCode: String,
@@ -157,28 +196,52 @@ object SellwildSDK {
         useCachedConfigFirst: Boolean,
         onResult: (String?) -> Unit,
     ) {
+        SellwildFailures.setContext { it.copy(partnerCode = partnerCode, slug = slug) }
         bridgeScope.launch {
             val config = loader.load(
-                partnerCode, slug, timeoutMs, useCachedConfigFirst, cacheDir(), "react-native",
+                partnerCode,
+                slug,
+                timeoutMs,
+                useCachedConfigFirst,
+                configCacheDir(),
+                "react-native",
             )
+            // The JavaScript core cannot see the download, so its time is recorded here.
+            val flags = RemoteValues.parse(config.remoteJson).value
+            applyFailureFlags(flags)
+            recordFetchTime(flags, loader.takeFetchMs(partnerCode, slug))
             onResult(config.remoteJson)
         }
     }
 
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** What one request for the config file returned. */
-    internal class Fetched(val body: String?, val gone: Boolean, val denied: Boolean)
+    /**
+     * What one request for the config file returned.
+     *
+     * @property fetchMs how long the answered download took, for the config.fetch timing;
+     *   null when there was no usable answer.
+     */
+    internal class Fetched(
+        val body: String?,
+        val gone: Boolean,
+        val denied: Boolean,
+        val fetchMs: Long? = null,
+    )
 
+    /**
+     * One request for the config file. The body is null on ANY failure (network error,
+     * timeout or non-2xx), each reported here, once per download: calls that share a
+     * download share its report.
+     *
+     * 404/410 = this config was removed (see [GONE_STATUS_CODES]). 403 may be that or a
+     * passing refusal (see [DENIED_ANSWERS_BEFORE_GONE]).
+     */
     private fun fetch(partnerCode: String, slug: String, timeoutMs: Int, platform: String): Fetched {
-        // Null on ANY failure: network error, timeout or non-2xx.
-        // 404/410 = this config was removed (see GONE_STATUS_CODES). 403 may be
-        // that or a passing refusal (see DENIED_ANSWERS_BEFORE_GONE).
-        var gone = false
-        var denied = false
-        val body = runCatching {
-            val url = URL("https://widget.sellwild.com/app/$partnerCode/$slug.json")
-            val connection = url.openConnection() as HttpURLConnection
+        val url = configUrl(partnerCode, slug)
+        val started = SellwildTiming.monotonic()
+        return runCatching {
+            val connection = URL(url).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = timeoutMs
             connection.readTimeout = timeoutMs
@@ -187,20 +250,31 @@ object SellwildSDK {
             // an installed-base census.
             connection.setRequestProperty("User-Agent", "SellwildSDK/$SDK_VERSION ($platform)")
             val status = connection.responseCode
-            when {
-                status in 200..299 -> connection.inputStream.bufferedReader().readText()
-                status in GONE_STATUS_CODES -> {
-                    gone = true
-                    null
-                }
-                status == DENIED_STATUS_CODE -> {
-                    denied = true
-                    null
-                }
-                else -> null
+            if (status in 200..299) {
+                val body = connection.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
+                Fetched(body, gone = false, denied = false, fetchMs = SellwildTiming.monotonic() - started)
+            } else {
+                // A missing config is a 403 from S3, not a 404.
+                SellwildFailures.log(
+                    code = SellwildFailureCode.CONFIG_FETCH_HTTP,
+                    component = SellwildFailureComponent.REMOTE_CONFIG,
+                    message = "HTTP $status",
+                    httpStatus = status,
+                    url = url,
+                    context = mapOf("slug" to slug, "status" to status),
+                )
+                Fetched(null, gone = status in GONE_STATUS_CODES, denied = status == DENIED_STATUS_CODE)
             }
-        }.getOrNull()
-        return Fetched(body, gone, denied)
+        }.getOrElse { e ->
+            SellwildFailures.log(
+                code = configFailureCode(e),
+                component = SellwildFailureComponent.REMOTE_CONFIG,
+                error = e,
+                url = url,
+                context = mapOf("slug" to slug, "timeoutMs" to timeoutMs),
+            )
+            Fetched(null, gone = false, denied = false)
+        }
     }
 
     /**
@@ -208,23 +282,17 @@ object SellwildSDK {
      * applied as a fresh one would be, or null when nothing usable is saved.
      * Free of network and Context so it is unit-testable.
      */
-    internal fun savedConfig(partnerCode: String, slug: String, cacheDir: File?): SellwildConfig? {
-        val body = cacheDir?.let { SellwildConfigCache.read(it, partnerCode, slug) } ?: return null
-        return applyBody(body, SellwildConfig(partnerCode = partnerCode))
-    }
+    internal fun savedConfig(partnerCode: String, slug: String, cacheDir: File?): SellwildConfig? =
+        cacheDir?.let { SellwildConfigCache.read(it, partnerCode, slug) }
+            ?.let { applyBody(it, SellwildConfig(partnerCode = partnerCode)).getOrNull() }
 
     /**
      * The "fetched body or cached body" decision behind [configure], free of
-     * network and Context so it is unit-testable.
-     *
-     *  - [fetchedBody] parses as a JSON object → apply it, and save it to
-     *    [cacheDir] as the last good config for this [partnerCode] + [slug].
-     *  - otherwise ([fetchedBody] is null — the fetch failed — or isn't a JSON
-     *    object) → apply the cached body exactly as a fresh one would be.
-     *  - no usable cache either → `SellwildConfig(partnerCode)` defaults.
-     *
-     * [cacheDir] null disables caching (no application Context). Never throws.
+     * network and Context so it is unit-testable: [resolveRemote]'s config. A fetched body
+     * that could not be applied is reported here; the saved copy or the defaults that stand
+     * in for it are not a second failure.
      */
+    @Suppress("LongParameterList") // the key, the answer's three parts, and where the copy is kept
     internal fun resolveConfig(
         partnerCode: String,
         slug: String,
@@ -233,49 +301,120 @@ object SellwildSDK {
         gone: Boolean = false,
         denied: Boolean = false,
     ): SellwildConfig {
+        val resolved = resolveRemote(partnerCode, slug, fetchedBody, cacheDir, gone, denied)
+        resolved.freshError?.let { e ->
+            SellwildFailures.log(
+                code = configFailureCode(e),
+                component = SellwildFailureComponent.REMOTE_CONFIG,
+                error = e,
+                url = configUrl(partnerCode, slug),
+                context = mapOf("slug" to slug),
+            )
+        }
+        return resolved.config
+    }
+
+    /**
+     * What [resolveRemote] decided: the [config] to use, and [freshError], why a fetched
+     * body could not be applied ([resolveConfig] reports it; the cache is not a failure).
+     */
+    internal class RemoteResolution(val config: SellwildConfig, val freshError: Throwable? = null)
+
+    /**
+     * The "fetched body or cached body" decision:
+     *
+     *  - [fetchedBody] parses as a JSON object → apply it, and save it to
+     *    [cacheDir] as the last good config for this [partnerCode] + [slug].
+     *  - otherwise ([fetchedBody] is null — the fetch failed — or isn't a JSON
+     *    object) → apply the cached body exactly as a fresh one would be.
+     *  - no usable cache either → `SellwildConfig(partnerCode)` defaults.
+     *  - [gone] (404/410): the CDN says the config was removed. Authoritative:
+     *    the saved copy is deleted and defaults returned, so removing the CDN file
+     *    works as a kill switch even for devices holding a saved copy.
+     *  - [denied] (403): keep the saved copy, unless this is one of
+     *    [DENIED_ANSWERS_BEFORE_GONE] in a row, which means removed.
+     *
+     * [cacheDir] null disables caching (no application Context). Never throws.
+     */
+    // One return per answer the doc lists; the same inputs as resolveConfig.
+    @Suppress("ReturnCount", "LongParameterList")
+    internal fun resolveRemote(
+        partnerCode: String,
+        slug: String,
+        fetchedBody: String?,
+        cacheDir: File?,
+        gone: Boolean,
+        denied: Boolean,
+    ): RemoteResolution {
         val base = SellwildConfig(partnerCode = partnerCode)
-
-        // A 403: keep the saved copy unless it is one of several in a row.
-        if (denied && cacheDir != null) {
-            val count = SellwildConfigCache.recordDenied(cacheDir, partnerCode, slug)
-            if (deniedMeansGone(count)) {
-                SellwildConfigCache.delete(cacheDir, partnerCode, slug)
-                return base
-            }
-        }
-
-        // The CDN says the config was removed: authoritative. Discard the saved
-        // copy and return defaults, so removing the CDN file works as a kill
-        // switch even for devices holding a saved copy.
-        if (gone) {
+        val deniedCount =
+            if (denied && cacheDir != null) SellwildConfigCache.recordDenied(cacheDir, partnerCode, slug) else 0
+        if (gone || deniedMeansGone(deniedCount)) {
             if (cacheDir != null) SellwildConfigCache.delete(cacheDir, partnerCode, slug)
-            return base
+            return RemoteResolution(base)
         }
-
+        var freshError: Throwable? = null
         if (fetchedBody != null) {
             val fresh = applyBody(fetchedBody, base)
-            if (fresh != null) {
+            fresh.getOrNull()?.let { config ->
                 if (cacheDir != null) {
                     SellwildConfigCache.write(cacheDir, partnerCode, slug, fetchedBody)
                     SellwildConfigCache.clearDenied(cacheDir, partnerCode, slug)
                 }
-                return fresh
+                return RemoteResolution(config)
             }
+            freshError = fresh.exceptionOrNull()
         }
-
-        val cachedBody = cacheDir?.let { SellwildConfigCache.read(it, partnerCode, slug) }
-            ?: return base
-        return applyBody(cachedBody, base) ?: base
+        return RemoteResolution(savedConfig(partnerCode, slug, cacheDir) ?: base, freshError)
     }
 
     /**
-     * Apply a raw CDN payload onto [base], or null when [body] isn't a JSON
-     * object. Stashes the raw payload so unmapped CDN keys (new bidders,
-     * forward-compatible settings) stay readable via remoteJson without an SDK
-     * release.
+     * Apply a raw CDN payload onto [base]; a failure when [body] isn't a JSON object (or
+     * apply threw). Stashes the raw payload so unmapped CDN keys (new bidders,
+     * forward-compatible settings) stay readable via remoteJson without an SDK release.
      */
-    private fun applyBody(body: String, base: SellwildConfig): SellwildConfig? =
-        runCatching { apply(JSONObject(body), base).copy(remoteJson = body) }.getOrNull()
+    private fun applyBody(body: String, base: SellwildConfig): Result<SellwildConfig> =
+        runCatching { apply(JSONObject(body), base).copy(remoteJson = body) }
+
+    /**
+     * Once configure() has its config: the remote kill switches and debug, then the CMS values
+     * it had to ignore or coerce (under those switches, and once per config text, so a config
+     * reused from memory is not reported again), the partner, and the config fetch's timing
+     * under this config's own TIMING_* values. [remoteJson] is the config as downloaded or
+     * saved, before configure()'s overrides; [fetchMs] is null when nothing was downloaded.
+     */
+    private fun applyRuntimeContext(config: SellwildConfig, remoteJson: String?, fetchMs: Long?) {
+        val flags = RemoteValues.parse(remoteJson).value
+        SellwildFailures.setContext { it.copy(debug = config.debug) }
+        applyFailureFlags(flags)
+        // Only now, under the fetched config's own kill switches and sample rate, so a config
+        // that turns events or failures off sends no report about itself (FAILURES.md 10.1;
+        // core's configure() does the same). It still carries the partner configure() got.
+        flags?.let { Resolved(Unit, ConfigFields.issues(it)).reportedOncePer(remoteJson) }
+        SellwildFailures.setContext { it.copy(partnerCode = config.partnerCode) }
+        recordFetchTime(flags, fetchMs)
+    }
+
+    /** The remote config's own switches and sample rate for failure reports. */
+    private fun applyFailureFlags(flags: JSONObject?) = SellwildFailures.setContext {
+        it.copy(
+            eventsEnabled = flags?.remoteValue("EVENTS_ENABLED"),
+            failuresEnabled = flags?.remoteValue("FAILURES_ENABLED"),
+            failuresSampleRate = flags?.remoteValue("FAILURES_SAMPLE_RATE"),
+        )
+    }
+
+    /** Records how long a config download took, under that config's own TIMING values. */
+    private fun recordFetchTime(flags: JSONObject?, fetchMs: Long?) {
+        SellwildTiming.remote = flags
+        fetchMs?.let { SellwildTiming.record("config.fetch", it) }
+    }
+
+    internal fun configUrl(partnerCode: String, slug: String) =
+        "https://widget.sellwild.com/app/$partnerCode/$slug.json"
+
+    /** The registry code for a config fetch that threw (FAILURES.md 4.1 reasons). */
+    internal fun configFailureCode(e: Throwable): String = Fetch.codeFor(e, Fetch.CONFIG)
 
     /**
      * Pre-initialize the Prebid Mobile + Google Mobile Ads stack, so the first
@@ -292,8 +431,11 @@ object SellwildSDK {
      * @param config The config returned by [configure].
      * @return true if the ad stack is initialized (now or already), else false.
      */
-    fun prewarm(context: Context, config: SellwildConfig): Boolean =
-        SellwildPrebidMobile.bootstrap(context, config)
+    fun prewarm(context: Context, config: SellwildConfig): Boolean {
+        // The first Context the SDK sees: failures held since configure() go out now.
+        SellwildFailures.attach(context)
+        return SellwildPrebidMobile.bootstrap(context, config)
+    }
 
     /**
      * Maps CONSTANT_CASE CDN keys onto the corresponding [SellwildConfig]
@@ -307,7 +449,8 @@ object SellwildSDK {
             partnerCode = raw.optStringOrNull("CODE") ?: base.partnerCode,
             slug = raw.optStringOrNull("SLUG") ?: base.slug,
             name = raw.optStringOrNull("NAME") ?: base.name,
-            listingsUrl = raw.optStringOrNull("LISTINGS") ?: base.listingsUrl,
+            // '' is how the CMS writes "unset": keep the base URL, as core does.
+            listingsUrl = raw.optStringNonEmptyOrNull("LISTINGS") ?: base.listingsUrl,
 
             // Display
             title = raw.optStringOrNull("TITLE") ?: base.title,
@@ -391,6 +534,13 @@ object SellwildSDK {
         )
     }
 }
+
+/**
+ * A remote value as logFailure's pure core expects it: JSON null reads as absent.
+ * Other values pass through raw (Boolean, Number, String, JSONObject ...); the
+ * core coerces them (FAILURES.md 5.3, 5.4).
+ */
+private fun JSONObject.remoteValue(key: String): Any? = opt(key)?.takeIf { it != JSONObject.NULL }
 
 // Only return a genuine JSON string. org.json's `optString` COERCES a JSONArray /
 // JSONObject value to its literal `toString` ("[]" / "{}"), which then reads as a

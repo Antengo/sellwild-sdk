@@ -22,13 +22,21 @@
 
 package com.sellwild.sdk
 
+import com.sellwild.sdk.core.Issue
+import com.sellwild.sdk.core.RemoteValues
+import com.sellwild.sdk.core.Resolved
+import com.sellwild.sdk.failures.SellwildFailureCode
+import com.sellwild.sdk.failures.SellwildFailureComponent
+import com.sellwild.sdk.failures.SellwildFailureSeverity
+import org.json.JSONException
 import org.json.JSONObject
+import kotlin.random.Random
 
 object SellwildLocalizedListings {
 
     /** A fully-resolved localized-listings integration (config validated). */
     data class Integration(
-        /** Optional label for the source, e.g. "sportserver". */
+        /** Optional label for the source, e.g. "sports". */
         val source: String?,
         /** Cache base URL (required). */
         val baseUrl: String,
@@ -38,31 +46,79 @@ object SellwildLocalizedListings {
         val frequency: Int,
         /** Forced state (2-letter upper), or null. */
         val forceState: String?,
+        /**
+         * Numbered files per state to rotate through (2 or more, remote
+         * `slices`), or null for the un-numbered file. Read only from remote
+         * config.
+         */
+        val slices: Int? = null,
     )
 
     /**
      * Resolve the active integration: local `config.localizedListings` wins
      * entirely, else the raw remote `LOCALIZED_LISTINGS` value (which may be a
-     * JSONObject or a JSON String). Returns null when disabled (explicit
-     * `enabled == false`) or missing a baseUrl / urlTemplate.
+     * JSONObject or a JSON String). Returns null when unset, disabled (explicit
+     * `enabled == false`) or missing a baseUrl / urlTemplate. A set value the SDK
+     * cannot use is reported as localized.config.invalid, once per config: the local
+     * override when there is one, else the remote config text.
      */
     fun resolve(config: SellwildConfig): Integration? {
-        config.localizedListings?.let { local ->
-            if (local.enabled == false) return null // explicit off; absent = on
-            return make(local.source, local.baseUrl, local.urlTemplate, local.frequency, local.forceState)
-        }
+        val local = config.localizedListings
+        val source = if (local != null) local.toString() else config.remoteJson
+        return resolveFrom(local, remoteObject(config.remoteJson)).reportedOncePer(source)
+    }
 
-        val raw = safeParseObject(remoteValue(config)) ?: return null
-        val enabled = raw.optAny("enabled")
-        if (enabled is Boolean && !enabled) return null
-        return make(
-            source = nonEmpty(raw.optString("source")),
-            baseUrl = nonEmpty(raw.optString("baseUrl")),
-            urlTemplate = nonEmpty(raw.optString("urlTemplate")),
-            frequency = numeric(raw.optAny("frequency"))?.toInt(),
-            forceState = nonEmpty(raw.optString("forceState")),
+    /** [resolve], pure, from the local override and the parsed remote config. */
+    internal fun resolveFrom(local: SellwildLocalizedListingsConfig?, remote: JSONObject?): Resolved<Integration?> {
+        if (local != null) {
+            if (local.enabled == false) return Resolved(null) // explicit off; absent = on
+            return complete(
+                make(local.source, local.baseUrl, local.urlTemplate, local.frequency, local.forceState),
+                "config.localizedListings",
+            )
+        }
+        val raw = when (val value = RemoteValues.optAny(remote, "LOCALIZED_LISTINGS")) {
+            null, "" -> return Resolved(null) // the CMS writes '' when unset
+            is JSONObject -> value
+            is String -> try {
+                JSONObject(value)
+            } catch (e: JSONException) {
+                return Resolved(null, listOf(invalid("LOCALIZED_LISTINGS text is not a JSON object", e)))
+            }
+            else -> return Resolved(null, listOf(invalid("LOCALIZED_LISTINGS is not an object")))
+        }
+        val enabled = RemoteValues.optAny(raw, "enabled")
+        if (enabled is Boolean && !enabled) return Resolved(null)
+        val slices = Math.floor(RemoteValues.number(RemoteValues.optAny(raw, "slices")) ?: 0.0).toInt()
+        return complete(
+            make(
+                source = RemoteValues.optText(raw, "source"),
+                baseUrl = RemoteValues.optText(raw, "baseUrl"),
+                urlTemplate = RemoteValues.optText(raw, "urlTemplate"),
+                frequency = RemoteValues.number(RemoteValues.optAny(raw, "frequency"))?.toInt(),
+                forceState = RemoteValues.optText(raw, "forceState"),
+            )?.copy(slices = slices.takeIf { it > 1 }),
+            "LOCALIZED_LISTINGS",
         )
     }
+
+    // An enabled integration without its URL parts stays off, and says so.
+    private fun complete(integration: Integration?, from: String): Resolved<Integration?> =
+        if (integration != null) {
+            Resolved(
+                integration
+            )
+        } else {
+            Resolved(null, listOf(invalid("$from lacks baseUrl or urlTemplate")))
+        }
+
+    private fun invalid(message: String, error: Throwable? = null) = Issue(
+        SellwildFailureCode.LOCALIZED_CONFIG_INVALID,
+        SellwildFailureComponent.LOCALIZED,
+        SellwildFailureSeverity.WARN,
+        message = message,
+        error = error,
+    )
 
     private fun make(
         source: String?,
@@ -86,20 +142,29 @@ object SellwildLocalizedListings {
      * trailing 2-letter token when present, else the raw upper value.
      */
     fun normState(value: String?): String? {
-        val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val trimmed = nonEmpty(value) ?: return null
         val code = trimmed.uppercase()
         if (Regex("^[A-Z]{2}$").matches(code)) return code
-        return Regex("[A-Z]{2}$").find(code)?.value ?: code
+        val trailing = Regex("[A-Z]{2}$").find(code)
+        return if (trailing != null) trailing.value else code
     }
 
     /**
      * Build the cache URL by filling `{state}` (case-insensitive, lowercased)
      * into the template and joining to `baseUrl` with exactly one slash.
      */
-    fun buildCacheUrl(integration: Integration, state: String): String {
-        val lower = state.lowercase()
-        val path = Regex("(?i)\\{state\\}").replace(integration.urlTemplate) { lower }
-        val base = integration.baseUrl
+    fun buildCacheUrl(integration: Integration, state: String): String =
+        buildCacheUrl(integration.baseUrl, integration.urlTemplate, state, null)
+
+    /**
+     * [buildCacheUrl] for a numbered file: `{state}` becomes `{state}-{slice}`
+     * ("sports-img-data-sm-{state}.json" with slice 7 is
+     * "sports-img-data-sm-tx-7.json"). A null or 0 slice is the un-numbered file.
+     */
+    internal fun buildCacheUrl(baseUrl: String, urlTemplate: String, state: String, slice: Int?): String {
+        val code = (if (slice != null && slice != 0) "$state-$slice" else state).lowercase()
+        val path = Regex("(?i)\\{state\\}").replace(urlTemplate) { code }
+        val base = baseUrl
         return when {
             base.endsWith("/") && path.startsWith("/") -> base + path.substring(1)
             !base.endsWith("/") && !path.startsWith("/") -> "$base/$path"
@@ -119,19 +184,23 @@ object SellwildLocalizedListings {
 
     /**
      * Replace every Nth slot of [primary] with a localized listing, keeping the
-     * total count unchanged. Secondary listings are first de-duped against
-     * primary ids, then shuffled (random pick "from whatever was returned"),
-     * then cycled so every Nth slot is filled. Returns [primary] unchanged when
-     * there's nothing to disperse.
+     * total count unchanged. No longer used by [SellwildFeedView], which puts
+     * each localized listing in once, beside the feed's (the web widget's
+     * `insertShuffled`): kept for source compatibility. Secondary listings are
+     * first de-duped against primary ids, then shuffled with [random] (random
+     * pick "from whatever was returned"), then cycled so every Nth slot is
+     * filled. Returns [primary] unchanged when there's nothing to disperse.
      */
+    @JvmOverloads
     fun merge(
         primary: List<SellwildListing>,
         secondary: List<SellwildListing>,
         everyN: Int,
+        random: Random = Random.Default,
     ): List<SellwildListing> {
         if (everyN <= 0 || secondary.isEmpty() || primary.isEmpty()) return primary
         val primaryIds = primary.mapTo(HashSet()) { it.id }
-        val pool = secondary.filter { it.id !in primaryIds }.shuffled()
+        val pool = secondary.filter { it.id !in primaryIds }.shuffled(random)
         if (pool.isEmpty()) return primary
 
         val out = ArrayList<SellwildListing>(primary.size)
@@ -147,30 +216,9 @@ object SellwildLocalizedListings {
         return out
     }
 
-    // ── Remote parsing ────────────────────────────────────────────────────────
-
-    private fun remoteValue(config: SellwildConfig): Any? {
-        val obj = config.remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
-        return obj.optAny("LOCALIZED_LISTINGS")
+    private fun nonEmpty(s: String?): String? {
+        if (s == null) return null
+        val trimmed = s.trim()
+        return if (trimmed.isEmpty()) null else trimmed
     }
-
-    /** The remote value may be a JSONObject or a JSON String; coerce both. */
-    private fun safeParseObject(value: Any?): JSONObject? = when (value) {
-        is JSONObject -> value
-        is String -> runCatching { JSONObject(value) }.getOrNull()
-        else -> null
-    }
-
-    // ── Coercion helpers ────────────────────────────────────────────────────────
-
-    private fun numeric(v: Any?): Double? = when (v) {
-        is Number -> v.toDouble()
-        is String -> v.toDoubleOrNull()
-        else -> null
-    }
-
-    private fun nonEmpty(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun JSONObject.optAny(key: String): Any? =
-        if (has(key) && !isNull(key)) get(key) else null
 }

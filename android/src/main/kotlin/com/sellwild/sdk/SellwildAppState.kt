@@ -62,9 +62,14 @@ internal class SellwildAppState(
     companion object {
         const val BACKGROUND_DELAY_MS = 700L
 
-        val shared: SellwildAppState by lazy {
+        private var lazyShared = lazy(::onMainLooper)
+
+        /** The process's app state, made on first use. */
+        val shared: SellwildAppState get() = lazyShared.value
+
+        private fun onMainLooper(): SellwildAppState {
             val handler = Handler(Looper.getMainLooper())
-            SellwildAppState({ r, ms -> handler.postDelayed(r, ms) }, { r -> handler.removeCallbacks(r) })
+            return SellwildAppState({ r, ms -> handler.postDelayed(r, ms) }, { r -> handler.removeCallbacks(r) })
         }
 
         private var isInstalled = false
@@ -75,17 +80,25 @@ internal class SellwildAppState(
             if (isInstalled) return
             val app = context.applicationContext as? Application ?: return
             isInstalled = true
+            val state = shared
             app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) =
-                    shared.onStarted(System.identityHashCode(activity))
+                    state.onStarted(System.identityHashCode(activity))
                 override fun onActivityStopped(activity: Activity) =
-                    shared.onStopped(System.identityHashCode(activity))
-                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-                override fun onActivityResumed(activity: Activity) {}
-                override fun onActivityPaused(activity: Activity) {}
-                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-                override fun onActivityDestroyed(activity: Activity) {}
+                    state.onStopped(System.identityHashCode(activity))
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
             })
+        }
+
+        /** Tests only: a new state, watching nothing until the next [install]. */
+        @Synchronized
+        internal fun resetForTesting() {
+            lazyShared = lazy(::onMainLooper)
+            isInstalled = false
         }
     }
 }

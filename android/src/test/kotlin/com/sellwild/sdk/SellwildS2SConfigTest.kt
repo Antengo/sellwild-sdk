@@ -11,11 +11,11 @@ import org.junit.Test
  */
 class SellwildS2SConfigTest {
 
-    /** Verbatim shape of the live weatherbug CDN value. */
+    /** Verbatim shape of the live acme CDN value. */
     private val liveSample = """
         [{
-          accountId: 'weatherbug',
-          bidders: ['ix', 'medianet'],
+          accountId: 'acme',
+          bidders: ['bidder1', 'bidder2'],
           adapter: 'prebidServer',
           enabled: true,
           endpoint: {
@@ -33,14 +33,14 @@ class SellwildS2SConfigTest {
     @Test
     fun `parses live JS-literal sample`() {
         assertEquals(
-            SellwildS2SConfig("weatherbug", "https://prebid.sellwild.com/openrtb2/auction", 1300),
+            SellwildS2SConfig("acme", "https://prebid.sellwild.com/openrtb2/auction", 1300),
             SellwildS2SConfig.parse(liveSample),
         )
     }
 
     @Test
     fun `parses JS literal with trailing commas and escaped quotes`() {
-        val s = "{ accountId: 'it\\'s \"x\"', endpoint: 'https://a.example/auction', timeout: 900, bidders: ['ix',], }"
+        val s = "{ accountId: 'it\\'s \"x\"', endpoint: 'https://a.example/auction', timeout: 900, bidders: ['b1',], }"
         assertEquals(
             SellwildS2SConfig("it's \"x\"", "https://a.example/auction", 900),
             SellwildS2SConfig.parse(s),
@@ -82,7 +82,7 @@ class SellwildS2SConfigTest {
         val resolved = SellwildPrebidMobile.resolvePrebidServer(config, remoteRoot = raw)
 
         assertEquals("https://prebid.sellwild.com/openrtb2/auction", resolved.url)
-        assertEquals("weatherbug", resolved.accountId)
+        assertEquals("acme", resolved.accountId)
         assertEquals(1300, resolved.timeout)
     }
 

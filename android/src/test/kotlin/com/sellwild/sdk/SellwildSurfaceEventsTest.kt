@@ -61,10 +61,15 @@ class SellwildSurfaceEventsTest {
         fun house(row: Int, listing: String?) = guard.houseAdImpression(row, "zone", 300, 250, listing)
         assertEquals(
             SellwildEventFields(
-                "houseAdImpression", "listing", "zone",
+                "houseAdImpression",
+                "listing",
+                "zone",
                 mapOf(
-                    "surface" to "feed", "view_id" to guard.viewId,
-                    "size" to "300x250", "row" to "3", "listingId" to "42",
+                    "surface" to "feed",
+                    "view_id" to guard.viewId,
+                    "size" to "300x250",
+                    "row" to "3",
+                    "listingId" to "42",
                 ),
             ),
             house(3, "42"),
@@ -82,8 +87,10 @@ class SellwildSurfaceEventsTest {
         fun percent(json: String) = SellwildEventDetail.percent("{\"MOBILE_EVENTS_DETAIL\": $json}")
         assertEquals(0.0, SellwildEventDetail.percent(null), 0.0)
         assertEquals(0.0, SellwildEventDetail.percent("{}"), 0.0)
-        for (off in listOf("null", "false", "0", "\"0\"", "\"off\"", "\"\"", "-5")) assertEquals(off, 0.0, percent(off), 0.0)
-        for (all in listOf("true", "\"true\"", "100", "\"100\"", "250")) assertEquals(all, 100.0, percent(all), 0.0)
+        val offs = listOf("null", "false", "0", "\"0\"", "\"off\"", "\"\"", "-5")
+        for (off in offs) assertEquals(off, 0.0, percent(off), 0.0)
+        val alls = listOf("true", "\"true\"", "100", "\"100\"", "250")
+        for (all in alls) assertEquals(all, 100.0, percent(all), 0.0)
         assertEquals("1 is one percent, not on", 1.0, percent("1"), 0.0)
         assertEquals(2.5, percent("\"2.5\""), 0.0)
     }
@@ -110,17 +117,30 @@ class SellwildSurfaceEventsTest {
 
     @Test
     fun `clicks say what was clicked`() {
+        // A house ad's listing: the feed card's one event, with no feed tag.
         val listing = SellwildListing(id = "42", status = "1", title = "Bike", dataSourceId = "31")
-        assertEquals(
-            SellwildEventFields(
-                "click", label = "42", attributes = mapOf("target" to "listing", "dataSourceId" to "31"),
-            ),
-            SellwildSurfaceEvents.listingClick(listing),
-        )
-        assertNull(SellwildSurfaceEvents.listingClick(listing.copy(id = "")))
+        fun click(of: SellwildListing) =
+            SellwildFeedEvents.click(of, "acme-acme", "acme", tag = null, rules = SellwildLinkRules.NONE)
+        val sent = click(listing)
+        assertEquals("click" to "42", sent?.event to sent?.label)
+        assertEquals("listing", sent?.attributes?.get("target"))
+        assertEquals("31", sent?.attributes?.get("dataSourceId"))
+        assertNull(click(listing.copy(id = "")))
         assertEquals(
             SellwildEventFields("click", "bidder", "zone", mapOf("target" to "ad")),
             SellwildSurfaceEvents.adClick("zone", "bidder"),
         )
+    }
+
+    @Test
+    fun `an install outside the percent sends no detail`() {
+        // install-a is in bucket 29.78.
+        assertFalse(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 29}", "install-a"))
+        assertTrue(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 30}", "install-a"))
+    }
+
+    @Test
+    fun `an ad with no zone clicks with an empty label`() {
+        assertEquals("", SellwildSurfaceEvents.adClick(null).label)
     }
 }

@@ -9,6 +9,7 @@ import kotlin.math.roundToInt
  * Keeps the feed header readable on whatever is behind it. Pure ARGB maths (no
  * Android classes), so it is unit-testable on the JVM.
  */
+@Suppress("MagicNumber") // the WCAG formula's own constants, and ARGB byte shifts
 internal object SellwildTextContrast {
     /** WCAG AA for large or bold text. Below this a configured color is replaced. */
     const val MIN_CONTRAST = 3.0

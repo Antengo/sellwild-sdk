@@ -24,8 +24,8 @@ internal object SellwildFeedDiff {
     fun changes(old: List<String>, new: List<String>): Changes? {
         val oldSet = old.toSet()
         val newSet = new.toSet()
-        if (oldSet.size != old.size || newSet.size != new.size) return null
-        if (old.filter { it in newSet } != new.filter { it in oldSet }) return null
+        val repeats = oldSet.size != old.size || newSet.size != new.size
+        if (repeats || old.filter { it in newSet } != new.filter { it in oldSet }) return null
         return Changes(
             removed = old.indices.filter { old[it] !in newSet },
             inserted = new.indices.filter { new[it] !in oldSet },

@@ -1,7 +1,9 @@
 package com.sellwild.sdk
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,6 +47,8 @@ class SellwildConfigLoaderTest {
             loader.load("acme", slug, 5000, cachedFirst, File(tmp.root, "sellwild"), "android")
     }
 
+    private fun CoroutineScope.titleLater(fake: Fake) = async { fake.load().title }
+
     @Test
     fun `reuses within five minutes then waits for a new download`() = runBlocking {
         val fake = Fake(titled("one"), titled("two"))
@@ -61,7 +65,7 @@ class SellwildConfigLoaderTest {
     @Test
     fun `calls made together share one download`() = runBlocking {
         val fake = Fake(titled("one"), delayMs = 200)
-        val titles = List(8) { async { fake.load().title } }.awaitAll()
+        val titles = List(8) { titleLater(fake) }.awaitAll()
         assertEquals(List(8) { "one" }, titles)
         assertEquals(1, fake.calls.get())
     }
@@ -101,12 +105,36 @@ class SellwildConfigLoaderTest {
     }
 
     @Test
+    fun `a download that was cleared while it ran is not kept`() = runBlocking {
+        val fake = Fake(titled("one"), titled("two"), delayMs = 200)
+        val first = async { fake.load() }
+        while (fake.calls.get() == 0) delay(5)
+        fake.loader.clear()
+
+        assertEquals("its caller still gets it", "one", first.await().title)
+        assertEquals("two", fake.load().title)
+    }
+
+    @Test
+    fun `a download's time is handed out once, and a reused config has none`() = runBlocking {
+        val timed = SellwildSDK.Fetched("""{"TITLE":"one"}""", gone = false, denied = false, fetchMs = 120)
+        val fake = Fake(timed, failed)
+        assertNull("nothing downloaded yet", fake.loader.takeFetchMs("acme", "main"))
+
+        fake.load()
+        assertEquals(120L, fake.loader.takeFetchMs("acme", "main"))
+        fake.load()
+        assertNull(fake.loader.takeFetchMs("acme", "main"))
+        assertNull(fake.loader.takeFetchMs("acme", "other"))
+    }
+
+    @Test
     fun `cached first returns the saved copy then the background download`() = runBlocking {
         Fake(titled("one")).load()
 
         val relaunched = Fake(titled("two"), delayMs = 100)
         assertEquals("one", relaunched.load(cachedFirst = true).title)
-        Thread.sleep(1000)
+        delay(1000)
         assertEquals("two", relaunched.load(cachedFirst = true).title)
         assertEquals(1, relaunched.calls.get())
     }

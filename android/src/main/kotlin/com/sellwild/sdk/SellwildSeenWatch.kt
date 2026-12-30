@@ -62,6 +62,7 @@ internal class SellwildSeenWatch(private val view: View) {
         /** Checks in a row that must pass: at 0, 0.5 and 1 second. */
         const val CHECKS_NEEDED = 3
 
+        @Suppress("LongParameterList") // three sizes, as width and height
         fun isSeen(
             visibleWidth: Int,
             visibleHeight: Int,
