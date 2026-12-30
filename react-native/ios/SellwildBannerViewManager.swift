@@ -21,6 +21,11 @@ import UIKit
 @objc(SellwildBannerViewManager)
 public final class SellwildBannerViewManager: RCTViewManager {
 
+    public override init() {
+        super.init()
+        SellwildRNWrapper.install()
+    }
+
     public override static func requiresMainQueueSetup() -> Bool { true }
 
     public override func view() -> UIView! {
@@ -66,6 +71,9 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
     /// with the same key count would be silently ignored.
     private var lastAppliedConfig: NSDictionary?
     private var needsApply: Bool = false
+    /// The props problem last reported, so a re-render with the same bad
+    /// props does not report it again.
+    private var propsProblem = SellwildRNBridgeRules.ReportOnce()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -83,18 +91,36 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
     }
 
     private func applyIfReady() {
+        let sizeLabel = size as String?
+        let zoneLabel = zoneId as String?
+        let problem = SellwildRNBridgeRules.bannerPropsProblem(
+            hasConfig: config != nil,
+            size: sizeLabel,
+            zoneId: zoneLabel,
+            nativeSupports: { AdSize(rawValue: $0) != nil }
+        )
+        if let report = propsProblem.take(problem) {
+            SellwildFailures.log(code: .bridgePropsInvalid, component: .bridge, severity: .error,
+                                 message: "\(report), so no ad was set up", zoneId: zoneLabel)
+        }
+        if problem != nil { return }
         guard
             let cfgMap = config,
-            let sizeStr = size as String?,
-            let zid = zoneId as String?,
+            let sizeStr = sizeLabel,
+            let zid = zoneLabel,
             let adSize = AdSize(rawValue: sizeStr)
-        else { return }
+        else {
+            // Only a missing size, or a label that is not a JS AdSize, gets
+            // here: <SellwildBanner> already reported it as ad.size.invalid,
+            // and a failure is logged once (SellwildRNBridgeRules.bannerPropsProblem).
+            return
+        }
 
         // Skip if the props identity hasn't changed since last apply —
         // refresh of the rendered ad is driven by the SDK's internal
         // timer, not by JS re-renders.
         let stackStr = (adStack as String?) ?? ""
-        let key = Self.placementKey(size: sizeStr, zoneId: zid, adStack: stackStr, config: cfgMap)
+        let key = SellwildRNBridgeRules.placementKey(size: sizeStr, zoneId: zid, adStack: stackStr, config: cfgMap)
         let samePlacement = lastAppliedKey == key
         if samePlacement, lastAppliedConfig?.isEqual(cfgMap) == true { return }
         lastAppliedKey = key
@@ -115,8 +141,11 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
         // Tear down any previous ad view; SellwildAdView itself does not
         // support adUnitId reassignment after load.
         adView?.removeFromSuperview()
+        show(SellwildAdView(config: sellwildConfig, adSize: adSize, zoneId: zid))
+    }
 
-        let view = SellwildAdView(config: sellwildConfig, adSize: adSize, zoneId: zid)
+    /// Fills this view with `view` and loads its ad.
+    private func show(_ view: SellwildAdView) {
         view.adStackOverride = (adStack as String?).flatMap { SellwildAdStack.parse($0) }
         view.delegate = self
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -165,29 +194,29 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
         onAdResize?(["width": size.width, "height": size.height])
     }
 
-    /// What makes this banner a different placement, so the ad view has to be
-    /// built again: partner, slug, zone, size and ad stack.
-    static func placementKey(size: String, zoneId: String, adStack: String, config: NSDictionary) -> String {
-        let partner = (config["partnerCode"] as? String) ?? ""
-        let slug = (config["slug"] as? String)
-            ?? ((config["remote"] as? [String: Any])?["SLUG"] as? String)
-            ?? ""
-        return "\(size)|\(zoneId)|\(adStack)|\(partner)|\(slug)"
-    }
-
     // MARK: Config marshalling
 
     /// Build a minimal SellwildConfig from a JS dictionary. Only the
     /// fields the native banner path actually reads are mapped; the
     /// rest get the data class defaults. The raw CDN JSON (if present
     /// under `remote`) is preserved as `remoteJSON` for passthrough.
+    ///
+    /// JS builds this map from core's typed SellwildConfig
+    /// (react-native/src/nativeConfig.ts), so a field that is absent keeps the
+    /// SDK default and is not a failure. The fields a failure was surveyed
+    /// for are checked and reported together, once: a geo or geo field of the
+    /// wrong type (dropped, as before) and an incomplete prebidServer
+    /// (bridge.config.invalid); and a remote that cannot be serialized
+    /// (bridge.config.exception).
     static func configFromMap(_ map: NSDictionary) -> SellwildConfig {
         let partnerCode = (map["partnerCode"] as? String) ?? ""
 
         var cfg = SellwildConfig(partnerCode: partnerCode)
+        var problems: [String] = []
 
         if let v = map["appBundleId"] as? String { cfg.appBundleId = v }
         if let v = map["appStoreUrl"] as? String { cfg.appStoreUrl = v }
+        if let problem = SellwildRNBridgeRules.configGeoProblem(map["geo"]) { problems.append(problem) }
         if let geoMap = map["geo"] as? [String: Any] { cfg.geo = SellwildGeo(bridged: geoMap) }
         if let v = map["gamTag"] as? String { cfg.gamTag = v }
         if let v = map["debug"] as? Bool { cfg.debug = v }
@@ -200,16 +229,9 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
             cfg.adRefreshInterval = v.doubleValue / 1000.0
         }
 
-        // Settings the JS payload has no field for are read from the raw CDN
-        // payload with the SDK's own decoder, as the feed bridge does. Without
-        // them the banner used the built-in defaults whatever the remote
-        // config said.
-        if let remote = map["remote"] as? [String: Any] {
-            let fromRemote = SellwildSDK.apply(remote, to: SellwildConfig(partnerCode: partnerCode))
-            cfg.maxFailedAuctions = fromRemote.maxFailedAuctions
-            cfg.iabCats = fromRemote.iabCats
+        if let problem = SellwildRNBridgeRules.prebidServerProblem(map["prebidServer"]) {
+            problems.append(problem)
         }
-
         if let prebid = map["prebidServer"] as? NSDictionary,
            let accountId = prebid["accountId"] as? String,
            let endpoint = prebid["endpoint"] as? String {
@@ -246,11 +268,34 @@ final class SellwildBannerHostView: UIView, SellwildAdViewDelegate {
             )
         }
 
-        if let remote = map["remote"] as? NSDictionary,
-           let data = try? JSONSerialization.data(withJSONObject: remote, options: []) {
-            cfg.remoteJSON = data
+        applyRemote(map["remote"], to: &cfg)
+
+        // One report for the config, however many fields it has wrong.
+        if !problems.isEmpty {
+            SellwildFailures.log(code: .bridgeConfigInvalid, component: .bridge, severity: .error,
+                                 message: problems.joined(separator: "; "))
         }
 
         return cfg
+    }
+
+    /// Settings the JS payload has no field for are read from the raw CDN
+    /// payload with the SDK's own decoder, as the feed bridge does. Without
+    /// them the banner used the built-in defaults whatever the remote config
+    /// said. The payload itself is kept as `remoteJSON`.
+    private static func applyRemote(_ value: Any?, to cfg: inout SellwildConfig) {
+        if let remote = value as? [String: Any] {
+            let fromRemote = SellwildSDK.apply(remote, to: SellwildConfig(partnerCode: cfg.partnerCode))
+            cfg.maxFailedAuctions = fromRemote.maxFailedAuctions
+            cfg.iabCats = fromRemote.iabCats
+        }
+        guard let remote = value as? NSDictionary else { return }
+        switch SellwildRNBridgeRules.remoteJSON(remote) {
+        case .success(let data):
+            cfg.remoteJSON = data
+        case .failure(let error):
+            SellwildFailures.log(code: .bridgeConfigException, component: .bridge, severity: .warn, error: error,
+                                 message: "remote could not be serialized, so the bidder passthrough is lost")
+        }
     }
 }
