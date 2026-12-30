@@ -399,7 +399,8 @@ internal class SellwildFeedLoader(
     private fun fileOf(id: String, reply: SliceReply?): SellwildSliceFile? {
         val json = (reply as? SliceReply.Json)?.value
         val listings = ListingsParser.sliceListings(json) ?: return null
-        val config = (json as JSONObject).optJSONObject("result")?.optJSONObject("config")
+        // It has listings, so it has a `result`.
+        val config = (json as JSONObject).getJSONObject("result").optJSONObject("config")
         return SellwildSliceFile(id, listings, config?.opt("rv") as? String)
     }
 

@@ -71,7 +71,7 @@ object SellwildAdSizes {
             else -> "BANNER_SIZES"
         }
         val (entries, listError) = parseList(tabletValue ?: zoneValue ?: RemoteValues.optAny(obj, "BANNER_SIZES"))
-        val sizes = entries.filterNotNull().filter { it.width > 0 && it.height > 0 }
+        val sizes = entries.filterNotNull()
         val dropped = entries.size - sizes.size
         if (dropped == 0) return Resolved(sizes.distinct())
         val issue = Issue(

@@ -636,6 +636,13 @@ class SellwildFeedViewTest {
 
         assertEquals(View.GONE, row.getChildAt(0).visibility)
         assertEquals(View.VISIBLE, ad.visibility)
+
+        // Drawn again, it still shows the image and not a card.
+        val recycler = feed.recycler()
+        recycler.adapter!!.bindViewHolder(checkNotNull(recycler.findViewHolderForAdapterPosition(2)), 2)
+        assertEquals(View.GONE, row.getChildAt(0).visibility)
+        assertEquals(View.VISIBLE, ad.visibility)
+        assertFalse(calls.calls.any { it.startsWith("house") })
     }
 
     @Test

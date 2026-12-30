@@ -119,6 +119,18 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
     }
 
     @Test
+    fun `an ad with no fill that is in no row draws no card, and gets one when its row is back`() {
+        val (feed, ad) = feedWithAnAdInNoRow()
+        noFill(ad)
+        assertEquals(0, calls.calls.count { it.startsWith("house") })
+        assertEquals(View.VISIBLE, ad.visibility)
+
+        for (row in listOf(9, 6, 3)) feed.rowAt(row)
+        assertEquals(1, calls.calls.count { it.startsWith("house") })
+        assertEquals(View.GONE, ad.visibility)
+    }
+
+    @Test
     fun `an ad with no fill before the cards came gets its house card with them`() {
         val feed = feed()
         feed.load()
@@ -252,6 +264,26 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
         noFillIfAsked(feed)
         assertEquals("8", feed.houseCard())
         assertEquals(2, calls.calls.count { it.startsWith("house") })
+    }
+
+    @Test
+    fun `a slot that waits for the new load's extra cars does not show the last load's card`() {
+        val feed = feed(lane, "COL1" to "LG", "MOBILE_FEED_ADS_BEFORE_LISTINGS" to true)
+        feed.load()
+        idle()
+        show(feed)
+        answer(listingsUrl, "1", "2")
+        noFill(feed.adViews().single())
+        idleFor(1_500)
+        assertEquals("2", feed.houseCard())
+
+        feed.refresh()
+        idle()
+        answer(listingsUrl, "7", "8")
+        assertEquals("an empty slot, not a card that is gone", null, feed.houseCard())
+
+        idleFor(1_500)
+        assertEquals("8", feed.houseCard())
     }
 
     /** A refresh that drew every row anew made a new ad, which has not answered yet. */
