@@ -71,9 +71,7 @@ const config = buildConfig({
 //   prebidServer: {
 //     accountId: 'YOUR_ACCOUNT_ID',
 //     endpoint: 'https://prebid-server.example.com/openrtb2/auction',
-//     // AppNexus hosted: 'https://prebid.adnxs.com/pbs/v1/openrtb2/auction'
-//     // Rubicon hosted:  'https://prebid-server.rubiconproject.com/openrtb2/auction'
-//     bidders: ['appnexus', 'rubicon', 'ix', 'openx'],
+//     bidders: ['bidder1', 'bidder2'],
 //     timeout: 1500,
 //   },
 // })
@@ -93,7 +91,7 @@ console.log()
 
 async function runRemoteConfig() {
   console.log('=== Remote Config (configure) ===')
-  const remoteConfig = await configure('weatherbug', 'weatherbug-main', { timeout: 5000 })
+  const remoteConfig = await configure('acme', 'acme-main', { timeout: 5000 })
   console.log('Partner:', remoteConfig.partnerCode)
   console.log('Ad refresh max:', remoteConfig.adRefreshMax)
   console.log('Ad refresh max mobile:', remoteConfig.adRefreshMaxMobile)

@@ -225,7 +225,7 @@ export default function AuctionDetailPage() {
           <div className="flex items-center gap-3 mt-1">
             <p className="text-sm text-gray-500 font-mono select-all">{auction.id}</p>
             <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-              auction.source?.includes('WeatherBug') || auction.source === 'Demo App'
+              auction.source?.includes('Acme') || auction.source === 'Demo App'
                 ? 'bg-blue-900/50 text-blue-400'
                 : 'bg-gray-800 text-gray-500'
             }`}>
