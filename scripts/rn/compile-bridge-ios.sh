@@ -34,9 +34,11 @@ status=0
 rn_npm_ci_if_stale "$RN_SAMPLE" || status=1
 [ "$status" -eq 0 ] && { rn_pod_install || status=1; }
 if [ "$status" -eq 0 ]; then
+  # iOS 15.1: some of React Native 0.74's pods ask for iOS 12 or 13.4, which
+  # Xcode 27 no longer builds.
   xcodebuild -workspace "$RN_IOS/SellwildDemo.xcworkspace" -scheme SellwildSDK-RN -configuration Debug \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED" \
-    ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO build -quiet || status=1
+    IPHONEOS_DEPLOYMENT_TARGET=15.1 ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO build -quiet || status=1
 fi
 if [ "$status" -eq 0 ]; then
   echo "rn-bridge-ios: the bridge compiled ($(( $(date +%s) - start ))s)"

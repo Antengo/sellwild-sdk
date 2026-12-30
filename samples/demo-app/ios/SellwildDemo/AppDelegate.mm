@@ -29,3 +29,19 @@
 }
 
 @end
+
+@implementation SceneDelegate
+
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)connectionOptions
+{
+  if (![scene isKindOfClass:[UIWindowScene class]]) {
+    return;
+  }
+  self.window = ((AppDelegate *)UIApplication.sharedApplication.delegate).window;
+  self.window.windowScene = (UIWindowScene *)scene;
+  [self.window makeKeyAndVisible];
+}
+
+@end
