@@ -4,7 +4,16 @@ iOS, Android and React Native share one version number and are released together
 
 ## Next release
 
-Not out yet. You don't need to change any code, but check two things: your store privacy answers against [Privacy](/guide/privacy), and any code that relies on how the feed loads.
+Not out yet. Most apps don't need to change any code, but check three things: your store privacy answers against [Privacy](/guide/privacy), any code that relies on how the feed loads, and the packaging notes just below.
+
+**Packaging**
+
+The SDK now comes compiled, not as source. Install lines, module names, package names and tags stay the same.
+
+- iOS: you need Xcode 16.4 or later.
+- Swift Package Manager: the package is for iOS only. It no longer lists macOS.
+- React Native and `@sellwild/sdk-core`: import from the package name only. Paths into the package, such as `@sellwild/react-native-sdk/src/...`, are gone.
+- Android: there is no sources jar, so your IDE shows the SDK's names and types but not its code.
 
 **The feed, on every platform**
 
