@@ -24,7 +24,10 @@ enum SellwildWebpFiles {
         files.reduce(url) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
     }
 
-    static func file(_ url: URL) -> URL { URL(string: fileUrl(url.absoluteString)) ?? url }
+    static func file(_ url: URL) -> URL {
+        guard let copy = URL(string: fileUrl(url.absoluteString)) else { return url }
+        return copy
+    }
 
     /// `json`, a car file, with each photo's WebP copy, read through the CDN.
     static func carPhotos(_ json: Any) -> Any {
