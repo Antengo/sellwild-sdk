@@ -236,7 +236,9 @@ class SellwildFeedPartsTest {
     fun `a fetch past its deadline before it could start opens no connection`() {
         val busy = HeldDispatcher()
         HttpStub.install { error("nothing may be asked for") }.use {
-            val answer = runBlocking { SellwildHttpFetcher.on(busy).fetch("https://cache.example/late.json", 20, false) }
+            val answer = runBlocking {
+                SellwildHttpFetcher.on(busy).fetch("https://cache.example/late.json", 20, false)
+            }
             assertEquals(SellwildFetch.Timeout, answer)
             busy.runAll()
         }
