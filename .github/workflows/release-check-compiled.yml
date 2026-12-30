@@ -3,11 +3,11 @@ name: Release check (compiled packages)
 # Builds what partners get instead of our source (release/README.md) and
 # installs it the way they do, before anything is published:
 #   packages   the npm packages, installed in an empty app
-#   frameworks the iOS XCFrameworks, on the oldest Xcode we support, because
-#              an older Swift compiler can't read a newer one's interface
-#   install    those frameworks in apps on the newest Xcode: Swift Package
-#              Manager (and it runs), CocoaPods next to PrebidMobile, and the
-#              oldest Google Mobile Ads we allow
+#   ios        the iOS XCFrameworks, built on the oldest Xcode we support,
+#              because an older Swift compiler can't read a newer one's
+#              interface. Then installed on the newest Xcode with Swift Package
+#              Manager (and it runs), with CocoaPods next to PrebidMobile, and
+#              with the oldest Google Mobile Ads we allow
 # For a release, run it by hand on the release commit and use its artifacts.
 on:
   workflow_dispatch:
@@ -47,61 +47,40 @@ jobs:
           name: npm-packages
           path: build/release/npm
 
-  frameworks:
-    name: iOS frameworks (oldest Xcode)
+  ios:
+    # One job, because GitHub has few Macs and cancels a job that waits 15
+    # minutes for one.
+    name: iOS frameworks and installs
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.4'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: brew install xcodegen
-      - run: bash release/ios/build.sh build/release/ios
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '16.4'
+      - name: Build the frameworks on the oldest Xcode
+        run: bash release/ios/build.sh build/release/ios
       - if: failure()
         run: tail -n 60 build/release/ios/work/*.log
-      # Zipped, because an artifact upload drops symlinks and file modes.
       - run: node release/assemble.mjs build/release/ios build/release/public
       - uses: actions/upload-artifact@v4
         with:
           name: ios-release
           path: build/release/public
           if-no-files-found: error
-
-  install:
-    name: iOS install (${{ matrix.with }})
-    needs: frameworks
-    runs-on: macos-15
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        with: [spm, pods, oldest-ads]
-    steps:
-      - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v4
-        with:
-          name: ios-release
-          path: release-files
-      - name: Unpack the frameworks
-        run: |
-          mkdir frameworks
-          for zip in release-files/assets/*.zip; do ditto -x -k "$zip" frameworks; done
-      - run: brew install xcodegen
-      - run: bash release/check/ios.sh frameworks build/check ${{ matrix.with }}
+      - name: Install them on the newest Xcode
+        run: bash release/check/ios.sh build/release/ios build/check
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-install-${{ matrix.with }}
+          name: ios-install
           path: |
             build/check/*.log
             build/check/*.png

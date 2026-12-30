@@ -33,6 +33,7 @@ Use the oldest Xcode we support for `build.sh` (CI has 16.4). An older Swift com
 ## Things to know
 
 - **Both iOS frameworks come from one build.** `SellwildSDK` is compiled against the fork's stable interface. The fork's CocoaPods pod is built with that interface from source, so CocoaPods users keep the fork pods. Swift Package Manager would build the fork without it, so SPM users get our build of the fork.
+- **`interface.mjs` rewrites type names.** The module `SellwildSDK` has a type `SellwildSDK`, so an app can't read the full names an older Xcode writes, such as `SellwildSDK.SellwildConfig`. A build on a new Xcode doesn't show this problem.
 - **The frameworks are static**, like Google Mobile Ads. A dynamic one would put a second copy of Google's classes in the app.
 - **`SellwildSDKDependencies` is an empty target.** SPM binary targets can't declare dependencies.
 - **`inspect.mjs` fails the build** on source files, build paths or debug info in a framework. Public names and doc comments stay readable: apps need them. Internal type names also stay in the binary, as in any Swift or Kotlin library, so compiled code is hard to read but is not a secret. Never put a key in the SDK.

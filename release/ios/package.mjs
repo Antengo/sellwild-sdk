@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { plainNames } from './interface.mjs'
 
 const [work, out] = process.argv.slice(2)
 if (!work || !out) throw new Error('usage: package.mjs <work dir> <output dir>')
@@ -21,6 +22,10 @@ for (const [pod, name] of [['SellwildSDK', 'SellwildSDK'], ['SellwildPrebid', 'S
       verbatimSymlinks: true,
       filter: (p) => !skip.test(p) && !isCompilerModule(p)
     })
+    const modules = path.join(to, 'Modules', `${name}.swiftmodule`)
+    for (const file of fs.readdirSync(modules).filter((f) => f.endsWith('.swiftinterface')).map((f) => path.join(modules, f))) {
+      fs.writeFileSync(file, plainNames(fs.readFileSync(file, 'utf8'), name))
+    }
     // Debug symbols hold source file names and this machine's folder names.
     execFileSync('strip', ['-S', path.join(to, name)], { stdio: ['ignore', 'ignore', 'inherit'] })
     return ['-framework', to]
