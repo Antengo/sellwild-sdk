@@ -74,6 +74,7 @@ step kotlin-warnings-test fast lint      -       -            'node --test --tes
 # a failure here never skips the SDK's coverage steps.
 step tsgo-sample-rn       fast lint      -       -            'npm --prefix samples/demo-app run --silent typecheck'
 step eslint-sample-rn     fast lint      -       -            'npm --prefix samples/demo-app run --silent lint -- --max-warnings 0'
+step jest-sample-rn       fast lint      -       -            'npm --prefix samples/demo-app test --silent -- --maxWorkers=2'
 # Contracts: the print gate, every contract file against its schema, the contracts tests.
 step print-gate           fast check     -       -            'node contracts/scripts/print-gate.mjs'
 step contracts-validate   fast check     -       -            'node contracts/scripts/validate.mjs'

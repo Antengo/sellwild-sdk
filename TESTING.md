@@ -61,8 +61,9 @@ How it runs:
 | `coverage-gate-test` | tests of `tools/coverage-gate.mjs` | 0.3s |
 | `tsgo-sample-rn` | tsgo on the React Native sample, `samples/demo-app` (its `typecheck` script; it checks the SDK sources it imports too) | 1s |
 | `eslint-sample-rn` | ESLint (`@react-native` config) on `samples/demo-app`, with `--max-warnings 0` | 2s |
+| `jest-sample-rn` | Jest on `samples/demo-app`, its Metro config included | 1s |
 | `detekt-android` | detekt on `android/` and the React Native Android bridge | 12s; 20-40s after Kotlin changes |
-| total | | 43s (16 steps) |
+| total | | 44s (17 steps) |
 
 `--full` adds these, in this order (measured 2026-09-25, load 20-60):
 
@@ -78,7 +79,7 @@ How it runs:
 | `ios-coverage` | `bash scripts/coverage/ios.sh` | 70s |
 | `swift-warnings` | Swift compiler-warnings ratchet, from the log `ios.sh` just wrote | 0.2s |
 | `coverage-thresholds` | `node tools/coverage-gate.mjs`: every `coverage-summary/*.json` gate at its minimums in `tools/coverage-thresholds.json` (lines, branches or iOS regions, functions) | 0.2s |
-| total, with `--fast` | | 277s (26 steps) |
+| total, with `--fast` | | 278s (27 steps) |
 
 ### Baselines
 
