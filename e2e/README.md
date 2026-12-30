@@ -20,7 +20,7 @@
 
    The `PATH` prefix stops the installer from editing your shell profiles.
 2. A JDK 17. `run.sh` finds it, or set `JAVA_HOME`.
-3. iOS: Xcode 26.5. `xcodegen` only to regenerate a sample project.
+3. iOS: Xcode 26.5 or 27. `xcodegen` only to regenerate a sample project.
 4. Android: the Android SDK in `~/Library/Android/sdk` (or `ANDROID_HOME`), with an AVD. The default is `Pixel_5_API_36` (API 36, arm64, Google APIs), an example: `SELLWILD_ANDROID_AVD` picks yours.
 5. React Native apps: Node and npm (Node 25 here), and CocoaPods for `rn-ios` (1.16.2 here). `run.sh` runs `npm ci` itself when `node_modules` is stale.
 
