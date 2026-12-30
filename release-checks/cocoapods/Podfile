@@ -3,13 +3,15 @@
 # upstream PrebidMobile.
 sdk_tag  = ENV.fetch('SELLWILD_SDK_TAG')
 fork_tag = ENV.fetch('SELLWILD_FORK_TAG')
+# Another address only for release/check/ios.sh, which installs a release before it is out.
+sdk_git  = ENV.fetch('SELLWILD_SDK_GIT', 'https://github.com/Antengo/sellwild-sdk.git')
 
 platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
 target 'ReleaseCheck' do
   pod 'PrebidMobile', '~> 3.0'
-  pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => sdk_tag
+  pod 'SellwildSDK', :git => sdk_git, :tag => sdk_tag
   pod 'SellwildPrebid', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => fork_tag
   pod 'SellwildPrebidGAMEventHandlers', :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => fork_tag
 end

@@ -33,40 +33,25 @@ build/runtime dependency for the React Native SDK. **Publish core first**, then
 React Native (so the RN package can resolve the new core version from the
 registry).
 
-```bash
-cd sdk/core
-npm install
-npm run build   # outputs compiled JS + types to dist/
-```
+Both npm packages are packed by one script, and published from the folders it
+writes. `npm publish` in `core/` or `react-native/` is refused, because it would
+ship our source:
 
-> ⚠️ Verify `package.json` `main` and `types` point into `dist/` (e.g.
-> `dist/index.js`, `dist/index.d.ts`) — **never** ship `src/index.ts` as the
-> entry point. Consumers should not have to compile our sources.
-
-Publish to npm:
 ```bash
-npm publish --access public
+node release/npm-pack.mjs build/release/npm-1   # a new folder
+npm publish ./build/release/npm-1/core
 ```
 
 ---
 
 ## React Native
 
-### Build
-
-The RN package ships source (`.tsx`/`.ts`) — no separate build step. npm packaging handles it.
-
-### Publish to npm
-
 ```bash
-cd sdk/react-native
-npm publish --access public
+npm publish ./build/release/npm-1/react-native    # after core
 ```
 
-For a scoped private registry (GitHub Packages, Artifactory):
-```bash
-npm publish --registry https://npm.pkg.github.com
-```
+The package holds one minified file, its types, and the native bridge files,
+which the app compiles.
 
 ### Local development (linking into a host app)
 
@@ -118,7 +103,7 @@ consumers add the package via its git URL:
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-No separate publish step — the tag IS the release.
+The tag points at `Package.swift` and the compiled frameworks of the GitHub release ([`release/README.md`](./release/README.md)).
 
 ### CocoaPods
 
@@ -220,8 +205,9 @@ This uploads, in one shot:
 - `sdk-1.2.0.aar` + `.md5` + `.sha1`
 - `sdk-1.2.0.pom` + `.md5` + `.sha1`
 - `sdk-1.2.0.module` + `.md5` + `.sha1`     ← Gradle Module Metadata
-- `sdk-1.2.0-sources.jar` + `.md5` + `.sha1`
 - `maven-metadata.xml` + `.md5` + `.sha1`   ← **correct filename, with checksums**
+
+There is no `-sources.jar`: we ship compiled code only ([`release/README.md`](./release/README.md)).
 
 **Invalidate CloudFront after publish**
 
@@ -335,8 +321,9 @@ jobs:
         with:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
-      - run: cd sdk/core && npm ci && npm run build
-      - run: cd sdk/react-native && npm ci && npm publish
+      - run: npm ci --prefix core && npm ci --prefix react-native --legacy-peer-deps
+      - run: node release/npm-pack.mjs build/release/npm
+      - run: npm publish ./build/release/npm/core && npm publish ./build/release/npm/react-native
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```

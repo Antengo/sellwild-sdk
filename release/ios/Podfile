@@ -1,0 +1,34 @@
+# Builds SellwildSDK from this checkout, next to the Prebid fork it pins.
+# Run by build.sh, which sets both variables.
+platform :ios, '15.0'
+use_frameworks! :linkage => :static
+
+fork = { :git => 'https://github.com/Antengo/sellwild-prebid-mobile-ios.git', :tag => ENV.fetch('SELLWILD_FORK_TAG') }
+
+target 'Host' do
+  pod 'SellwildSDK', :path => ENV.fetch('SELLWILD_SDK_DIR')
+  pod 'SellwildPrebid', **fork
+  pod 'SellwildPrebidGAMEventHandlers', **fork
+end
+
+# Frameworks each one needs that Swift doesn't note in the object file. An app
+# links them through the SDK's package or pod. But when two targets of an app
+# use the SDK, Xcode links SellwildSDK into each by its import alone, and then
+# only this note brings the rest in.
+links = { 'SellwildSDK' => 'GoogleMobileAds', 'SellwildPrebid' => 'OMSDK_Sellwild' }
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      next unless target.name.start_with?('Sellwild')
+      # A .swiftinterface, so any later compiler can import the framework.
+      config.build_settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] = 'YES'
+      # One object file: the linker takes all of it or none, so Objective-C
+      # categories are there without the app adding -ObjC.
+      config.build_settings['GENERATE_MASTER_OBJECT_FILE'] = 'YES'
+      next unless links[target.name]
+      config.build_settings['PRELINK_FLAGS'] = %(-add_linker_option "-framework #{links[target.name]}")
+    end
+  end
+end

@@ -14,6 +14,7 @@
     "SellwildSDK-RN.podspec"
   ],
   "scripts": {
+    "prepublishOnly": "node ../release/refuse-publish.mjs",
     "typecheck": "tsgo --noEmit -p . && tsgo --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "coverage": "vitest run --coverage",

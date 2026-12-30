@@ -79,6 +79,8 @@ step print-gate           fast check     -       -            'node contracts/sc
 step contracts-validate   fast check     -       -            'node contracts/scripts/validate.mjs'
 step contracts-test       fast check     -       -            'npm --prefix contracts test --silent -- --test-reporter=dot'
 step coverage-gate-test   fast check     -       -            'node --test --test-reporter=dot tools/coverage-gate.test.mjs'
+# The compiled packages partners get: packs the npm ones for real (about 4s).
+step release-files-test   fast check     -       -            'node --test --test-reporter=dot release/test/*.test.mjs'
 # Gradle, back to back on one daemon: detekt (warm about 20s) in --fast, the rest in --full.
 step detekt-android       fast lint      gradle  -            "$GRADLE detektAll"
 step android-lint         full lint      gradle  -            "$GRADLE lintDebug"
