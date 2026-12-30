@@ -60,3 +60,7 @@ test('README: no folders or maintainer docs of this repo', () => {
   assert.match(out, /^## Install$/m)
   assert.match(out, /^## License$/m)
 })
+
+test('Android: the published library has no sources jar', () => {
+  assert.doesNotMatch(read('android/build.gradle.kts'), /^\s*(withSourcesJar\(|.*sourcesJar)/m)
+})

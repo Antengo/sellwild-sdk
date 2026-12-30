@@ -8,7 +8,7 @@ Partners get compiled packages. This folder makes them and tests them; the sourc
 | Android | The AAR, without a sources jar | `android/build.gradle.kts` |
 | npm | One minified file and type declarations per package. React Native's bridge files stay readable, because the app compiles them | `release/npm-pack.mjs` |
 
-This starts with the first release after the source moves to its own private repo. Until then `Antengo/sellwild-sdk` holds the source, and iOS is released by tagging it, as before.
+npm and Android ship this way from the next release. iOS does once the source has moved to its own private repo: until then `Antengo/sellwild-sdk` holds the source, and iOS is released by tagging it, as before.
 
 What partners type does not change: same repo address, tags, pod names, module names and npm names.
 
