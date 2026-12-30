@@ -73,11 +73,14 @@ extension SellwildAPIClient {
         SellwildPrebidMobile.setGeo(geo)
     }
 
-    /// One listings request in flight: its URL, cache key and fetch timer.
+    /// One listings request in flight: its URL, its cache key and when it
+    /// started (`SellwildTiming.monotonic`), its retry included.
     struct ListingsRequest {
         var url: String
         var cacheKey: NSString
-        var fetchTimer: () -> Double
+        var startedAt: TimeInterval
+        /// Its tries. Cancelled when nobody wants the answer any more.
+        var requests: SellwildRequests
         /// Runs on the main queue when the first try missed and a retry is on
         /// its way (spec 8.3: the feed draws its ads without waiting for it).
         var onFirstMiss: (() -> Void)?
@@ -131,7 +134,6 @@ extension SellwildAPIClient {
             finish(.failure(SellwildError.invalidResponse))
             return
         }
-        _ = request.fetchTimer()
         deliverListingsBody(data, client: client, request: request, retry: retry, finish: finish)
     }
 
@@ -151,9 +153,16 @@ extension SellwildAPIClient {
             finish(.success(SellwildListingsCore.empty))
             return
         }
-        let decodeTimer = SellwildTiming.start("listings.decode")
+        let fetched = SellwildTiming.monotonic()
         let parsed = SellwildListingsCore.parse(data)
-        if case .success = parsed { _ = decodeTimer() }
+        let decoded = SellwildTiming.monotonic()
+        var isFeed = false
+        if case .success = parsed { isFeed = true }
+        // Once a fetch: a body that is tried again is not its answer.
+        if isFeed || retry == nil {
+            SellwildTiming.record(step: "listings.fetch", ms: (fetched - request.startedAt) * 1000)
+        }
+        if isFeed { SellwildTiming.record(step: "listings.decode", ms: (decoded - fetched) * 1000) }
         switch parsed {
         case .failure(.notJSON(let parseError)):
             if let retry { return retry() }

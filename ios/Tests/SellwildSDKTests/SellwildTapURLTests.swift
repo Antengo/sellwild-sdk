@@ -35,9 +35,10 @@ final class SellwildTapURLTests: XCTestCase {
                        "https://www.dealer.example?ad=1", "no rules at all: as it is")
         let shopOnly = SellwildLinkRules(dealer: nil, shop: exampleLinkRules.shop)
         XCTAssertEqual(dealer.tapURL(partnerCode: "p", linkRules: shopOnly, readerId: reader),
-                       "\(product)?p=p&utm_source=p&sw=\(swTag)&sw_wuid=\(reader)", "rules, but no dealer")
+                       "https://www.dealer.example?ad=1", "a shop rule and no dealer rule: the same")
         let noId = try listing(["id": "", "dataSourceId": "31", "url": "", "remote_url": "https://www.dealer.example"])
-        XCTAssertNil(noId.tapURL(partnerCode: "p", linkRules: shopOnly, readerId: reader), "no id, no link it may open")
+        XCTAssertEqual(noId.tapURL(partnerCode: "p", linkRules: shopOnly, readerId: reader),
+                       "https://www.dealer.example")
         XCTAssertEqual(noId.tapURL(partnerCode: "p", linkRules: exampleLinkRules, readerId: reader),
                        "https://www.dealer.example/?tag=p")
 

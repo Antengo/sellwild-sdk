@@ -2,8 +2,8 @@ import XCTest
 import UIKit
 @testable import SellwildSDK
 
-/// The feed file is drawn while the slices, sports and cars are out, and they
-/// mix in below what the reader has seen (spec/FEED-PARITY.md section 8.3).
+/// The cards are drawn while the sports and cars are out, and those mix in
+/// below what the reader has seen (spec/FEED-PARITY.md section 8.3).
 final class SellwildFeedLocalStepsTests: FeedStepsTestCase {
 
     func testTheFeedIsDrawnWhileTheLocalFilesAreOutAndTheyMixInBelow() throws {
@@ -42,7 +42,9 @@ final class SellwildFeedLocalStepsTests: FeedStepsTestCase {
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         XCTAssertEqual(feedViews().count, 0)
 
+        feed.apiClient.clearCache()
         feed.load()
+        try answerFeed(listings(1))
         XCTAssertEqual(feedViews().map { $0["pf_cr"] }, ["ok"], "the end of the load says it")
     }
 
@@ -75,73 +77,107 @@ final class SellwildFeedLocalStepsTests: FeedStepsTestCase {
         XCTAssertEqual(fields?["pf_fx"], "base")
     }
 
-    func testSlicesTakeTheFeedsPlaceBelowWhatWasSeen() throws {
-        let (feed, delegate) = loadingFeed(try feedConfig(["SLICES": true], col1: "LGLLLGLLL"))
-        try answerFeed(listings(8))
+    func testACarThatComesTooLateIsLeftOut() throws {
+        let (feed, _) = loadingFeed(try carConfig(col1: String(repeating: "L", count: 20)))
+        try answerFeed(listings(18))
         feed.tableView.layoutIfNeeded()
-        XCTAssertEqual(delegate.calls, ["load", "ready 8"])
-        XCTAssertEqual(feed.exposure?.tag.swr, "fallback", "the feed file is what the reader sees so far")
-        let seen = onScreen(feed)
-        let cells = feed.tableView.visibleCells
-        let kept = listingIds(feed).prefix(seen.filter { $0.hasPrefix("listing") }.count)
-
-        answerFile("/slices/pubs/", .json(["rv": "r1", "slices": ["s-a1"]]))
-        // Listings the feed file also has, in another order.
-        answerFile("/slices/s-a1", try file(["6", "1", "5", "a", "b", "c", "d", "e"]))
-        XCTAssertEqual(onScreen(feed), seen)
-        XCTAssertTrue(feed.tableView.visibleCells.elementsEqual(cells, by: ===), "no reload, though 5 and 6 swapped")
-        let sliced = ["6", "1", "5", "a", "b", "c", "d", "e"].filter { !kept.contains($0) }
-        XCTAssertEqual(listingIds(feed), Array((Array(kept) + sliced).prefix(7)))
-        XCTAssertNil(feed.exposure?.origin(of: "1"), "the card on screen is the feed file's")
-        XCTAssertEqual(feed.exposure?.origin(of: "a"), .slice("s-a1"))
-
-        // Each tap names the feed its own card is from, in its event and link.
-        _ = events()
-        for id in ["1", "a", "1"] { feed.handleListingTap(try makeListing(id)) }
-        let taps = events().filter { $0["event"] as? String == "click" }
-        XCTAssertEqual(taps.map { ($0["attributes"] as? [String: String])?["swr"] }, ["fallback", "s-a1", "fallback"])
-        let links = presented.map { url in
-            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "sw" }?.value
-        }
-        XCTAssertEqual(links, ["fallback", "s-a1", "fallback"].map { arm in
-            SellwildFeedTag(swx: "slices", swr: arm, swv: arm == "s-a1" ? "r1" : "", swc: "minimal").clickTag
-        })
+        let rows = feed.rowKeys
+        clock.advance(to: 2)
+        drainMain()
+        XCTAssertEqual(files.urls, [])
+        XCTAssertEqual(feed.rowKeys, rows)
+        XCTAssertEqual(feed.exposure?.fields["pf_cr"], "mto")
     }
 
-    func testASliceThatShowsNoCardIsNotCredited() throws {
-        // Every row fits on the first screen, so the slice comes too late.
-        let (feed, _) = loadingFeed(try feedConfig(["SLICES": true], col1: "LL"))
-        try answerFeed(listings(4))
+    /// A slot with no listing among the rows the reader has seen stays empty.
+    func testACarDoesNotLandBetweenTheAdsTheReaderHasSeen() throws {
+        var config = try carConfig(col1: "LGLGLGLL")
+        config.mobileZids = ["43", "44", "45"]
+        let (feed, _) = loadingFeed(config)
+        try answerFeed(listings(2))
         feed.tableView.layoutIfNeeded()
-        answerFile("/slices/pubs/", .json(["slices": ["s-a1"]]))
-        answerFile("/slices/s-a1", try file(["a", "b", "c"]))
-        XCTAssertEqual(listingIds(feed), ["1", "2"])
-        spin(timeout: SellwildViewableTracker.duration + 1) { false }
+        let before = feed.rowKeys
+        XCTAssertEqual(before.suffix(3), ["listing:2#1", "ad:1:G:44", "ad:2:G:45"], "nothing between the last two")
+        feed.tableView.scrollToRow(at: IndexPath(row: before.count - 1, section: 0), at: .bottom, animated: false)
+        feed.tableView.layoutIfNeeded()
+
+        try answerCars(["c1", "c2"])
+        XCTAssertEqual(feed.rowKeys, before + ["listing:c1#1"], "below the last ad, not above it")
+        XCTAssertEqual(adViews.count, 3)
+    }
+
+    // MARK: Slices
+
+    func testTheSlicesAreDrawnAndTheFeedFileIsNotAskedFor() throws {
+        let (feed, delegate) = loadingFeed(try feedConfig(["SLICES": true], col1: "LGLLLGLLL"))
+        XCTAssertEqual(delegate.calls, [])
+        try answerSlices(["6", "1", "a"])
+        XCTAssertEqual(listingIds(feed), ["6", "1", "a"])
+        XCTAssertEqual(delegate.calls, ["load", "ready 3"])
+        clock.advance(to: 60)
+        XCTAssertEqual(feedAsks, 0)
+        XCTAssertEqual(feed.exposure?.origin(of: "a"), .slice("s-a1"))
+
+        // A tap names the slices, in its event and its link.
+        _ = events()
+        feed.handleListingTap(try makeListing("1"))
+        XCTAssertEqual(feedArms("click", in: events(), "swr"), ["s-a1"])
+        let link = presented.last.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+        XCTAssertEqual(link?.queryItems?.first { $0.name == "sw" }?.value,
+                       SellwildFeedTag(swx: "slices", swr: "s-a1", swv: "r1", swc: "minimal").clickTag)
+    }
+
+    /// The feed file may not be asked for at all: the manifest's reply names
+    /// the reader's state (spec section 3.3).
+    func testTheManifestsReplyBringsTheReadersCars() throws {
+        let config = try carConfig(["SLICES": true], col1: "LLLL")
+        SellwildGeoStore.current = nil
+        let (feed, _) = loadingFeed(config)
+        spin { !self.files.urls.isEmpty }
+        XCTAssertEqual(files.urls.count, 1)
+        XCTAssertTrue(files.answer("/slices/pubs/", .json(["slices": ["s-a1"]]), headers: [
+            "CloudFront-Viewer-Country": "US", "CloudFront-Viewer-Country-Region": "TX"
+        ]))
+        try answerCars(["c1"])
+        XCTAssertEqual(SellwildGeoStore.current?.state, "TX")
+        answerFile("/slices/s-a1", try file(["a", "b"]))
+        XCTAssertEqual(listingIds(feed), ["a", "c1", "b"])
+        XCTAssertEqual(feedAsks, 0)
+    }
+
+    func testTheFeedFileStandsInAndSaysWhy() throws {
+        let (feed, delegate) = loadingFeed(try feedConfig(["SLICES": true], col1: "LL"))
+        answerFile("/slices/pubs/", .http(404))
+        try answerFeed(listings(4))
+        XCTAssertEqual(delegate.calls, ["load", "ready 4"])
+        feed.exposure?.noteViewable("1")
         feed.handleListingTap(try makeListing("1"))
         feed.removeFromSuperview()
         let sent = events()
         XCTAssertEqual(feedArms("click", in: sent, "swr"), ["fallback"])
+        XCTAssertEqual(feedArms("click", in: sent, "swv"), ["manifest"])
         XCTAssertEqual(feedArms("feedView", in: sent, "pf_fr"), ["fallback"])
+        XCTAssertEqual(feedArms("feedView", in: sent, "pf_fv"), ["manifest"])
         XCTAssertEqual(feedArms("feedView", in: sent, "pf_fk"), ["1"])
+    }
+
+    func testASliceLoadOvertakenByANewOneIsDropped() throws {
+        let (feed, delegate) = loadingFeed(try feedConfig(["SLICES": true], col1: "LL"))
+        answerFile("/slices/pubs/", .json(["slices": ["s-old"]]))
+        spin { self.files.urls.contains { $0.contains("s-old") } }
+        feed.load()
+        spin { self.files.urls.contains { $0.contains("/pubs/") } }
+        XCTAssertEqual(files.urls.count, 1, "the older slice is called off: \(files.urls)")
+        try answerSlices(["a"])
+        XCTAssertEqual(listingIds(feed), ["a"])
+        XCTAssertEqual(delegate.calls, ["load", "ready 1"])
     }
 
     private func feedArms(_ name: String, in events: [[String: Any]], _ field: String) -> [String?] {
         events.filter { $0["event"] as? String == name }.map { ($0["attributes"] as? [String: String])?[field] }
     }
 
-    func testAHouseCardFromTheFeedFileIsNotCreditedToASliceThatHasItToo() throws {
-        let (feed, _) = loadingFeed(try feedConfig(["SLICES": true], col1: "GLLLLLLLL"))
-        try answerFeed(listings(12))
-        feed.tableView.layoutIfNeeded()
-        let ad = try XCTUnwrap(adViews.first)
-        ad.delegate?.sellwildAdView?(ad, didFailWithError: SellwildAdError.nativeNoFill)
-        let id = try XCTUnwrap(feed.houseShown.keys.first)
-        answerFile("/slices/pubs/", .json(["slices": ["s-a1"]]))
-        answerFile("/slices/s-a1", try file(["a", "b", id]))
-        XCTAssertEqual(feed.exposure?.origin(of: "a"), .slice("s-a1"))
-        XCTAssertNil(feed.exposure?.origin(of: id))
-        XCTAssertEqual(feed.exposure?.tag(of: id).swr, "fallback")
-    }
+    // MARK: What stays
 
     func testAHouseCardOnScreenStaysWhenTheLocalFilesAnswer() throws {
         let (feed, delegate) = loadingFeed(try carConfig(col1: "GLLLLLLLL"))
@@ -150,21 +186,12 @@ final class SellwildFeedLocalStepsTests: FeedStepsTestCase {
         let ad = try XCTUnwrap(adViews.first)
         ad.delegate?.sellwildAdView?(ad, didFailWithError: SellwildAdError.nativeNoFill)
         let houseCard = try XCTUnwrap(card(in: try XCTUnwrap(adCells(feed).first)))
+        clock.advance(by: SellwildHouseCarsPick.wait)
         XCTAssertFalse(houseCard.isHidden)
         try answerCars(["c1"])
         XCTAssertTrue(feed.rowKeys.contains("listing:c1#1"))
         XCTAssertFalse(houseCard.isHidden)
         XCTAssertEqual(delegate.calls.filter { $0 == "house 43" }.count, 1, "not shown, or counted, again")
-    }
-
-    func testAnEmptyFeedSaysItIsReadyOnceItsSliceIsIn() throws {
-        let (feed, delegate) = loadingFeed(try feedConfig(["SLICES": true], col1: "LGL"))
-        try answerFeed([])
-        XCTAssertEqual(feed.rowKeys, ["header", "ad:0:G:43"], "the ads do not wait")
-        XCTAssertEqual(delegate.calls, [])
-        answerFile("/slices/pubs/", .json(["slices": ["s-a1"]]))
-        answerFile("/slices/s-a1", try file(["a", "b"]))
-        XCTAssertEqual(delegate.calls, ["load", "ready 2"])
     }
 
     func testAFeedTheHostScrollsKeepsOnlyWhatWasInTheWindow() throws {
@@ -173,6 +200,7 @@ final class SellwildFeedLocalStepsTests: FeedStepsTestCase {
         host.add(feed)
         // Every row fits in the table; the window shows the top of it.
         feed.frame = CGRect(x: 0, y: 0, width: 400, height: 8000)
+        loading = feed
         feed.load()
         try answerFeed(listings(12))
         feed.tableView.layoutIfNeeded()

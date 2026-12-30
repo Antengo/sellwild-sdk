@@ -21,6 +21,8 @@ extension SellwildFeedView {
         var imageSession: URLSession
         /// What the feed loader reads slice, sports and car files with.
         var makeFeedFetcher: () -> SellwildJSONFetching = { SellwildURLSessionFetcher() }
+        /// The clock of a feed load's steps.
+        var scheduler: SellwildScheduler = SellwildRunLoopScheduler()
 
         static let live = Environment(
             makeAPIClient: { SellwildAPIClient() },

@@ -108,7 +108,7 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
         // No feed listing to spare, and every car file is missing.
         try answerCars([:], feed: [])
         let (feed, delegate) = loadedCarFeed(try carFeed("LGL"))
-        XCTAssertTrue(feed.hasHouseCars, "the car lane is on: \(delegate.calls)")
+        XCTAssertNotNil(feed.houseCars, "the car lane is on: \(delegate.calls)")
         let host = display(feed)
         let ad = try XCTUnwrap(adViews.first)
         let adCell = try XCTUnwrap(ad.superview?.superview as? UITableViewCell)
@@ -117,20 +117,6 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
         XCTAssertEqual(card(in: adCell)?.isHidden, true, "nothing new to show: the ad slot stays")
         XCTAssertFalse(ad.isHidden)
         XCTAssertFalse(delegate.calls.contains("house 43"))
-        withExtendedLifetime(host) {}
-    }
-
-    func testAHouseCardAnswerForAnOlderLoadIsDropped() throws {
-        try answerCars([1: [try car("c1", "2024 Kia Soul")], 2: [try car("c2", "2024 Honda Civic")]],
-                       feed: try listings(3))
-        let (feed, delegate) = loadedCarFeed(try carFeed())
-        let host = display(feed)
-        let ad = try XCTUnwrap(adViews.first)
-        ad.delegate?.sellwildAdView?(ad, didFailWithError: SellwildAdError.nativeNoFill)
-        feed.load()
-        spin { delegate.calls.filter { $0.hasPrefix("ready") }.count == 2 }
-        drainMain()
-        XCTAssertFalse(delegate.calls.contains("house 43"), "the older load's house card never shows")
         withExtendedLifetime(host) {}
     }
 
@@ -210,38 +196,6 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
         XCTAssertEqual(delegate.calls.filter { $0.hasPrefix("ready") }.count, 1)
     }
 
-    func testASlowSliceLoadOvertakenByANewOneIsDropped() throws {
-        let feedData = try ListingsResponseFactory.data(listings: listings(2))
-        let slice = try file([try car("late", "Late")])
-        let lock = NSLock()
-        var manifests = 0
-        StubURLProtocol.handler = { request in
-            let path = request.url?.path ?? ""
-            if path.contains("/slices/s-") { return slice }
-            if path.contains("/slices/") {
-                lock.lock()
-                manifests += 1
-                let first = manifests == 1
-                lock.unlock()
-                guard first else { return .init(status: 404) }
-                Thread.sleep(forTimeInterval: 0.5)
-                return try .json(["slices": ["s-a1"]])
-            }
-            return .init(status: 200, headers: ["Content-Type": "application/json"], body: feedData)
-        }
-        let feed = SellwildFeedView(config: try feedConfig(["SLICES": true]))
-        let delegate = FeedDelegateRecorder()
-        feed.delegate = delegate
-        feed.load()
-        spin { lock.lock(); defer { lock.unlock() }; return manifests == 1 }
-        feed.load()
-        spin { StubURLProtocol.requests.contains { $0.url?.path.contains("/slices/s-") == true } }
-        spin(timeout: 0.5) { false }
-        XCTAssertEqual(feed.listings.map(\.id), ["1", "2"], "the first load's slice is never mixed in")
-        XCTAssertEqual(feed.exposure?.tag.swr, "fallback")
-        XCTAssertEqual(delegate.calls.filter { $0.hasPrefix("ready") }.count, 2, "each load drew its feed file")
-    }
-
     // MARK: Taps
 
     func testATapBeforeAnyLoadIsTaggedBase() throws {
@@ -260,5 +214,51 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
         feed.handleListingTap(try makeListing("9", ["url": "https://[bad/x"]))
         XCTAssertEqual(presented, [])
         XCTAssertNotNil(capture.only(.feedOpenUrlInvalid, label: .feed))
+        feed.exposure?.noteViewable("1")
+        XCTAssertEqual(feed.exposure?.fields["pf_fk"], "0")
+    }
+
+    /// The host opened the listing itself: the reader tapped it all the same.
+    func testATapTheHostHandlesCountsInTheFeedView() throws {
+        try answerListings(listings(1))
+        let (feed, delegate) = loadedFeed(try feedConfig())
+        delegate.consumeTaps = true
+        feed.exposure?.addOrigins(["c1": .local(.cars, "car-1")])
+        feed.exposure?.notePainted("c1")
+        feed.exposure?.noteViewable("1")
+        feed.handleListingTap(try makeListing("1"))
+        feed.handleListingTap(try makeListing("c1", ["url": "https://cars.example/c1"]))
+        XCTAssertEqual(presented, [])
+        XCTAssertEqual(delegate.calls.suffix(2), ["tap 1", "tap c1"])
+        let fields = feed.exposure?.fields
+        XCTAssertEqual(fields?["pf_fk"], "1")
+        XCTAssertEqual(fields?["pf_ck"], "1")
+        XCTAssertEqual(fields?["pf_co"], "1")
+    }
+
+    /// A tap can make the host refresh the feed: the click is the old load's.
+    func testATapThatMakesTheHostLoadAgainCountsInTheLoadItWasOn() throws {
+        try answerListings(listings(1))
+        let (feed, _) = loadedFeed(try feedConfig())
+        let old = try XCTUnwrap(feed.exposure)
+        let host = ReloadingDelegate()
+        feed.delegate = host
+        old.noteViewable("1")
+        feed.handleListingTap(try makeListing("1"))
+        XCTAssertEqual(old.fields["pf_fk"], "1")
+        XCTAssertFalse(old === feed.exposure)
+    }
+}
+
+/// Loads the feed again on every tap, and waits until the new cards are up.
+private final class ReloadingDelegate: SellwildFeedViewDelegate {
+    func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListing) -> Bool {
+        let old = feed.exposure
+        feed.load()
+        let end = Date(timeIntervalSinceNow: 5)
+        while feed.exposure === old && Date() < end {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        return true
     }
 }

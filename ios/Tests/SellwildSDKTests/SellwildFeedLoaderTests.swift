@@ -27,22 +27,34 @@ class SellwildFeedLoaderTestCase: XCTestCase {
         reporter = CollectingReporter()
     }
 
+    /// Loads the feed once, step by step as the feed view does, until its
+    /// local files are mixed in. The listings feed answers at once.
     func run(_ remote: [String: Any], partnerCode: String = "examplepub",
              primary: [String] = (1...6).map(String.init),
              primaryConfig: [String: Any] = [:], geo: String? = "TX", rng: Double = 0,
-             listingsUrl: String? = nil, seen: Int = 0) throws -> SellwildFeedLoad {
+             listingsUrl: String? = nil, shareRoll: Double = 0) throws -> SellwildFeedLoad {
         let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid, rng: { rng },
-                                        nowMs: { 0 }, fileRetryDelay: 0.01, callbackQueue: .global())
+                                        nowMs: { 0 }, shareRoll: shareRoll, onManifestReply: { _ in },
+                                        fileRetryDelay: 0.01)
         let response = SellwildListingsResponse(listings: try primary.map { try makeListing($0) },
                                                 config: primaryConfig, widgetCacheVersionId: nil)
-        let done = expectation(description: "loaded")
+        let clock = VirtualScheduler()
         var out: SellwildFeedLoad?
-        let config = makeConfig(partnerCode: partnerCode, listingsUrl: listingsUrl ?? feedUrl, remote: remote)
-        loader.load(primary: response, config: config, geoState: geo, keeping: { seen }, completion: {
-            out = $0
-            done.fulfill()
-        })
-        wait(for: [done], timeout: 5)
+        let run = SellwildFeedRun(
+            config: makeConfig(partnerCode: partnerCode, listingsUrl: listingsUrl ?? feedUrl, remote: remote),
+            loader: loader, scheduler: clock, geoState: { geo },
+            askFeed: { _, done in
+                done(.success(response))
+                return SellwildRequests()
+            },
+            draws: .init(adsAlone: {}, cards: { out = $0 }, mix: { out?.mix($0, kept: 0, rng: { rng }) },
+                         read: { out?.sliceReads[$0] = $1 }, failed: { XCTFail("\($0)") }))
+        run.start()
+        let end = Date(timeIntervalSinceNow: 5)
+        while (out == nil || !clock.pending.isEmpty) && Date() < end {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+        }
+        XCTAssertTrue(clock.pending.isEmpty, "every file has answered")
         return try XCTUnwrap(out)
     }
 }
@@ -67,43 +79,21 @@ final class SellwildFeedLoaderTests: SellwildFeedLoaderTestCase {
         fetcher[cdn + "slices/s-a1-avif"] = .json(feedFile(["a", "b", "c"], config: ["rv": "file"]))
         fetcher[cdn + "slices/s-b2-avif"] = .json(feedFile(["c", "d"]))
         let load = try run(["SLICES": true, "SLICE_COUNT": 2])
-        XCTAssertEqual(ids(load.listings), ["a", "b", "c", "d"])
+        XCTAssertEqual(ids(load.listings), ["a", "c", "b", "d"], "one of each in turn")
         XCTAssertEqual(load.tag, SellwildFeedTag(swx: "slices", swr: "s-a1", swv: "r12", swc: "examplepub"))
-        XCTAssertEqual(load.origins["c"], .slice("s-a1"))
+        XCTAssertEqual(load.origins["c"], .slice("s-b2"), "the slice that placed it")
         XCTAssertEqual(load.origins["d"], .slice("s-b2"))
         XCTAssertEqual(load.steps.picked, ["s-a1": "slices:examplepub", "s-b2": "slices:examplepub"])
         XCTAssertTrue(store.values.isEmpty, "the step moves only when a card is seen")
         XCTAssertTrue(reporter.failures.isEmpty)
-        XCTAssertEqual(Set(fetcher.timeouts), [1.5])
+        XCTAssertEqual(Set(fetcher.timeouts), [15])
     }
 
-    // MARK: What the reader has already seen (section 8.3)
-
-    func testTheFirstDrawIsTheFeedFileAndSaysWhoSeesIt() throws {
-        let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid)
-        let response = SellwildListingsResponse(listings: [try makeListing("1")], config: ["rv": "d0"],
-                                                widgetCacheVersionId: nil)
-        let plain = loader.firstDraw(primary: response, config: makeConfig())
-        XCTAssertEqual(ids(plain.listings), ["1"])
-        XCTAssertEqual(plain.tag, .base(rv: "d0"))
-        XCTAssertEqual(plain.feedUrl, feedUrl)
-        let sliced = loader.firstDraw(primary: response, config: makeConfig(partnerCode: " ExamplePub ",
-                                                                            remote: ["SLICES": true]))
-        XCTAssertEqual(sliced.tag, SellwildFeedTag(swx: "slices", swr: "fallback", swv: "", swc: "examplepub"))
-        let noCode = loader.firstDraw(primary: response, config: makeConfig(partnerCode: "?",
-                                                                            remote: ["SLICES": true]))
-        XCTAssertEqual(noCode.tag.swc, "")
+    func testAReaderOnTheOtherSideOfTheShareGetsTheNormalFeed() throws {
+        let load = try run(["SLICES": true, "SLICES_SHARE": 0], primaryConfig: ["rv": "d0"])
+        XCTAssertEqual(load.tag, .base(rv: "d0"), "not a fallback")
         XCTAssertTrue(fetcher.requested.isEmpty)
-        XCTAssertTrue(reporter.failures.isEmpty, "nothing has failed yet")
-    }
-
-    func testListingsAlreadySeenStayFirstAndTheSliceGoesBelow() throws {
-        fetcher[manifestUrl] = .json(["slices": ["s-a1"]])
-        fetcher[cdn + "slices/s-a1-avif"] = .json(feedFile(["a", "2", "b"]))
-        let load = try run(["SLICES": true], seen: 2)
-        XCTAssertEqual(ids(load.listings), ["1", "2", "a", "b"], "2 is not shown twice")
-        XCTAssertNil(load.origins["2"], "the reader saw the feed file's")
-        XCTAssertEqual(load.origins["b"], .slice("s-a1"))
+        XCTAssertTrue(reporter.failures.isEmpty)
     }
 
     func testSlicesStartAtTheReadersStep() throws {
@@ -134,7 +124,8 @@ final class SellwildFeedLoaderTests: SellwildFeedLoaderTestCase {
     private func assertFallback(_ load: SellwildFeedLoad, reason: String, file: String, ms: String?,
                                 swc: String = "examplepub", line: UInt = #line) {
         XCTAssertEqual(ids(load.listings), ["1", "2", "3", "4", "5", "6"], line: line)
-        XCTAssertEqual(load.tag, SellwildFeedTag(swx: "slices", swr: "fallback", swv: "", swc: swc), line: line)
+        XCTAssertEqual(load.tag, SellwildFeedTag(swx: "slices", swr: "fallback", swv: reason, swc: swc),
+                       line: line)
         XCTAssertTrue(load.origins.isEmpty, line: line)
         XCTAssertEqual(reporter.codes, ["feed.slice.missing"], line: line)
         let failure = reporter.failures.first
@@ -149,9 +140,10 @@ final class SellwildFeedLoaderTests: SellwildFeedLoaderTestCase {
         assertFallback(try run(["SLICES": true]), reason: "manifest", file: "examplepub.json", ms: "7")
     }
 
-    func testManifestTimeoutFallsBack() throws {
-        fetcher[manifestUrl] = .timeout
-        assertFallback(try run(["SLICES": true]), reason: "timeout", file: "examplepub.json", ms: "7")
+    func testAManifestThatNeverAnswersFallsBack() throws {
+        fetcher[manifestUrl] = .network
+        assertFallback(try run(["SLICES": true]), reason: "manifest", file: "examplepub.json", ms: "14")
+        XCTAssertEqual(fetcher.fresh, [false, true], "asked once more, past the cache")
     }
 
     func testManifestNotJSONFallsBack() throws {
@@ -176,10 +168,30 @@ final class SellwildFeedLoaderTests: SellwildFeedLoaderTestCase {
         assertFallback(try run(["SLICES": true]), reason: "fetch", file: "s-a1-avif", ms: "7")
     }
 
-    func testFirstSliceTimeoutFallsBack() throws {
+    func testAFirstSliceThatNeverAnswersFallsBack() throws {
         fetcher[manifestUrl] = .json(["slices": ["s-a1"]])
-        fetcher[cdn + "slices/s-a1-avif"] = .timeout
-        assertFallback(try run(["SLICES": true]), reason: "timeout", file: "s-a1-avif", ms: "7")
+        fetcher[cdn + "slices/s-a1-avif"] = .network
+        assertFallback(try run(["SLICES": true]), reason: "fetch", file: "s-a1-avif", ms: "14")
+    }
+
+    func testARequestWithNoAnswerIsAskedOnceMoreAtOnceAndASettledOneIsNot() throws {
+        let slice = cdn + "slices/s-a1-avif"
+        fetcher.queue(manifestUrl, [.network])
+        fetcher[manifestUrl] = .json(["slices": ["s-a1"]])
+        fetcher.queue(slice, [.network])
+        fetcher[slice] = .json(feedFile(["a"]))
+        XCTAssertEqual(ids(try run(["SLICES": true]).listings), ["a"])
+        XCTAssertEqual(fetcher.requested, [manifestUrl, manifestUrl, slice, slice])
+        XCTAssertEqual(fetcher.fresh, [false, true, false, true])
+        XCTAssertTrue(reporter.failures.isEmpty)
+        // One that had its whole 15 s is settled too.
+        for settled: SellwildFetchOutcome in [.http(503), .http(404), .bad, .timeout] {
+            setUp()
+            fetcher.queue(manifestUrl, [settled])
+            fetcher[manifestUrl] = .json(["slices": ["s-a1"]])
+            XCTAssertEqual(try run(["SLICES": true]).tag.swr, "fallback")
+            XCTAssertEqual(fetcher.requested, [manifestUrl])
+        }
     }
 
     func testEmptyFirstSliceFallsBack() throws {
@@ -271,6 +283,31 @@ final class SellwildFeedLoaderTests: SellwildFeedLoaderTestCase {
         XCTAssertEqual(load.origins["c1"], .local(.cars, "examplecars-tx-15"))
         XCTAssertEqual(load.sliceReads, [.cars: "m404", .local: "m404"])
     }
+
+    // MARK: Mixed in below what the reader has seen (section 8.3.5)
+
+    private func localFile(_ kind: SellwildLocalKind, _ list: [String]) throws -> SellwildLocalFile {
+        SellwildLocalFile(kind: kind, list: try list.map { try makeListing($0) }, arm: "\(kind)-1", everyN: 2)
+    }
+
+    func testAMixKeepsTheSeenListingsInPlaceAndLosesNone() throws {
+        let files = [try localFile(.cars, ["c1", "c2"]), try localFile(.local, ["p1", "2"])]
+        func mixed(kept: Int, _ files: [SellwildLocalFile]) throws -> SellwildFeedLoad {
+            var load = SellwildFeedLoad(listings: try ["1", "2", "3", "4"].map { try makeListing($0) },
+                                        tag: .base(rv: nil), feedUrl: feedUrl,
+                                        steps: SellwildSliceSteps(store: store, reporter: nil))
+            load.mix(files, kept: kept, rng: { 0 })
+            return load
+        }
+        let whole = try mixed(kept: 0, files)
+        XCTAssertEqual(ids(whole.listings), ["1", "c1", "p1", "c2", "2", "3", "4"], "sports first, then cars")
+        XCTAssertEqual(whole.origins, ["c1": .local(.cars, "cars-1"), "c2": .local(.cars, "cars-1"),
+                                       "p1": .local(.local, "local-1")])
+        XCTAssertEqual(ids(try mixed(kept: 2, files).listings), ["1", "2", "c1", "p1", "c2", "3", "4"],
+                       "the seen ones come out of the mixed list, the rest keeps its order")
+        XCTAssertEqual(ids(try mixed(kept: 4, files).listings), ["1", "2", "3", "4", "c1", "p1", "c2"])
+        XCTAssertEqual(ids(try mixed(kept: 2, []).listings), ["1", "2", "3", "4"])
+    }
 }
 
 /// The real fetcher's own deadline, over a stubbed URLSession.
@@ -318,6 +355,40 @@ final class SellwildFeedFetchTests: XCTestCase {
         wait(for: [done], timeout: 5)
     }
 
+    func testACancelledFetchNeverAnswers() {
+        StallingURLProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StallingURLProtocol.self]
+        let fetcher = SellwildURLSessionFetcher(session: URLSession(configuration: config))
+        let stopped = expectation(description: "the request was stopped")
+        StallingURLProtocol.onStop = { stopped.fulfill() }
+        let started = expectation(description: "the request was sent")
+        StallingURLProtocol.onStart = { started.fulfill() }
+        let answered = expectation(description: "answered")
+        answered.isInverted = true
+        let request = fetcher.fetchJSON(URL(string: "https://cache.example/held.json")!, timeout: 0.3, fresh: false,
+                                        onResponse: nil) { _, _ in answered.fulfill() }
+        wait(for: [started], timeout: 3)
+        request.cancel()
+        wait(for: [stopped], timeout: 3)
+        wait(for: [answered], timeout: 0.5)
+    }
+
+    func testTheReplysHeadersAreHandedOverWhateverItsStatus() {
+        for status in [200, 404] {
+            let url = "https://cache.example/headers-\(status).json"
+            QueuedURLProtocol.enqueue(url, status: status, body: "{}")
+            let fetcher = SellwildURLSessionFetcher(session: QueuedURLProtocol.session())
+            let done = expectation(description: "answered")
+            var seen: [Int] = []
+            _ = fetcher.fetchJSON(URL(string: url)!, timeout: 2, fresh: false, onResponse: {
+                seen.append($0.statusCode)
+            }, completion: { _, _ in done.fulfill() })
+            wait(for: [done], timeout: 3)
+            XCTAssertEqual(seen, [status])
+        }
+    }
+
     func testFetcherReportsHttpAndBadBodies() {
         QueuedURLProtocol.enqueue("https://cache.example/b.json", status: 500, body: "{}")
         QueuedURLProtocol.enqueue("https://cache.example/c.json", status: 200, body: "<html>")
@@ -359,4 +430,17 @@ private final class TricklingURLProtocol: URLProtocol {
         timer?.cancel()
         timer = nil
     }
+}
+
+/// Never answers.
+private final class StallingURLProtocol: URLProtocol {
+    static var onStart: (() -> Void)?
+    static var onStop: (() -> Void)?
+
+    static func reset() { (onStart, onStop) = (nil, nil) }
+
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.onStart?() }
+    override func stopLoading() { Self.onStop?() }
 }

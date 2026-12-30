@@ -11,7 +11,9 @@ final class SellwildFeedVectorsTests: XCTestCase {
         "fnv1a32", "hashKey", "sliceStart", "stepSlices", "rotationSlice", "everyNth",
         "manifestSliceIds", "manifestSlices", "sliceCountOf", "urls", "localCarLanes",
         "normState", "feedTag", "feedCode", "dealerTaggedUrl", "shopClickUrl",
-        "withWidgetUid", "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId"
+        "withWidgetUid", "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId",
+        "envFlag", "slicesShareOf", "onSlicesSide", "joinSlices", "fallbackTag", "bigSlices", "photoOnCdn",
+        "sliceReadCode", "nextSlices", "insertShuffled", "titleKey", "carKind", "pickExtraCar"
     ]
 
     private let never: () -> Double = { XCTFail("rng must not be called"); return 0 }
@@ -124,6 +126,7 @@ final class SellwildFeedVectorsTests: XCTestCase {
                        urls["carManifestUrl"])
         let carSlice = URL(string: try XCTUnwrap(urls["carSliceUrl"]))!.deletingPathExtension().lastPathComponent
         XCTAssertEqual(SellwildStateSlices.carSliceUrl(lane: lane, id: carSlice), urls["carSliceUrl"])
+        XCTAssertEqual(SellwildStateSlices.carSliceLightUrl(lane: lane, id: carSlice), urls["carSliceLightUrl"])
         XCTAssertEqual(SellwildStateSlices.localCarsFileId(lane: lane, state: state.uppercased(), slice: 7),
                        urls["carsFileId"])
         XCTAssertEqual(SellwildStateSlices.localFileId(state: state, slice: 7), urls["localFileId"])
@@ -246,5 +249,144 @@ final class SellwildFeedVectorsTests: XCTestCase {
 
     private func number(_ value: Any?, file: StaticString = #filePath, line: UInt = #line) throws -> NSNumber {
         try cast(value, NSNumber.self, file: file, line: line)
+    }
+}
+
+/// The slices' and cars' vectors.
+extension SellwildFeedVectorsTests {
+
+    func testInsertShuffled() throws {
+        for c in try FeedVectors.cases("insertShuffled") {
+            let rng = try number(c["rng"]).doubleValue
+            let out = SellwildStateSlices.insertShuffled(try cast(c["primary"], [String].self),
+                                                         try cast(c["secondary"], [String].self),
+                                                         everyN: try number(c["everyN"]).intValue, rng: { rng },
+                                                         id: { $0 })
+            XCTAssertEqual(out, try cast(c["out"], [String].self), "rng \(rng)")
+        }
+    }
+
+    // MARK: Which readers see slices, and the feed they make
+
+    func testEnvFlag() throws {
+        for c in try FeedVectors.cases("envFlag") {
+            let value = c["in"].flatMap { $0 is NSNull ? nil : $0 }
+            XCTAssertEqual(SellwildFeedSlices.isOn(value.map { ["SLICES": $0] }), try cast(c["out"], Bool.self),
+                           "\(String(describing: value))")
+        }
+    }
+
+    func testSlicesShareOf() throws {
+        for c in try FeedVectors.cases("slicesShareOf") {
+            XCTAssertEqual(SellwildFeedSlices.slicesShareOf(c["in"]), try number(c["out"]).intValue,
+                           "\(String(describing: c["in"]))")
+        }
+    }
+
+    func testOnSlicesSide() throws {
+        for c in try FeedVectors.cases("onSlicesSide") {
+            let uid = c["uid"] as? String
+            let random = try number(c["random"]).doubleValue
+            let out = try cast(c["out"], Bool.self)
+            XCTAssertEqual(SellwildFeedSlices.onSlicesSide(share: c["share"], uid: uid, random: random), out, "\(c)")
+            let loader = SellwildFeedLoader(fetcher: StubFetcher(), reporter: nil, uid: uid, shareRoll: random)
+            var remote: [String: Any] = ["SLICES": true]
+            remote["SLICES_SHARE"] = c["share"]
+            XCTAssertEqual(loader.readsSlices(remote), out, "\(c)")
+            XCTAssertFalse(loader.readsSlices(["SLICES_SHARE": 100]), "the share turns nothing on")
+        }
+    }
+
+    func testJoinSlices() throws {
+        for c in try FeedVectors.cases("joinSlices") {
+            let slices = try cast(c["slices"], [[String: Any]].self).map {
+                SellwildFeedSlices.SliceFile(id: try cast($0["id"], String.self), listings: $0["listings"] as? [String],
+                                             rv: $0["rv"] as? String)
+            }
+            let expected = try cast(c["out"], [String: Any].self)
+            let tag = try cast(expected["tag"], [String: String].self)
+            let out = SellwildFeedSlices.joinSlices(slices, rv: c["rv"] as? String,
+                                                    code: try cast(tag["swc"], String.self), id: { $0 })
+            XCTAssertEqual(out.listings, expected["ids"] as? [String])
+            XCTAssertEqual(out.listings.compactMap { out.origins[$0] }, expected["slices"] as? [String])
+            assertTag(out.tag, tag)
+        }
+    }
+
+    func testFallbackTag() throws {
+        for c in try FeedVectors.cases("fallbackTag") {
+            let reason = try XCTUnwrap(SellwildSliceMissReason(rawValue: try cast(c["reason"], String.self)))
+            assertTag(.fallback(code: try cast(c["code"], String.self), reason: reason),
+                      try cast(c["out"], [String: String].self))
+        }
+    }
+
+    private func assertTag(_ tag: SellwildFeedTag, _ expected: [String: String], line: UInt = #line) {
+        XCTAssertEqual(tag, SellwildFeedTag(swx: expected["swx"], swr: expected["swr"], swv: expected["swv"],
+                                            swc: expected["swc"], rv: nil), line: line)
+    }
+
+    // MARK: Cars
+
+    func testBigSlices() throws {
+        for c in try FeedVectors.cases("bigSlices") {
+            XCTAssertEqual(SellwildStateSlices.bigSlices(c["in"]), try cast(c["out"], Bool.self), "\(c)")
+        }
+    }
+
+    func testPhotoOnCdn() throws {
+        for c in try FeedVectors.cases("photoOnCdn") {
+            XCTAssertEqual(SellwildStateSlices.photoOnCdn(try cast(c["in"], String.self)), c["out"] as? String)
+        }
+    }
+
+    func testSliceReadCode() throws {
+        for c in try FeedVectors.cases("sliceReadCode") {
+            // The file's reply as the feed's own fetcher reads it.
+            let status = (c["answer"] as? NSNumber)?.intValue
+            let url = try XCTUnwrap(URL(string: "https://cache.example/s.json"))
+            let reply = status.flatMap {
+                HTTPURLResponse(url: url, statusCode: $0, httpVersion: nil, headerFields: nil)
+            }
+            let body = Data((try cast(c["json"], Bool.self) ? "{}" : "<html>").utf8)
+            let outcome = SellwildURLSessionFetcher.outcome(
+                data: body, response: reply, error: status == nil ? URLError(.networkConnectionLost) : nil)
+            XCTAssertEqual(SellwildStateSlices.readCode(outcome, stage: try cast(c["stage"], String.self)) ?? "ok",
+                           c["out"] as? String, "\(c)")
+        }
+    }
+
+    func testNextSlices() throws {
+        for c in try FeedVectors.cases("nextSlices") {
+            XCTAssertEqual(SellwildHouseCarsPick.nextSlices((c["slice"] as? NSNumber)?.intValue,
+                                                            slices: try number(c["slices"]).intValue,
+                                                            count: try number(c["count"]).intValue),
+                           c["out"] as? [Int], "\(c)")
+        }
+    }
+
+    func testTitleKeyAndCarKind() throws {
+        for c in try FeedVectors.cases("titleKey") {
+            XCTAssertEqual(SellwildHouseCarsPick.titleKey(c["in"] as? String), c["out"] as? String)
+        }
+        for c in try FeedVectors.cases("carKind") {
+            XCTAssertEqual(SellwildHouseCarsPick.carKind(c["in"] as? String), c["out"] as? String)
+        }
+    }
+
+    func testPickExtraCar() throws {
+        for c in try FeedVectors.cases("pickExtraCar") {
+            let cars = try cast(c["cars"], [[String: Any]].self).map { car in
+                try makeListing(try cast(car["id"], String.self), [
+                    "title": try cast(car["title"], String.self),
+                    "photos": try cast(car["photo"], Bool.self) ? [["url": "https://img.example/a.jpg"]] : []
+                ])
+            }
+            let page = try cast(c["page"], [String: [String]].self)
+            let set = { (key: String) in Set(page[key] ?? []) }
+            let pick = SellwildHouseCarsPick.pickExtraCar(cars, page: .init(
+                ids: set("ids"), titles: set("titles"), kinds: set("kinds"), neighborKinds: set("neighborKinds")))
+            XCTAssertEqual(pick?.id, c["out"] as? String)
+        }
     }
 }

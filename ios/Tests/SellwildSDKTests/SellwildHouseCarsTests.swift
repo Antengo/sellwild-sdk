@@ -93,22 +93,21 @@ final class SellwildHouseCarsTests: XCTestCase {
 
     func testSlowFilesTimeOutAndStillServeLaterAsks() throws {
         var answer: ((SellwildHouseCars.Files) -> Void)?
-        let house = SellwildHouseCars(wait: 0.05) { answer = $0 }
-        let timedOut = expectation(description: "timed out")
-        house.whenReady { cars in
-            XCTAssertTrue(cars.isEmpty, "the slot stops waiting: the feed fills it")
-            timedOut.fulfill()
-        }
-        wait(for: [timedOut], timeout: 2)
+        let clock = VirtualScheduler()
+        let house = SellwildHouseCars(scheduler: clock) { answer = $0 }
+        var first: [SellwildListing]?
+        house.whenReady { first = $0 }
+        clock.advance(to: 1.499)
+        XCTAssertNil(first)
+        clock.advance(to: 1.5)
+        XCTAssertEqual(first.map(ids), [], "the slot stops waiting: the feed fills it")
         answer?([([try car("late", "2024 Kia Soul")], "examplecars-tx-2")])
-        let late = expectation(description: "late")
-        DispatchQueue.main.async {
-            house.whenReady { cars in
-                XCTAssertEqual(ids(cars), ["late"])
-                late.fulfill()
-            }
-        }
-        wait(for: [late], timeout: 2)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        var later: [SellwildListing]?
+        house.whenReady { later = $0 }
+        XCTAssertEqual(later.map(ids), ["late"])
+        XCTAssertEqual(first.map(ids), [], "answered once")
+        XCTAssertTrue(clock.pending.isEmpty)
     }
 
     // MARK: The loader's extra files
@@ -121,22 +120,31 @@ final class SellwildHouseCarsTests: XCTestCase {
         "slices": ["examplecars-tx-1", "examplecars-tx-2", "examplecars-tx-3"]
     ])
 
-    private func load(_ fetcher: StubFetcher,
-                      reporter: CollectingReporter = CollectingReporter()) throws -> SellwildFeedLoad {
+    private func load(_ fetcher: StubFetcher, reporter: CollectingReporter = CollectingReporter(),
+                      remote: [String: Any]? = nil) throws -> SellwildFeedLoad {
+        let remote = remote ?? lanes
         let loader = SellwildFeedLoader(fetcher: fetcher, store: MemoryStore(), reporter: reporter, uid: uid,
-                                        rng: { 0 }, nowMs: { 0 }, fileRetryDelay: 0.01, callbackQueue: .main)
+                                        rng: { 0 }, nowMs: { 0 }, onManifestReply: { _ in }, fileRetryDelay: 0.01)
         let response = SellwildListingsResponse(listings: try ["1", "2"].map { try makeListing($0) }, config: [:],
                                                 widgetCacheVersionId: nil)
-        let done = expectation(description: "loaded")
-        var out: SellwildFeedLoad?
         let config = makeConfig(partnerCode: "examplepub", listingsUrl: cdn + "listings-img-data-sm-examplepub",
-                                remote: lanes)
-        loader.load(primary: response, config: config, geoState: "TX") {
-            out = $0
-            done.fulfill()
+                                remote: remote)
+        let clock = VirtualScheduler()
+        var out: SellwildFeedLoad?
+        let run = SellwildFeedRun(
+            config: config, loader: loader, scheduler: clock, geoState: { "TX" },
+            askFeed: { _, done in
+                done(.success(response))
+                return SellwildRequests()
+            },
+            draws: .init(adsAlone: {}, cards: { out = $0 }, mix: { out?.mix($0, kept: 0, rng: { 0 }) },
+                         read: { out?.sliceReads[$0] = $1 }, failed: { XCTFail("\($0)") }))
+        run.start()
+        let end = Date(timeIntervalSinceNow: 5)
+        while !clock.pending.isEmpty && Date() < end {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
         }
-        wait(for: [done], timeout: 5)
-        return out!
+        return try XCTUnwrap(out)
     }
 
     private func extras(_ load: SellwildFeedLoad) -> [SellwildListing] {
@@ -198,17 +206,49 @@ final class SellwildHouseCarsTests: XCTestCase {
         XCTAssertEqual(ids(extras(l)), ["n16", "n17"])
     }
 
-    func testNoLaneNoHouseCars() {
-        let loader = SellwildFeedLoader(fetcher: StubFetcher(), store: MemoryStore(), reporter: nil, uid: uid,
-                                        callbackQueue: .main)
-        let done = expectation(description: "loaded")
-        let config = makeConfig(partnerCode: "examplepub", listingsUrl: cdn + "x", remote: [:])
-        loader.load(primary: SellwildListingsResponse(listings: [], config: [:], widgetCacheVersionId: nil),
-                    config: config, geoState: "TX") { load in
-            XCTAssertNil(load.houseCars)
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 5)
+    func testNoLaneNoHouseCars() throws {
+        XCTAssertNil(try load(StubFetcher(), remote: [:]).houseCars)
+    }
+
+    func testTheExtrasOfBigSlicesAreTheirLightFiles() throws {
+        let fetcher = StubFetcher()
+        fetcher[cdn + "vehicles/examplecars/states/tx.json"] = .json([
+            "v": 1, "lane": "examplecars", "state": "tx", "perSlice": 15,
+            "slices": ["examplecars-tx-1", "examplecars-tx-2", "examplecars-tx-3"]
+        ])
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1-webp.json"] = .json(feedFile(["c1"]))
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-2-webp.json"] = .json(["rs": [
+            ["id": "c2", "title": "c2", "photos": [[
+                "url": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/v/c2.webp"
+            ]]]
+        ]])
+        let l = try load(fetcher)
+        let cars = extras(l)
+        XCTAssertEqual(ids(cars), ["c2"])
+        XCTAssertEqual(cars.first?.photos?.first?.url, cdn + "v/c2.webp")
+        XCTAssertEqual(l.houseCars?.origins["c2"], .local(.cars, "examplecars-tx-2"))
+    }
+
+    /// A house card can ask before the state's manifest has answered.
+    func testExtrasAskedForEarlyWaitForTheManifest() throws {
+        let fetcher = HeldFetcher()
+        let loader = SellwildFeedLoader(fetcher: fetcher, store: MemoryStore(), reporter: nil, uid: uid,
+                                        rng: { 0 }, nowMs: { 0 }, onManifestReply: { _ in })
+        let cars = try XCTUnwrap(SellwildStateSlices.localCarsIntegration(lanes["LOCAL_CAR_LANES"], rng: { 0 }))
+        let fetch = loader.askCars(cars, state: "TX", steps: SellwildSliceSteps(store: MemoryStore(), reporter: nil),
+                                   requests: SellwildRequests(),
+                                   replies: SellwildLocalReplies(read: { _, _, _ in }, done: { _, _ in }))
+        var files: SellwildHouseCars.Files?
+        fetch { got in DispatchQueue.main.async { files = got } }
+        settle(loader)
+        XCTAssertEqual(fetcher.urls.count, 1, "the manifest only")
+        XCTAssertTrue(fetcher.answer("states/tx.json", txManifest))
+        settle(loader)
+        XCTAssertEqual(fetcher.urls.count, 3, "the first slice and the two extras")
+        XCTAssertTrue(fetcher.answer("examplecars-tx-3", .json(feedFile(["c3"]))))
+        XCTAssertTrue(fetcher.answer("examplecars-tx-2", .json(feedFile(["c2"]))))
+        settle(loader)
+        XCTAssertEqual(files?.flatMap { ids($0.list) }, ["c2", "c3"], "in file order")
     }
 
     // MARK: pf_cx
@@ -218,7 +258,7 @@ final class SellwildHouseCarsTests: XCTestCase {
         let l = SellwildFeedLoad(listings: [], tag: .base(rv: nil), feedUrl: cdn + "listings-img-data-sm-examplepub",
                                  origins: ["c1": .local(.cars, "examplecars-tx-1")], sliceReads: [.cars: "ok"],
                                  steps: SellwildSliceSteps(store: store, reporter: nil))
-        let exposure = SellwildFeedExposure(load: l)
+        let exposure = SellwildFeedExposure(load: l, config: makeConfig())
         var extra: [String: SellwildListingOrigin] = ["x1": .local(.cars, "examplecars-tx-2"),
                                                       "x2": .local(.cars, "examplecars-tx-3")]
         for n in 4...8 { extra["z\(n)"] = .local(.cars, "examplecars-tx-\(n)") }

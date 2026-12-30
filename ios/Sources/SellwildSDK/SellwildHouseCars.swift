@@ -85,8 +85,10 @@ final class SellwildHouseCars {
 
     private let fetch: (@escaping (Files) -> Void) -> Void
     private let wait: TimeInterval
+    private let scheduler: SellwildScheduler
     private var state = State.idle
     private var waiters: [([SellwildListing]) -> Void] = []
+    private var timer: SellwildScheduled?
 
     private enum State { case idle, loading, done }
 
@@ -96,8 +98,10 @@ final class SellwildHouseCars {
     private(set) var origins: [String: SellwildListingOrigin] = [:]
 
     /// `fetch` reads the files and calls back once, on any thread.
-    init(wait: TimeInterval = SellwildHouseCarsPick.wait, fetch: @escaping (@escaping (Files) -> Void) -> Void) {
+    init(wait: TimeInterval = SellwildHouseCarsPick.wait, scheduler: SellwildScheduler = SellwildRunLoopScheduler(),
+         fetch: @escaping (@escaping (Files) -> Void) -> Void) {
         self.wait = wait
+        self.scheduler = scheduler
         self.fetch = fetch
     }
 
@@ -107,7 +111,7 @@ final class SellwildHouseCars {
         waiters.append(done)
         guard state == .idle else { return }
         state = .loading
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.settle() }
+        timer = scheduler.schedule(after: wait) { [weak self] in self?.settle() }
         fetch { [weak self] files in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -126,6 +130,8 @@ final class SellwildHouseCars {
     }
 
     private func settle() {
+        timer?.cancel()
+        timer = nil
         state = .done
         let ready = waiters
         waiters = []

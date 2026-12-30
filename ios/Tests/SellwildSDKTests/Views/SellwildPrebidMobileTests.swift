@@ -218,7 +218,8 @@ final class SellwildPrebidMobileTests: FailureCapturingTestCase {
         live.loadGAM(gam)
         XCTAssertTrue(gamLoads.first?.banner === gam)
         var result: ResultCode?
-        live.runBannerAuction(on: gam, configId: "43", adSizes: [CGSize(width: 320, height: 50)], gpid: nil, video: false) {
+        _ = live.runBannerAuction(on: gam, configId: "43", adSizes: [CGSize(width: 320, height: 50)],
+                                  gpid: nil, video: false) {
             result = $0
         }
         XCTAssertEqual(fetches.count, 1)

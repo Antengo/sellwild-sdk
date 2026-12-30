@@ -93,8 +93,8 @@ final class StubFetcher: SellwildJSONFetching {
     var timeouts: [TimeInterval] { lock.lock(); defer { lock.unlock() }; return _timeouts }
     var fresh: [Bool] { lock.lock(); defer { lock.unlock() }; return _fresh }
 
-    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool,
-                   completion: @escaping (SellwildFetchOutcome, Int) -> Void) {
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, onResponse: ((HTTPURLResponse) -> Void)?,
+                   completion: @escaping SellwildFetchDone) -> SellwildScheduled {
         lock.lock()
         let key = url.absoluteString
         _requested.append(key)
@@ -108,7 +108,131 @@ final class StubFetcher: SellwildJSONFetching {
             outcome = table[key] ?? .http(404)
         }
         lock.unlock()
-        DispatchQueue.global().async { completion(outcome, 7) }
+        let requests = SellwildRequests()
+        DispatchQueue.global().async { if !requests.isCancelled { completion(outcome, 7) } }
+        return requests
+    }
+}
+
+extension SellwildJSONFetching {
+    /// GET `url` with nobody to cancel it or read its headers.
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool = false, completion: @escaping SellwildFetchDone) {
+        _ = fetchJSON(url, timeout: timeout, fresh: fresh, onResponse: nil, completion: completion)
+    }
+}
+
+/// JSON files answered by hand: a fetch waits until the test answers its URL.
+final class HeldFetcher: SellwildJSONFetching {
+    private final class Held {
+        let url: String
+        let timeout: TimeInterval
+        let fresh: Bool
+        let onResponse: ((HTTPURLResponse) -> Void)?
+        let done: SellwildFetchDone
+
+        init(_ url: String, _ timeout: TimeInterval, _ fresh: Bool, _ onResponse: ((HTTPURLResponse) -> Void)?,
+             _ done: @escaping SellwildFetchDone) {
+            (self.url, self.timeout, self.fresh, self.onResponse, self.done) = (url, timeout, fresh, onResponse, done)
+        }
+    }
+
+    /// One request, as asked for.
+    struct Ask: Equatable {
+        var url: String
+        var timeout: TimeInterval
+        var fresh = false
+    }
+
+    private let lock = NSLock()
+    private var waiting: [Held] = []
+    private var _asked: [Ask] = []
+    private var _cancelled: [String] = []
+
+    /// Every request so far.
+    var asked: [Ask] { lock.lock(); defer { lock.unlock() }; return _asked }
+    /// The ones not answered and not cancelled.
+    var urls: [String] { lock.lock(); defer { lock.unlock() }; return waiting.map(\.url) }
+    var cancelled: [String] { lock.lock(); defer { lock.unlock() }; return _cancelled }
+
+    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, onResponse: ((HTTPURLResponse) -> Void)?,
+                   completion: @escaping SellwildFetchDone) -> SellwildScheduled {
+        let held = Held(url.absoluteString, timeout, fresh, onResponse, completion)
+        lock.lock()
+        waiting.append(held)
+        _asked.append(Ask(url: held.url, timeout: timeout, fresh: fresh))
+        lock.unlock()
+        return SellwildCancel { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            guard let at = self.waiting.firstIndex(where: { $0 === held }) else { return }
+            self.waiting.remove(at: at)
+            self._cancelled.append(held.url)
+        }
+    }
+
+    /// Answers the oldest fetch whose URL holds `part`; false when there is none.
+    func answer(_ part: String, _ outcome: SellwildFetchOutcome, headers: [String: String] = [:]) -> Bool {
+        lock.lock()
+        let at = waiting.firstIndex { $0.url.contains(part) }
+        let held = at.map { waiting.remove(at: $0) }
+        lock.unlock()
+        guard let held else { return false }
+        if !headers.isEmpty, let url = URL(string: held.url),
+           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) {
+            held.onResponse?(response)
+        }
+        held.done(outcome, 5)
+        return true
+    }
+}
+
+/// A clock the tests move by hand: what is due runs, in order, on the way.
+final class VirtualScheduler: SellwildScheduler {
+    private final class Item: SellwildScheduled {
+        let due: TimeInterval
+        let work: () -> Void
+        var isDone = false
+
+        init(due: TimeInterval, work: @escaping () -> Void) { (self.due, self.work) = (due, work) }
+
+        func cancel() { isDone = true }
+    }
+
+    private(set) var now: TimeInterval = 0
+    private var items: [Item] = []
+
+    /// When each timer still pending is due.
+    var pending: [TimeInterval] { items.filter { !$0.isDone }.map(\.due).sorted() }
+
+    func schedule(after interval: TimeInterval, _ work: @escaping () -> Void) -> SellwildScheduled {
+        let item = Item(due: now + interval, work: work)
+        items.append(item)
+        return item
+    }
+
+    /// Moves the clock on to `time`.
+    func advance(to time: TimeInterval) {
+        // Whole ms, so 1.0 + 2.0 - 0.001 is not past 2.999.
+        let ms = { (t: TimeInterval) in (t * 1000).rounded() }
+        while let next = items.filter({ !$0.isDone && ms($0.due) <= ms(time) }).min(by: { $0.due < $1.due }) {
+            now = max(now, next.due)
+            next.isDone = true
+            next.work()
+        }
+        now = max(now, time)
+        items.removeAll { $0.isDone }
+    }
+
+    func advance(by interval: TimeInterval) { advance(to: now + interval) }
+}
+
+/// Runs the main queue and the loader's own until both are idle.
+func settle(_ loader: SellwildFeedLoader) {
+    for _ in 0..<6 {
+        loader.queue.sync {}
+        var ran = false
+        DispatchQueue.main.async { ran = true }
+        while !ran { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
     }
 }
 

@@ -7,10 +7,11 @@ extension SellwildListing {
     ///   1. `listing.url` (tagged with `bhTag`, when there is one)
     ///   2. data source 31's `remote_url`, as it is
     ///   3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw={tag}`
-    /// A link that is not http(s) gives the product page instead. Pass
-    /// `config.linkRules` as well to get the link the feed itself opens.
+    /// A link that is not http(s), or is relative, gives the product page
+    /// instead. Pass `config.linkRules` as well to get the link the feed
+    /// itself opens.
     ///
-    /// Every https sellwild.com result also carries the SDK's stored reader
+    /// An https sellwild.com result also carries the SDK's stored reader
     /// id (`SellwildSession.shared.uid`) as `sw_wuid`, so sellwild.com can
     /// match this reader to their visit.
     public func tapURL(partnerCode: String?, bhTag: String? = nil) -> String? {
@@ -32,7 +33,7 @@ extension SellwildListing {
     ///      `bhTag`)
     ///   2. the dealer data source's `remote_url`
     ///   3. the sellwild.com product page
-    /// With no rules in them, data source 31's `remote_url` opens as it is.
+    /// With no dealer rule in them, data source 31's `remote_url` opens as it is.
     public func tapURL(
         partnerCode: String?,
         bhTag: String? = nil,

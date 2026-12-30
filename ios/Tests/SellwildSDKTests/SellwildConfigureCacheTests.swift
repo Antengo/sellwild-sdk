@@ -116,4 +116,72 @@ final class SellwildConfigureCacheTests: SellwildConfigureTestCase {
         XCTAssertEqual(capture.events.map(\.action), ["config.fetch.slow"])
         XCTAssertEqual(SellwildFailures.context.failuresSampleRate as? Int, 1)
     }
+
+    // MARK: The last run's switches
+
+    /// Whether the events queue was on while the download ran.
+    private var sentEventsDuringTheDownload: Bool?
+
+    /// Saves `values` as the last run's config, then starts a launch whose
+    /// download fails with `status`, or gets no answer.
+    private func relaunch(after values: [String: Any], status: Int? = nil) async throws {
+        respond(try AppConfigFactory.make(values))
+        _ = await configure()
+        SellwildFailures.resetForTests()
+        capture = FailureCapture()
+        capture.install()
+        events.eventsEnabled = true
+        StubURLProtocol.handler = { [self] _ in
+            sentEventsDuringTheDownload = events.eventsEnabled
+            guard let status else { throw URLError(.notConnectedToInternet) }
+            return .init(status: status)
+        }
+    }
+
+    func testAFailedDownloadObeysTheKillSwitchesOfTheLastRun() async throws {
+        for (values, eventsOn) in [(["FAILURES_ENABLED": false], true), (["FAILURES_SAMPLE_RATE": 0], true),
+                                   (["EVENTS_ENABLED": "off"], false)] as [([String: Any], Bool)] {
+            try await relaunch(after: values)
+            _ = await configure()
+            XCTAssertEqual(capture.events.map(\.action), [], "\(values)")
+            XCTAssertEqual(capture.calls, 1, "it was logged, and dropped by the switch")
+            XCTAssertEqual(sentEventsDuringTheDownload, eventsOn, "\(values)")
+        }
+    }
+
+    func testARemovedConfigIsReportedUnderTheLastRunsSwitchesAndThenForgotten() async throws {
+        try await relaunch(after: ["FAILURES_ENABLED": false], status: 404)
+        _ = await configure()
+        XCTAssertEqual(capture.events.count, 0)
+        XCTAssertNil(SellwildFailures.context.failuresEnabled, "the config is gone, its switch too")
+    }
+
+    func testTheBridgesDownloadObeysTheLastRunsSwitches() async throws {
+        let live = SellwildSDK.environment
+        defer { SellwildSDK.environment = live }
+        try await relaunch(after: ["FAILURES_ENABLED": false])
+        SellwildSDK.environment = makeEnvironment()
+        _ = await SellwildSDK.remoteConfigJSON(partnerCode: "acme", slug: "acme-acme")
+        XCTAssertEqual(capture.events.count, 0)
+    }
+
+    /// A second `configure` of the same launch has this run's switches: the
+    /// file is not read for them again.
+    func testTheSavedSwitchesDoNotReplaceTheOnesOfThisRun() async throws {
+        try await relaunch(after: ["FAILURES_ENABLED": false])
+        SellwildFailures.setContext { $0.failuresEnabled = true }
+        _ = await configure()
+        XCTAssertEqual(capture.events.map(\.action), ["config.fetch.network"])
+    }
+
+    func testASavedConfigThatCannotBeReadChangesNothing() async throws {
+        try await relaunch(after: ["FAILURES_ENABLED": false])
+        let file = try XCTUnwrap(SellwildConfigCache.fileURL(partnerCode: "acme", slug: "acme-acme",
+                                                             directory: cacheDirectory))
+        try Data("not json".utf8).write(to: file)
+        _ = await configure()
+        XCTAssertEqual(capture.events.map(\.action), ["config.fetch.network", "storage.read.exception"],
+                       "each once")
+        XCTAssertEqual(capture.calls, 2)
+    }
 }

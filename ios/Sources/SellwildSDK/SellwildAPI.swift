@@ -110,7 +110,7 @@ public struct SellwildListing: Codable, Identifiable {
     public var displayPrice: String? {
         guard let priceStr = price,
               let value = Double(priceStr),
-              value > 0 else { return nil }
+              value > 0, value.isFinite else { return nil }
         return String(format: "%.0f", value)
     }
 
@@ -205,7 +205,11 @@ public final class SellwildAPIClient {
     /// advance by hand.
     init(session: URLSession, eventTransport: SellwildEventTransport, eventClock: SellwildEventClock) {
         self.session = session
-        self.load = { request, completion in session.dataTask(with: request, completionHandler: completion).resume() }
+        self.load = { request, completion in
+            let task = session.dataTask(with: request, completionHandler: completion)
+            task.resume()
+            return SellwildCancel { task.cancel() }
+        }
         self.eventTransport = eventTransport
         self.eventClock = eventClock
         registerLifecycleFlush()
@@ -223,59 +227,10 @@ public final class SellwildAPIClient {
 
     /// Encodes an events batch. A seam for tests: JSONEncoder cannot fail on a SellwildEvent.
     var encodeEvents: ([SellwildEvent]) throws -> Data = { try JSONEncoder().encode($0) }
-    /// Runs one listings or localized-cache request on `session`. A seam for
-    /// tests, which also hand back answers URLSession never gives (no body
-    /// and no error).
-    var load: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void
-
-    /// The public `fetchListings(config:completion:)`, which also says when
-    /// the first try missed and will be tried again.
-    func fetchListings(
-        config: SellwildConfig,
-        onFirstMiss: (() -> Void)?,
-        completion: @escaping (Result<SellwildListingsResponse, Error>) -> Void
-    ) {
-        let listingsUrlString = config.effectiveListingsUrl
-        guard let url = URL(string: listingsUrlString) else {
-            SellwildFailures.log(code: .listingsUrlInvalid, component: .listings,
-                                 message: "listings URL is not a valid URL", url: listingsUrlString)
-            completion(.failure(SellwildError.invalidURL(listingsUrlString)))
-            return
-        }
-
-        let cacheKey = SellwildListingsCore.cacheKey(url: url, partnerCode: config.partnerCode) as NSString
-        if let cached = listingCache.object(forKey: cacheKey) {
-            completion(.success(cached.response))
-            return
-        }
-
-        // Two endpoint shapes are supported:
-        //
-        //   1. CDN cache (`cache.sellwild.com/listings-*` and any other URL
-        //      that returns the cached `{ result: { rs: [...] } }` payload as
-        //      static JSON). These are GETs and may come back gzip-encoded —
-        //      `URLSession` handles `Accept-Encoding` and decompression for us
-        //      when we don't override the header.
-        //
-        //   2. Legacy Zend\Json\Server JSON-RPC endpoint (`supplyListing/rpc`)
-        //      which requires a POST with a JSON-RPC envelope.
-        //
-        // We pick by host: anything pointed at `cache.sellwild.com` is treated
-        // as a static cache URL; everything else falls back to the RPC POST.
-        let request: URLRequest
-        do {
-            request = try SellwildListingsCore.request(url: url, partnerCode: config.partnerCode,
-                                                       encode: encodeListingsEnvelope)
-        } catch {
-            SellwildFailures.log(code: .listingsRequestException, component: .listings, error: error, url: url.absoluteString)
-            completion(.failure(error))
-            return
-        }
-
-        let pending = ListingsRequest(url: url.absoluteString, cacheKey: cacheKey,
-                                      fetchTimer: SellwildTiming.start("listings.fetch"), onFirstMiss: onFirstMiss)
-        sendListingsRequest(request, pending: pending, retriesLeft: 1, completion: completion)
-    }
+    /// Runs one listings or localized-cache request on `session`, and gives
+    /// back what calls it off. A seam for tests, which also hand back answers
+    /// URLSession never gives (no body and no error).
+    var load: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> SellwildScheduled
 
     /// Wait before the one retry of a failed feed fetch.
     var feedRetryDelay: TimeInterval = 1.0
@@ -297,7 +252,7 @@ public final class SellwildAPIClient {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let urlString = url.absoluteString
-        load(request) { [weak self] data, response, error in
+        _ = load(request) { [weak self] data, response, error in
             let finish = { (result: Result<[SellwildListing], Error>) in
                 DispatchQueue.main.async { completion(result) }
             }
@@ -499,9 +454,16 @@ public final class SellwildAPIClient {
     }
 
     /// A feed file's listings from its JSON, or nil when it has none (not a
-    /// feed file, or an empty one).
-    static func feedFileListings(_ json: Any?) -> [SellwildListing]? {
-        guard let rs = feedFileResult(json)?["rs"] as? [[String: Any]], !rs.isEmpty else { return nil }
+    /// feed file, or an empty one). `photoUrl` rewrites each photo's address.
+    static func feedFileListings(_ json: Any?, photoUrl: ((String) -> String)? = nil) -> [SellwildListing]? {
+        guard var rs = feedFileResult(json)?["rs"] as? [[String: Any]], !rs.isEmpty else { return nil }
+        if let photoUrl {
+            for i in rs.indices {
+                guard var photos = rs[i]["photos"] as? [[String: Any]] else { continue }
+                for k in photos.indices { photos[k]["url"] = (photos[k]["url"] as? String).map(photoUrl) }
+                rs[i]["photos"] = photos
+            }
+        }
         let listings = decodeListings(rs)
         return listings.isEmpty ? nil : listings
     }

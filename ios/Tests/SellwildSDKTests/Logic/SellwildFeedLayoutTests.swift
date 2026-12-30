@@ -58,6 +58,40 @@ final class SellwildFeedLayoutTests: XCTestCase {
         XCTAssertEqual(layout.rows.map(\.adZoneId), [nil, nil, nil, "a", "b", "z"])
     }
 
+    /// Rows the reader has seen (spec/FEED-PARITY.md section 8.3.5).
+    func testKeptRowsStayAndAnEmptyListingSlotAmongThemStaysEmpty() throws {
+        let zones = ["a", "b"]
+        func names(_ rows: [SellwildFeedLayout.Row]) -> [String] {
+            rows.map { row in
+                if case .listing(let listing) = row { return listing.id }
+                return row.adZoneId ?? "header"
+            }
+        }
+        func build(_ schedule: String, _ ids: [String], kept: [SellwildFeedLayout.Row] = []) throws
+            -> [SellwildFeedLayout.Row] {
+            SellwildFeedLayout.build(schedule: schedule, listings: try ids.map { try listing($0) }, adZones: zones,
+                                     bannerZone: "z", kept: kept).rows
+        }
+        // Ads alone were seen down to the second one: no card lands between them.
+        let alone = try build("LGLGLBL", [])
+        XCTAssertEqual(names(alone), ["header", "a", "b", "z"])
+        XCTAssertEqual(names(try build("LGLGLBL", ["1", "2", "3"], kept: Array(alone.prefix(3)))),
+                       ["header", "a", "b", "1", "z", "2"])
+        XCTAssertEqual(names(try build("LGLGLBL", ["1", "2", "3"], kept: alone)), ["header", "a", "b", "z", "1"])
+
+        // A short feed: the second slot was empty, the first listing stays.
+        let short = try build("LGLGLL", ["1"])
+        XCTAssertEqual(names(try build("LGLGLL", ["1", "c", "d"], kept: short)), ["header", "1", "a", "b", "c", "d"])
+        XCTAssertEqual(names(try build("LGLGLL", ["1", "c", "d"], kept: Array(short.prefix(2)))),
+                       ["header", "1", "a", "c", "b", "d"])
+
+        // Only the header, or nothing, was seen: every slot is free.
+        for kept in [[], Array(short.prefix(1))] {
+            XCTAssertEqual(names(try build("LGLGLL", ["1", "c", "d"], kept: kept)),
+                           ["header", "1", "a", "c", "b", "d"])
+        }
+    }
+
     func testTokensThatCannotBecomeRowsAreSkipped() throws {
         let layout = SellwildFeedLayout.build(schedule: "GDBX", listings: [], adZones: [], bannerZone: "")
         XCTAssertEqual(layout.rows.map(text), ["H"])

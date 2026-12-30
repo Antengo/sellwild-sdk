@@ -17,7 +17,7 @@ final class SellwildConfigLoader: @unchecked Sendable {
     static let reuseSeconds: TimeInterval = 300
 
     /// One download. It reports its own failure.
-    typealias Fetch = (
+    typealias Fetch = @Sendable (
         _ partnerCode: String, _ slug: String, _ timeout: TimeInterval, _ platform: String
     ) async -> SellwildSDK.FetchOutcome
 
@@ -60,8 +60,8 @@ final class SellwildConfigLoader: @unchecked Sendable {
         self.fetch = fetch
     }
 
-    /// Seconds since boot, time asleep included. `systemUptime` stops while the
-    /// device sleeps, which would make an hours-old config look recent, and the
+    /// Seconds since boot, time asleep included. `SellwildClock.uptime` stops
+    /// while the device sleeps, which would make an hours-old config look recent, and the
     /// wall clock can be changed by the user.
     static let secondsSinceBoot: @Sendable () -> TimeInterval = {
         TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
@@ -85,6 +85,12 @@ final class SellwildConfigLoader: @unchecked Sendable {
         // With a saved copy, the download goes on by itself for the next call.
         if let saved { return saved }
         return await download.value
+    }
+
+    /// The switches the last run's config held, for what is logged and sent
+    /// before this run's config is in.
+    func savedValues(partnerCode: String, slug: String) -> [String: Any]? {
+        SellwildConfigCache.savedValues(partnerCode: partnerCode, slug: slug, directory: directory)
     }
 
     /// Forget what is in memory, so the next call downloads. A download already

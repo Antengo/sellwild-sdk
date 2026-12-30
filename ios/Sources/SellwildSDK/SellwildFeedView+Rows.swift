@@ -34,14 +34,15 @@ extension SellwildFeedView {
         rows.contains { if case .listing = $0 { return true } else { return false } }
     }
 
-    private func buildLayout(placeholders: Bool = false) -> SellwildFeedLayout.Layout {
+    private func buildLayout(placeholders: Bool = false, kept: [Row] = []) -> SellwildFeedLayout.Layout {
         SellwildFeedLayout.build(
             schedule: schedule,
             listings: listings,
             adZones: SellwildFeedLayout.adZones(config.mobileZids),
             bannerZone: SellwildFeedLayout.bannerZone(mobile: config.mobileBannerZid, banner: config.bannerZid,
                                                       bottom: config.bottomBannerZid),
-            placeholders: placeholders
+            placeholders: placeholders,
+            kept: kept
         )
     }
 
@@ -71,7 +72,7 @@ extension SellwildFeedView {
         case replace
         /// The listings join ad rows that were drawn without any.
         case joinAds
-        /// The local files changed rows below the first this many, which stay.
+        /// The local files were mixed in below the first this many rows, which stay.
         case mixBelow(Int)
 
         var keptRows: Int {
@@ -99,21 +100,15 @@ extension SellwildFeedView {
         }
         rowState.waiting = nil
         let old = rows
-        var oldKeys = rowKeys
+        let oldKeys = rowKeys
         let inPlace = (adsBeforeListings || !change.isReplace) && tableView.window != nil
         // Asked before the rows change: the table may lay out its cells to answer.
         let tops = (inPlace ? visibleRows : []).map { (row: $0, top: screenTop(of: $0)) }
-        let layout = buildLayout()
+        let layout = buildLayout(kept: Array(old.prefix(change.keptRows)))
         reportSkipped(layout.skipped)
         rows = layout.rows
         rowState.gpids = gpids(for: rows)
         dropGoneAds()
-        if case .mixBelow(let kept) = change {
-            // A listing below may move past another: draw them all anew.
-            for (i, row) in old.enumerated().dropFirst(kept) {
-                if case .listing = row { oldKeys[i] = "old:\(i)" }
-            }
-        }
         // Within a load, and always with MOBILE_FEED_ADS_BEFORE_LISTINGS: take
         // out and put in only the rows that changed, so the ad rows already on
         // screen keep their cells and their ads. Anything unexpected falls
@@ -155,15 +150,11 @@ extension SellwildFeedView {
                 tableView.contentOffset.y += screenTop(of: anchor.newRow) - anchor.top
             }
         }
-        // Kept ad rows: configure in place so they pick up their new row and a
-        // listing to fall back on. The ones the reader has seen stay as they are.
+        // Kept ad rows: configure in place so they pick up their new row. The
+        // ones the reader has seen stay as they are.
         for case let cell as SellwildFeedAdRowCell in tableView.visibleCells {
             _ = tableView.indexPath(for: cell).map { path in
-                if path.row < kept {
-                    cell.keep(houseListing: houseListing(for: path.row))
-                } else {
-                    configureAdCell(cell, row: path.row)
-                }
+                if path.row >= kept { configureAdCell(cell, row: path.row) }
             }
         }
         // Kept listing rows are not asked for again: count them as drawn in
@@ -257,28 +248,15 @@ extension SellwildFeedView {
         guard let zone = rows[row].adZoneId else { return }
         if case .banner = rows[row] {
             // 320x50 is too small for a listing card — CMS house image only.
-            cell.configure(adSize: .banner320x50, zoneId: zone, owner: self, row: row, houseListing: nil)
+            cell.configure(adSize: .banner320x50, zoneId: zone, owner: self, row: row, takesHouseCard: false)
         } else {
             // MREC can house-backfill with a listing when no CMS image is set.
-            cell.configure(adSize: .mrec300x250, zoneId: zone, owner: self, row: row,
-                           houseListing: houseListing(for: row))
+            cell.configure(adSize: .mrec300x250, zoneId: zone, owner: self, row: row, takesHouseCard: true)
         }
     }
 
     /// The GPID of the ad row at `row`, or nil to let the ad view resolve it.
     func gpid(forRow row: Int) -> String? { rowState.gpids[row] }
-
-    /// Pick a listing to house-backfill an ad slot with when no CMS house image
-    /// is configured. Prefers listings that actually have a photo (a photoless
-    /// listing renders a grey placeholder), rotating by row so adjacent ad slots
-    /// don't repeat. Excludes listings already rendered as a normal `.listing`
-    /// row in `rows` so an ad-slot backfill never duplicates a listing already
-    /// shown elsewhere in the feed — falls back to a duplicate only if every
-    /// candidate is already shown (see `SellwildHouseAd.pickListing`). Returns
-    /// nil when there are no listings to draw from.
-    private func houseListing(for row: Int) -> SellwildListing? {
-        SellwildHouseAd.pickListing(from: listings, row: row, excludeIds: SellwildFeedLayout.shownListingIds(rows))
-    }
 
     // MARK: Surface events
 

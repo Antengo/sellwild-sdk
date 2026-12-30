@@ -30,14 +30,36 @@ final class SellwildFeedLoaderCarsTests: SellwildFeedLoaderTestCase {
         XCTAssertEqual(fetcher.timeouts, [1.0, 1.0])
     }
 
-    func testCarsAndSportsGoBelowTheListingsAlreadySeen() throws {
-        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c1", "c2"]))
-        XCTAssertEqual(ids(try run(cars, seen: 3).listings), ["1", "2", "3", "c1", "4", "c2", "5", "6"],
-                       "every 2nd place, from the first one not seen")
-        XCTAssertEqual(ids(try run(cars, seen: 6).listings), ["1", "2", "3", "4", "5", "6"])
-        fetcher[cdn + "sports-img-data-sm-tx.json"] = .json(feedFile(["p1"]))
-        XCTAssertEqual(ids(try run(sports, seen: 4).listings), ["1", "2", "3", "4", "5", "p1", "6"])
-        fetcher[cdn + "sports-img-data-sm-tx.json"] = nil
+    /// A manifest of big slices: the light files are read in their place, with
+    /// photo addresses, the bucket's own read from the CDN.
+    func testBigSlicesAreReadFromTheirLightFiles() throws {
+        fetcher[carManifest] = .json(["v": 1, "lane": "examplecars", "state": "tx", "perSlice": 15,
+                                      "slices": ["examplecars-tx-1", "examplecars-tx-2"]])
+        let bucket = "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/"
+        let car = { (id: String, photo: String) -> [String: Any] in
+            ["id": id, "title": id, "status": "1", "photos": [["url": photo]]]
+        }
+        // sliceStart(2) is 1: the second one first.
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-2-webp.json"] = .json(["result": ["rs": [
+            car("c1", bucket + "v/c1.webp"), car("c2", "https://img.example/c2.webp")
+        ]]])
+        let load = try run(cars)
+        XCTAssertEqual(ids(load.listings).filter { $0.hasPrefix("c") }, ["c1", "c2"])
+        XCTAssertEqual(load.listings.filter { $0.id.hasPrefix("c") }.map { $0.photos?.first?.url },
+                       [cdn + "v/c1.webp", "https://img.example/c2.webp"])
+        XCTAssertEqual(load.origins["c1"], .local(.cars, "examplecars-tx-2"), "counted as the slice")
+        XCTAssertEqual(load.sliceReads, [.cars: "ok"])
+    }
+
+    func testALightFileThatMissesIsASliceThatMissed() throws {
+        fetcher[carManifest] = .json(["v": 1, "lane": "examplecars", "state": "tx", "perSlice": 15,
+                                      "slices": ["examplecars-tx-1"]])
+        fetcher[cdn + "vehicles/examplecars/s/examplecars-tx-1.json"] = .json(feedFile(["heavy"]))
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c9"]))
+        let load = try run(cars)
+        XCTAssertEqual(ids(load.listings), ["1", "c9", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(load.sliceReads, [.cars: "s404"])
+        XCTAssertFalse(fetcher.requested.contains(cdn + "vehicles/examplecars/s/examplecars-tx-1.json"))
     }
 
     func testCarsFallBackToThisHoursNumberedFile() throws {
@@ -117,6 +139,22 @@ final class SellwildFeedLoaderCarsTests: SellwildFeedLoaderTestCase {
         XCTAssertEqual(ids(try run(cars).listings), ["1", "2", "3", "4", "5", "6"])
         XCTAssertEqual(fetcher.requested.filter { $0 == numbered }.count, 1)
         XCTAssertEqual(reporter.codes, ["localized.fetch.http"])
+    }
+
+    /// Cars have no file without a number.
+    func testALaneWithOneFileHasNoNumberedFileToFallBackOn() throws {
+        var lane = try XCTUnwrap(SellwildStateSlices.localCarsIntegration(cars["LOCAL_CAR_LANES"], rng: { 0 }))
+        lane.slices = 1
+        let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid)
+        let done = expectation(description: "answered")
+        _ = loader.askCars(lane, state: "TX", steps: SellwildSliceSteps(store: store, reporter: nil),
+                           requests: SellwildRequests(), replies: SellwildLocalReplies(read: { _, _, _ in }, done: {
+            XCTAssertEqual($0, .cars)
+            XCTAssertNil($1)
+            done.fulfill()
+        }))
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(fetcher.requested, [carManifest])
     }
 
     func testNoStateNoCars() throws {

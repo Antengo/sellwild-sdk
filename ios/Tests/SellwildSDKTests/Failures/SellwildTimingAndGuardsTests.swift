@@ -125,7 +125,17 @@ final class SellwildTimingAndGuardsTests: FailureCapturingTestCase {
         let ad = try XCTUnwrap(capture.events.last?.attributes)
         XCTAssertEqual(ad["ctx.ms"], "6001")
         XCTAssertEqual(ad["ctx.budgetMs"], "6000")
+        XCTAssertEqual(capture.events.map { $0.attributes["msg"] },
+                       ["config.fetch", "listings.fetch", "ad.firstLoad"].map { "\($0) was over its budget" })
         XCTAssertEqual(ad["zoneId"], "43")
+    }
+
+    func testRepeatsOfOneSlowStepAreOneFailure() {
+        SellwildTiming.record(step: "listings.fetch", ms: 4001)
+        SellwildTiming.record(step: "listings.fetch", ms: 9000)
+        SellwildTiming.record(step: "listings.fetch", ms: 1e30)
+        XCTAssertEqual(capture.events.map(\.action), ["listings.fetch.slow"])
+        XCTAssertEqual(capture.calls, 3)
     }
 
     func testStartTimesWithTheMonotonicClockAndClaimOnceIsOncePerKey() throws {
@@ -167,24 +177,22 @@ final class SellwildTimingAndGuardsTests: FailureCapturingTestCase {
             ]]
         ]
         let other: [String: Any] = ["binaryName": "libsystem_kernel.dylib", "offsetIntoBinaryTextSegment": 4_812]
-        func tree(_ attributed: Bool) -> [String: Any] {
-            ["callStackPerThread": true, "callStacks": [
-                ["threadAttributed": false, "callStackRootFrames": [other]],
-                ["threadAttributed": attributed, "callStackRootFrames": [frames]]
-            ]]
-        }
+        let tree: [String: Any] = ["callStackPerThread": true, "callStacks": [
+            ["threadAttributed": false, "callStackRootFrames": [other]],
+            ["threadAttributed": true, "callStackRootFrames": [frames]]
+        ]]
         let json: [String: Any] = [
             "timeStampBegin": "2026-10-29 10:00:00", "timeStampEnd": "2026-10-30 10:00:00",
             "crashDiagnostics": [[
-                "callStackTree": tree(true),
+                "callStackTree": tree,
                 "diagnosticMetaData": ["exceptionType": 1, "exceptionCode": 0, "signal": 11,
                                        "terminationReason": "Namespace SIGNAL, Code 11 Segmentation fault: 11",
                                        "appVersion": "6.12.0", "osVersion": "iPhone OS 26.1 (23B85)"]
             ]],
-            "hangDiagnostics": [["callStackTree": tree(false), "diagnosticMetaData": ["hangDuration": "3.12 sec"]]],
-            "cpuExceptionDiagnostics": [["callStackTree": tree(true),
+            "hangDiagnostics": [["callStackTree": tree, "diagnosticMetaData": ["hangDuration": "3.12 sec"]]],
+            "cpuExceptionDiagnostics": [["callStackTree": tree,
                                          "diagnosticMetaData": ["totalCPUTime": "91 sec"]]],
-            "diskWriteExceptionDiagnostics": [["callStackTree": tree(true), "diagnosticMetaData": [:]]]
+            "diskWriteExceptionDiagnostics": [["callStackTree": tree, "diagnosticMetaData": [:]]]
         ]
         return try JSONSerialization.data(withJSONObject: json)
     }
@@ -201,7 +209,7 @@ final class SellwildTimingAndGuardsTests: FailureCapturingTestCase {
         XCTAssertEqual(reports[2].message, "cpu exception: 91 sec")
         XCTAssertEqual(reports[3].message, "disk writes: unknown")
         XCTAssertEqual(reports[0].stack, "SellwildSDK +13412\nUIKitCore +2204528\nApp +9000")
-        XCTAssertEqual(reports[1].stack, reports[0].stack, "a stack that is not attributed still counts")
+        XCTAssertEqual(reports[1].stack, reports[0].stack)
     }
 
     func testDiagnosticsWithoutASellwildFrameOrUnreadableAreNotReported() throws {
@@ -211,7 +219,8 @@ final class SellwildTimingAndGuardsTests: FailureCapturingTestCase {
         XCTAssertTrue(SellwildDiagnostics.isSellwildBinary("SellwildPrebidSDK"))
         XCTAssertNil(SellwildDiagnostics.sellwildStack(nil))
         let crash = try JSONSerialization.data(withJSONObject: ["crashDiagnostics": [[
-            "callStackTree": ["callStacks": [["callStackRootFrames": [["binaryName": "SellwildSDK"]]]]],
+            "callStackTree": ["callStacks": [["threadAttributed": true,
+                                              "callStackRootFrames": [["binaryName": "SellwildSDK"]]]]],
             "diagnosticMetaData": ["exceptionType": "", "signal": true]
         ]]])
         let report = SellwildDiagnostics.reports(fromJSON: crash).first
@@ -239,12 +248,13 @@ final class SellwildTimingAndGuardsTests: FailureCapturingTestCase {
         let json: [String: Any] = [
             "hangDiagnostics": [["callStackTree": ["callStacks": [
                 ["threadAttributed": true],
-                ["callStackRootFrames": [[
+                ["threadAttributed": true, "callStackRootFrames": [[
                     "offsetIntoBinaryTextSegment": 1, "subFrames": [["binaryName": "SellwildSDK"]]
                 ]]]
             ]]]],
             "cpuExceptionDiagnostics": [["callStackTree": ["callStacks": [
-                ["callStackRootFrames": [["binaryName": "SellwildPrebidSDK", "offsetIntoBinaryTextSegment": 2]]]
+                ["threadAttributed": true,
+                 "callStackRootFrames": [["binaryName": "SellwildPrebidSDK", "offsetIntoBinaryTextSegment": 2]]]
             ]], "diagnosticMetaData": [:]]]
         ]
         let reports = SellwildDiagnostics.reports(fromJSON: try JSONSerialization.data(withJSONObject: json))
@@ -301,5 +311,28 @@ extension SellwildTimingAndGuardsTests {
         SellwildGuards.memoryWarning(footprint: { nil })
         XCTAssertNil(capture.events.first?.attributes["ctx.footprintMb"])
         XCTAssertEqual(capture.events.first?.attributes["ctx.adViews"], "0")
+    }
+}
+
+extension SellwildTimingAndGuardsTests {
+
+    /// One of our threads asleep in a crash of the host app is not our crash.
+    func testOnlyTheThreadAtFaultCounts() throws {
+        let ours: [String: Any] = ["binaryName": "SellwildSDK", "offsetIntoBinaryTextSegment": 1]
+        let theirs: [String: Any] = ["binaryName": "App", "offsetIntoBinaryTextSegment": 2]
+        func reports(_ stacks: [(Bool?, [String: Any])]) throws -> [SellwildDiagnostics.Report] {
+            let threads = stacks.map { attributed, frame -> [String: Any] in
+                var thread: [String: Any] = ["callStackRootFrames": [frame]]
+                thread["threadAttributed"] = attributed
+                return thread
+            }
+            return SellwildDiagnostics.reports(fromJSON: try JSONSerialization.data(withJSONObject: [
+                "crashDiagnostics": [["callStackTree": ["callStacks": threads]]]
+            ]))
+        }
+        XCTAssertEqual(try reports([(false, ours), (true, ours)]).map(\.stack), ["SellwildSDK +1"])
+        XCTAssertEqual(try reports([(false, ours), (true, theirs)]), [], "the host app is at fault")
+        XCTAssertEqual(try reports([(false, ours)]), [], "no thread at fault: nobody knows")
+        XCTAssertEqual(try reports([(nil, ours), (nil, theirs)]), [])
     }
 }

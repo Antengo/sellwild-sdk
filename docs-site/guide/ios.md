@@ -183,6 +183,13 @@ final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
 
 Every delegate method is optional. `load()` fetches listings and draws the feed; `refresh()` fetches again. Users can also pull to refresh.
 
+After 1.15.0, the feed draws in steps, so a slow connection doesn't hold back the ads:
+
+- If the listings take more than 1.5 seconds, the ads show first and the listings join them.
+- `sellwildFeedDidLoad` and `didBecomeReadyWithListingCount` fire once per load, when the listings are on screen.
+- Local listings, if Sellwild has turned them on for your app, are added up to 2 seconds later, below what the user has already seen. They aren't in the count.
+- If `refresh()` fails, the listings on screen stay and `didFailWithError` fires.
+
 ### SwiftUI
 
 ```swift

@@ -14,7 +14,11 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
         var config = try feedConfig(overrides, col1: "LLGLLGLLG")
         config.mobileZids = zones
         let (feed, delegate) = loadingFeed(config)
-        try answerFeed(nil)
+        if overrides["SLICES"] == nil {
+            try answerFeed(nil)
+        } else {
+            clock.advance(to: SellwildFeedRun.adsAloneAfter)
+        }
         feed.tableView.layoutIfNeeded()
         XCTAssertEqual(feed.rowKeys, ["header", "ad:0:G:43", "ad:1:G:44", "ad:2:G:45"])
         XCTAssertEqual(adViews.map(\.zoneId), zones)
@@ -69,8 +73,6 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
         let (feed, delegate) = try adsAlone()
         let first = try row(of: adViews[0])
         feed.refresh()
-        // The older load's retry, then the new load's first try.
-        try answerFeed(nil)
         try answerFeed(listings(6))
         spin { delegate.calls.contains("ready 6") }
         feed.tableView.layoutIfNeeded()
@@ -97,10 +99,8 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
         let (feed, delegate) = try adsAlone(["SLICES": true])
         let first = try row(of: adViews[0])
         leave(feed)
-        try answerFeed(listings(6))
+        try answerSlices(["a", "b", "c", "d", "e", "f"])
         XCTAssertEqual(delegate.calls, ["load", "ready 6"], "the host hears of them at once")
-        answerFile("/slices/pubs/", .json(["slices": ["s-a1"]]))
-        answerFile("/slices/s-a1", try file(["a", "b", "c", "d", "e", "f"]))
         comeBack(feed)
         XCTAssertEqual(listingIds(feed), ["a", "b", "c", "d", "e", "f"], "no listing had been seen")
         XCTAssertTrue(try shown(feed, 3) === first)
@@ -109,15 +109,17 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
     }
 
     func testAdsSeenAloneDoNotHoldBackTheListingsBetweenThem() throws {
-        let (feed, _) = try adsAlone(["SLICES": true])
+        SellwildGeoStore.current = SellwildGeo(state: "TX")
+        let (feed, _) = try adsAlone(["LOCAL_CAR_LANES": [["lane": "examplecars", "percent": 50]]])
         try answerFeed(listings(6))
         feed.tableView.layoutIfNeeded()
+        XCTAssertEqual(listingIds(feed), ["1", "2", "3", "4", "5", "6"])
         let seen = onScreen(feed)
         XCTAssertLessThan(seen.count, 7)
-        answerFile("/slices/pubs/", .json(["slices": ["s-a1"]]))
-        answerFile("/slices/s-a1", try file(["a", "b", "c", "d", "e", "f"]))
+        try answerCars(["c1", "c2"])
         XCTAssertEqual(Array(feed.rowKeys.prefix(seen.count)), seen)
-        XCTAssertEqual(listingIds(feed).suffix(2).allSatisfy { "abcdef".contains($0) }, true, "\(feed.rowKeys)")
+        XCTAssertTrue(feed.rowKeys.contains("listing:c1#1") || feed.rowKeys.contains("listing:c2#1"),
+                      "above the ads seen alone, below the cards seen since: \(feed.rowKeys)")
         scrollThrough(feed)
         XCTAssertEqual(adViews.map(\.zoneId), zones)
     }
@@ -133,6 +135,7 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
         XCTAssertEqual(adViews.map(\.zoneId), ["43", "44"])
         noFill(adViews[0])
         let cells = feed.tableView.visibleCells
+        clock.advance(by: SellwildHouseCarsPick.wait)
         let houseCard = try XCTUnwrap(card(in: try row(of: adViews[0])))
         let seen = onScreen(feed)
         leave(feed)
@@ -145,6 +148,20 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
         XCTAssertTrue(zip(feed.tableView.visibleCells, cells).prefix(3).allSatisfy { $0 === $1 }, "no reload")
         XCTAssertEqual(adViews.map(\.zoneId), ["43", "44"])
         XCTAssertFalse(houseCard.isHidden)
+    }
+
+    func testCardsAndCarsThatBothAnswerOffTheWindowJoinTheAdsTogether() throws {
+        SellwildGeoStore.current = SellwildGeo(state: "TX")
+        let (feed, delegate) = try adsAlone(["LOCAL_CAR_LANES": [["lane": "examplecars", "percent": 50]]])
+        leave(feed)
+        try answerFeed(listings(6))
+        try answerCars(["c1"])
+        XCTAssertEqual(delegate.calls, ["load", "ready 6"])
+        XCTAssertEqual(listingIds(feed), [], "the table waits")
+        comeBack(feed)
+        XCTAssertEqual(listingIds(feed), ["1", "c1", "2", "3", "4", "5"], "none had been seen")
+        scrollThrough(feed)
+        XCTAssertEqual(adViews.map(\.zoneId), zones)
     }
 
     func testANewLoadDropsTheChangeThatWaited() throws {
@@ -172,7 +189,8 @@ final class SellwildFeedKeptAdsTests: FeedStepsTestCase {
         }
         spin { gone == nil }
         XCTAssertNil(gone)
-        try answerCars(["c1"])
+        XCTAssertEqual(files.urls, [], "called off")
+        clock.advance(to: 60)
         XCTAssertEqual(heard?.calls, ["load", "ready 3"])
         capture.none()
     }

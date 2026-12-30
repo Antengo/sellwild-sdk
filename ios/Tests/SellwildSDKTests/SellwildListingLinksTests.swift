@@ -22,6 +22,19 @@ final class SellwildListingLinksTests: XCTestCase {
         XCTAssertEqual(out.failure?.code, .listingsItemUrlInvalid)
     }
 
+    func testARelativeLinkIsRefusedWithoutATagToo() throws {
+        for url in ["/product/19", "product/19", "//shop.example/19", "?id=19", "https:///x", "https:shop.example/x"] {
+            let listing = try makeListing("19", ["url": url])
+            let out = SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: nil,
+                                                      rules: exampleLinkRules)
+            XCTAssertTrue(out.url.hasPrefix("https://sellwild.com/product/19?"), url)
+            XCTAssertEqual(out.failure?.code, .listingsItemUrlInvalid, url)
+        }
+        let remote = try makeListing("20", ["dataSourceId": "31", "remote_url": "/x"])
+        XCTAssertEqual(SellwildListingLinks.listingUrl(remote, tag: nil, partnerCode: "examplepub", bhTag: nil)
+            .failure?.code, .listingsItemUrlInvalid)
+    }
+
     func testOwnUrlWithoutTagIsKept() throws {
         let listing = try makeListing("20", ["url": "https://shop.example/x?a=b c"])
         XCTAssertEqual(SellwildListingLinks.listingUrl(listing, tag: nil, partnerCode: "examplepub", bhTag: "").url,
@@ -47,9 +60,11 @@ final class SellwildListingLinksTests: XCTestCase {
         XCTAssertEqual(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil).url,
                        "https://dealer.example/x", "no rules at all: as it is, as before there were rules")
         let shopOnly = SellwildLinkRules(dealer: nil, shop: rules.shop)
-        XCTAssertTrue(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil,
-                                                      rules: shopOnly).url.hasPrefix("https://sellwild.com/product/23"),
-                      "rules, but no dealer rule: the remote_url is not opened")
+        XCTAssertEqual(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil,
+                                                       rules: shopOnly).url,
+                       "https://dealer.example/x", "a shop rule says nothing about the dealer's data source")
+        XCTAssertTrue(SellwildListingLinks.hasOwnLink(dealer, rules: shopOnly))
+        XCTAssertFalse(SellwildListingLinks.hasOwnLink(other, rules: shopOnly))
         let empty = try makeListing("26", ["dataSourceId": "31", "remote_url": ""])
         XCTAssertTrue(SellwildListingLinks.listingUrl(empty, tag: nil, partnerCode: "examplepub", bhTag: nil,
                                                       rules: rules).url.hasPrefix("https://sellwild.com/product/26"))
@@ -108,6 +123,13 @@ final class SellwildListingLinksTests: XCTestCase {
         XCTAssertEqual(SellwildListingLinks.withWidgetUid("http://sellwild.com/p", uid: "u"), "http://sellwild.com/p")
         XCTAssertEqual(SellwildListingLinks.withWidgetUid("https://shop.sellwild.com/p", uid: "u"),
                        "https://shop.sellwild.com/p")
+        for other in ["https://sellwild.com.example/p", "https://notsellwild.com/p",
+                      "https://www.sellwild.com@x.example/p", "https://m.www.sellwild.com/p",
+                      "https://shop.example/?u=https://sellwild.com/p"] {
+            XCTAssertEqual(SellwildListingLinks.withWidgetUid(other, uid: "u"), other)
+        }
+        XCTAssertEqual(SellwildListingLinks.withWidgetUid("HTTPS://WWW.sellwild.com", uid: "u"),
+                       "HTTPS://WWW.sellwild.com?sw_wuid=u")
         XCTAssertEqual(SellwildListingLinks.withWidgetUid("https://sellwild.com/p?sw_wuid&a=1", uid: "u"),
                        "https://sellwild.com/p?a=1&sw_wuid=u")
     }
