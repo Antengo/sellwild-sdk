@@ -59,11 +59,12 @@ How it runs:
 | `contracts-validate` | every contract file against its schema | 0.3s |
 | `contracts-test` | `npm --prefix contracts test` | 5s |
 | `coverage-gate-test` | tests of `tools/coverage-gate.mjs` | 0.3s |
+| `release-files-test` | tests of the package checks in `release/` | 3s |
 | `tsgo-sample-rn` | tsgo on the React Native sample, `samples/demo-app` (its `typecheck` script; it checks the SDK sources it imports too) | 1s |
 | `eslint-sample-rn` | ESLint (`@react-native` config) on `samples/demo-app`, with `--max-warnings 0` | 2s |
 | `jest-sample-rn` | Jest on `samples/demo-app`, its Metro config included | 1s |
 | `detekt-android` | detekt on `android/` and the React Native Android bridge | 12s; 20-40s after Kotlin changes |
-| total | | 44s (17 steps) |
+| total | | 47s (18 steps) |
 
 `--full` adds these, in this order (measured 2026-09-25, load 20-60):
 
@@ -72,6 +73,7 @@ How it runs:
 | `android-lint` | Android Lint (`lintDebug`) | 16s |
 | `android-coverage` | `bash scripts/coverage/android.sh` | 21s |
 | `kotlin-warnings` | Kotlin compiler-warnings ratchet (a full recompile) | 26s |
+| `android-aar` | builds the Android library partners get, shrunk by R8, and checks it: public classes the same, other names scrambled (`release/check/android.mjs`) | 30s |
 | `sample-android-lint` | the SDK to mavenLocal, then detekt (the SDK's rules plus the sample's `detekt.yml`) and Android Lint (warnings are errors) on `samples/feed-demo-android` | 30s |
 | `rn-bridge-android` | `bash scripts/rn/compile-bridge-android.sh`: the SDK to mavenLocal, then the bridge's Kotlin inside `samples/demo-app`. The last Gradle step: it stops both Gradle versions | 22s (12s warm at load 2, 94s cold) |
 | `rn-bridge-ios` | `bash scripts/rn/compile-bridge-ios.sh`: inside the native lock, `pod install` when stale, then `xcodebuild` of the `SellwildSDK-RN` pod target for the simulator. No app, no simulator | 29s after the webview pod left (4s warm, 87s cold) |

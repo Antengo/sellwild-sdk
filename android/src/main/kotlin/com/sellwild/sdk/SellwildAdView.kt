@@ -1108,7 +1108,7 @@ open class SellwildAdView @JvmOverloads constructor(
         }
     }
 
-    private fun bannerAdListener() = object : AdListener() {
+    private fun bannerAdListener(): AdListener = object : AdListener() {
         override fun onAdLoaded() {
             val self = this@SellwildAdView
             // Visible again after a Boltive block (handleBoltiveBlock hides it).

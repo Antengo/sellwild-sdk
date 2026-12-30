@@ -24,6 +24,16 @@ android {
         versionName = "1.0"
     }
 
+    buildTypes {
+        release {
+            // Shrunk, as a store build is, so the SDK's consumer rules are used for real
+            // (SELLWILD_E2E_SHRUNK=1, e2e/README.md). Debug key: this app is never published.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

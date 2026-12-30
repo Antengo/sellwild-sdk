@@ -13,7 +13,7 @@ The SDK now comes compiled, not as source. Install lines, module names, package 
 - iOS: you need Xcode 16.4 or later.
 - Swift Package Manager: the package is for iOS only. It no longer lists macOS.
 - React Native and `@sellwild/sdk-core`: import from the package name only. Paths into the package, such as `@sellwild/react-native-sdk/src/...`, are gone.
-- Android: there is no sources jar, so your IDE shows the SDK's names and types but not its code.
+- Android: there is no sources jar, so your IDE shows the SDK's names and types but not its code. Classes that aren't for apps have short names, such as `com.sellwild.sdk.a`, in stack traces too.
 
 **The feed, on every platform**
 

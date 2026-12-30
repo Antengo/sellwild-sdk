@@ -666,7 +666,7 @@ open class SellwildFeedView @JvmOverloads constructor(
 
     // ── Viewable cards (spec/FEED-PARITY.md section 6) ───────────────────────
 
-    private val tick = object : Runnable {
+    private val tick: Runnable = object : Runnable {
         // Runs only while posted: stopTicking() removes it on this same thread.
         override fun run() {
             checkViewable()
@@ -743,7 +743,7 @@ open class SellwildFeedView @JvmOverloads constructor(
     }
 
     /** The feed as its house slots see it when they pick. */
-    private val page = object : SellwildFeedPage {
+    private val page: SellwildFeedPage = object : SellwildFeedPage {
         override val listings get() = this@SellwildFeedView.listings
         override val rows get() = adapter.currentRows()
         override val rowKeys get() = adapter.currentKeys()
@@ -979,7 +979,7 @@ open class SellwildFeedView @JvmOverloads constructor(
         fun look(listing: SellwildListing): SellwildCardLook
     }
 
-    private val cardHooks = object : CardHooks {
+    private val cardHooks: CardHooks = object : CardHooks {
         override fun onTap(listing: SellwildListing) = handleFeedListingTap(listing)
         override fun onDrawn(listing: SellwildListing) = onCardDrawn(listing)
         override fun look(listing: SellwildListing): SellwildCardLook = lookOf(listing)

@@ -1,7 +1,8 @@
 # App "android": the native Android sample, samples/feed-demo-android (Compose,
 # application id com.sellwild.sample). It builds against the SDK in android/,
 # published to mavenLocal first. Flows: e2e/maestro/android. Sourced by
-# scripts/e2e/run.sh.
+# scripts/e2e/run.sh. SELLWILD_E2E_SHRUNK=1 runs them on the release build,
+# which R8 shrinks as it does a store build.
 
 E2E_APP_ID=com.sellwild.sample
 E2E_FLOWS="$ROOT/e2e/maestro/android"
@@ -16,7 +17,9 @@ android_gradle() {
 }
 
 e2e_build() {
-  E2E_APP_PATH="$ANDROID_SAMPLE/app/build/outputs/apk/debug/app-debug.apk"
+  local variant=debug task=assembleDebug
+  [ "${SELLWILD_E2E_SHRUNK:-}" = "1" ] && variant=release task=assembleRelease
+  E2E_APP_PATH="$ANDROID_SAMPLE/app/build/outputs/apk/$variant/app-$variant.apk"
   [ "${SELLWILD_E2E_NO_BUILD:-}" = "1" ] && return 0
   export ANDROID_HOME="$ANDROID_SDK_DIR"
   local status=0
@@ -25,7 +28,7 @@ e2e_build() {
   # builds use one Gradle version, so one --stop ends every daemon.
   android_gradle "$ROOT/android" publishReleasePublicationToMavenLocal || status=1
   if [ "$status" -eq 0 ]; then
-    android_gradle "$ANDROID_SAMPLE" :app:assembleDebug || status=1
+    android_gradle "$ANDROID_SAMPLE" :app:"$task" || status=1
   fi
   "$ROOT/android/gradlew" -p "$ROOT/android" --stop
   return "$status"
