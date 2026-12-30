@@ -20,6 +20,8 @@ internal class SellwildFeedSession(
     private val steps: SellwildSliceSteps,
     private val sink: SellwildEventSink?,
     private val uid: String?,
+    /** The reader id as links may carry it. */
+    private val linkId: (String?) -> String? = SellwildLinkId::of,
 ) {
     /** The load as it is on screen: its first cards, then with the local files among them ([mixIn]). */
     var load: SellwildFeedLoad = load
@@ -56,7 +58,7 @@ internal class SellwildFeedSession(
         load.stepFileOf(listing)?.let { steps.noteSeen(it) }
     }
 
-    /** The URL a tap on [listing] opens: the web's listing link, with the reader id on sellwild.com links. */
+    /** The URL a tap on [listing] opens: the web's listing link, with [linkId] on sellwild.com links. */
     fun urlFor(listing: SellwildListing): String = resolve(listing).url
 
     private fun resolve(listing: SellwildListing): SellwildListingLinks.Resolved {
@@ -67,7 +69,7 @@ internal class SellwildFeedSession(
             config.bhTag,
             linkRules,
         )
-        return r.copy(url = SellwildListingLinks.withWidgetUid(r.url, uid))
+        return r.copy(url = SellwildListingLinks.withWidgetUid(r.url, linkId(uid)))
     }
 
     /**

@@ -19,6 +19,7 @@ interface SellwildRNModuleShape {
     useCachedConfigFirst: boolean,
   ) => Promise<string | null>
   clearRemoteConfigCache?: () => void
+  mayLinkInstallId?: () => Promise<boolean>
 }
 
 /** The methods a host calls. The config ones below have a fallback in core. */
@@ -53,6 +54,14 @@ function callNative<K extends NativeCommand>(method: K, arg: Parameters<NonNulla
   if (reportedMissing.has(method)) return
   reportedMissing.add(method)
   logFailure({ code: 'bridge.native_module.missing', component: 'bridge', severity: 'warn', message: missing })
+}
+
+/**
+ * Whether sellwild.com links may carry the install ID: false when the person
+ * refused tracking, and when there is no native module to say.
+ */
+export async function mayLinkInstallId(): Promise<boolean> {
+  return (await SellwildRNModule?.mayLinkInstallId?.()) === true
 }
 
 // Let the native SDK find the config, so React Native apps reuse, refresh and

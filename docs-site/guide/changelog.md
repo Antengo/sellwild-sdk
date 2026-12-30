@@ -12,7 +12,7 @@ Not out yet. You don't need to change any code, but check two things: your store
 - `onLoad`, `onFeedReady` and their iOS versions are called once per load, when the listings are on screen. If Sellwild has turned on local listings for your app, those are added up to 2 seconds later, below what the user has already seen, and aren't in the ready count.
 - A failed listings download is tried once more. If a refresh fails, the listings on screen stay. One broken listing no longer fails the whole feed.
 - A listing opens its own link only when that is a full `http` or `https` address. Any other opens the listing's page on sellwild.com.
-- sellwild.com links carry the install ID as `sw_wuid`.
+- sellwild.com links carry the install ID as `sw_wuid`, but not for users who refused tracking in the device's settings, Apple's prompt or your consent tool.
 - Android: new `urlFor` on `SellwildFeedView` gives the exact link the SDK would open for a listing. React Native: `useSellwildListings` has it too.
 - Listing photos are no longer blank on Android 11 and older, on iOS 15, and in React Native apps on Android. Those can't show AVIF photos, so the feed now asks for WebP ones there. This includes `fetchListings`.
 

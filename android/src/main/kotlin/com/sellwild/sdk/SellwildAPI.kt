@@ -165,13 +165,14 @@ data class SellwildListing(
      *
      * An https sellwild.com result also carries [readerId] as `sw_wuid`, so sellwild.com can
      * match this reader to their visit. It defaults to the SDK's stored reader id (`_sw_uid`)
-     * once any SDK view has made the event queue; before that, and for an empty id, the link
-     * has no `sw_wuid`.
+     * once any SDK view has made the event queue; before that, for an empty id, and for a user
+     * who refused tracking (the phone's ad settings or your consent tool), the link has no
+     * `sw_wuid`.
      */
     fun tapUrl(
         partnerCode: String?,
         bhTag: String? = null,
-        readerId: String? = SellwildEventQueue.sharedUidOrNull(),
+        readerId: String? = SellwildEventQueue.sharedLinkIdOrNull(),
         remoteJson: String?,
     ): String? = tapUrl(partnerCode, bhTag, readerId, SellwildLinkRules.of(remoteJson))
 
@@ -571,7 +572,11 @@ class SellwildEventQueue internal constructor(
      */
     internal val appStateListener = object : SellwildAppState.Listener {
         override fun onAppBackgrounded() = batcher.onAppBackgrounded()
-        override fun onAppForegrounded() = batcher.onAppForegrounded()
+        override fun onAppForegrounded() {
+            batcher.onAppForegrounded()
+            // The reader may have been in the phone's privacy settings.
+            scope.launch { SellwildLinkId.ask() }
+        }
     }
 
     /**
@@ -739,15 +744,17 @@ class SellwildEventQueue internal constructor(
             if (created) {
                 queue.watchAppState()
                 queue.scope.launch { SellwildFailures.attachQueue(queue) }
+                queue.scope.launch { SellwildLinkId.ask(context) }
             }
             return queue
         }
 
         /**
-         * The process-wide queue's reader id (`_sw_uid`), or null before any SDK view made the
-         * queue. [SellwildListing.tapUrl]'s default, since it has no Context.
+         * The process-wide queue's reader id (`_sw_uid`) for a link, or null before any SDK view
+         * made the queue and when links may not carry it ([SellwildLinkId]).
+         * [SellwildListing.tapUrl]'s default, since it has no Context.
          */
-        internal fun sharedUidOrNull(): String? = instance?.uid
+        internal fun sharedLinkIdOrNull(): String? = SellwildLinkId.of(instance?.uid)
 
         /** Forgets the process-wide queue. Tests only. */
         internal fun resetSharedForTests() {

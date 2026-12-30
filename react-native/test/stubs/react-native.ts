@@ -45,6 +45,8 @@ export interface SellwildRNModuleStub {
   // uses core's own download; a test adds them before it loads commands.ts.
   remoteConfigJson?: Mock<(partnerCode: string, slug: string, timeoutMs: number, useCachedConfigFirst: boolean) => Promise<string | null>>
   clearRemoteConfigCache?: Mock<() => void>
+  // Left out of the default stub too: links then go without the install ID.
+  mayLinkInstallId?: Mock<() => Promise<boolean>>
 }
 
 // The native view managers the SDK registers on iOS and Android.

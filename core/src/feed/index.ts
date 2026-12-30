@@ -50,6 +50,13 @@ export interface SellwildFeedOptions {
    * cards. A callback is waited for one second.
    */
   geoState?: string | null | (() => string | null | undefined | Promise<string | null | undefined>)
+  /**
+   * Whether links to sellwild.com may carry the reader id as `sw_wuid`, so
+   * sellwild.com can match the visit. Only the host knows: say true when the
+   * person has not refused tracking. A callback is waited for one second.
+   * Default: false.
+   */
+  linkUid?: boolean | (() => boolean | Promise<boolean>)
   /** The GET the feed uses. Default: global fetch with a deadline. */
   fetcher?: FeedFetcher
   /**
@@ -123,11 +130,13 @@ async function loadFeed (config: SellwildConfig, options: SellwildFeedOptions, d
   // Asked together: nothing of the app's holds the first request back over HOST_WAIT_MS.
   const storage = options.storage || sharedMemoryStorage
   const geo = within(hostGeoState(options.geoState), HOST_WAIT_MS, () => null)
+  const mayLink = within(hostLinkUid(options.linkUid), HOST_WAIT_MS, () => false)
   const uid = await readReaderIdWithin(storage, HOST_WAIT_MS, useId)
   if (uid) useId(uid)
   // Asked to load: needs no answer, as on iOS and Android. After the id, so it carries it.
   sendFeedEvent(sink, (options.surface || new FeedSurface()).viewEvent(feedPartnerCode(config)))
   const geoState = await geo
+  const linkUid = await mayLink ? uid : null
   if (drop.aborted) return DROPPED
 
   const steps = new SliceSteps(storage)
@@ -143,7 +152,7 @@ async function loadFeed (config: SellwildConfig, options: SellwildFeedOptions, d
   })
   const result = await loader.load(config)
   if (!result.ok) return result
-  const session = new FeedSession({ load: result.load, config, steps, sink, uid, now: options.now, drop: () => drop.abort() })
+  const session = new FeedSession({ load: result.load, config, steps, sink, linkUid, now: options.now, drop: () => drop.abort() })
   return { ok: true, listings: result.load.listings, mixed: mixedList(result.load, session), session, uid }
 }
 
@@ -155,6 +164,16 @@ async function mixedList (load: FeedLoad, session: FeedSession): Promise<Sellwil
   } catch (error) {
     logFailure({ code: 'feed.load.exception', component: 'feed', severity: 'warn', message: 'mixing the local listings in threw; the feed stays as it was', error, context: { step: 'mix' } })
     return null
+  }
+}
+
+/** Whether the host lets links carry the reader id; no when it does not say or its callback throws (reported). */
+async function hostLinkUid (given: SellwildFeedOptions['linkUid']): Promise<boolean> {
+  try {
+    return (typeof given === 'function' ? await given() : given) === true
+  } catch (error) {
+    logFailure({ code: 'feed.load.exception', component: 'feed', severity: 'warn', message: "the host's linkUid callback threw; links go without the reader id", error, context: { step: 'linkUid' } })
+    return false
   }
 }
 

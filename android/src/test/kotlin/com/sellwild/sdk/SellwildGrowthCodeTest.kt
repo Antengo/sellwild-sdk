@@ -3,6 +3,8 @@ package com.sellwild.sdk
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.gms.common.GooglePlayServicesNotAvailableException
+import com.sellwild.sdk.SellwildLinkId.AdTracking
 import com.sellwild.sdk.factories.AppConfigFactory
 import com.sellwild.sdk.factories.EidBlobFactory
 import com.sellwild.sdk.factories.GrowthCodeSyncResponseFactory
@@ -25,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
 
 /** Stands in for Play Services' AdvertisingIdClient, which SellwildGrowthCode reaches by reflection. */
 object FakeAdvertisingIdClient {
@@ -49,6 +52,19 @@ object OddAdvertisingIdClient {
 
     @JvmStatic
     fun getAdvertisingIdInfo(@Suppress("UNUSED_PARAMETER") context: Context): Info = Info()
+}
+
+/** Play Services while it updates: its call throws. */
+object BusyAdvertisingIdClient {
+    @JvmStatic
+    fun getAdvertisingIdInfo(@Suppress("UNUSED_PARAMETER") context: Context): Any = throw IOException("busy")
+}
+
+/** Google's client on a phone with no Play Services. */
+object NoAdvertisingIdClient {
+    @JvmStatic
+    fun getAdvertisingIdInfo(@Suppress("UNUSED_PARAMETER") context: Context): Any =
+        throw GooglePlayServicesNotAvailableException(9)
 }
 
 /**
@@ -467,6 +483,27 @@ class SellwildGrowthCodeTest {
         assertNull(SellwildGrowthCode.advertisingId(context, fake))
         assertNull("getters of other types", SellwildGrowthCode.advertisingId(context, OddAdvertisingIdClient::class.java.name))
         assertNull("no Play Services client class", SellwildGrowthCode.advertisingId(context, "com.example.NoSuchClient"))
+        assertEquals("never reported (privacy)", emptyList<String>(), events.codes)
+    }
+
+    @Test
+    fun `the phone's ad setting - refused, fine, or not known`() {
+        fun setting(client: Class<*>) = SellwildGrowthCode.adTracking(context, client.name)
+        val fake = FakeAdvertisingIdClient::class.java
+
+        FakeAdvertisingIdClient.next = FakeAdvertisingIdClient.Info(maid, limited = false)
+        assertEquals(AdTracking.OK, setting(fake))
+        FakeAdvertisingIdClient.next = FakeAdvertisingIdClient.Info(maid, limited = true)
+        assertEquals("limited", AdTracking.REFUSED, setting(fake))
+        FakeAdvertisingIdClient.next =
+            FakeAdvertisingIdClient.Info("00000000-0000-0000-0000-000000000000", limited = false)
+        assertEquals("the ID was deleted", AdTracking.REFUSED, setting(fake))
+
+        FakeAdvertisingIdClient.next = null
+        assertEquals("no answer", AdTracking.UNKNOWN, setting(fake))
+        assertEquals("busy", AdTracking.UNKNOWN, setting(BusyAdvertisingIdClient::class.java))
+        assertEquals("a phone with no Play Services", AdTracking.OK, setting(NoAdvertisingIdClient::class.java))
+        assertEquals(AdTracking.OK, SellwildGrowthCode.adTracking(context, "com.example.NoSuchClient"))
         assertEquals("never reported (privacy)", emptyList<String>(), events.codes)
     }
 

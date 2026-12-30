@@ -71,6 +71,13 @@ final class SellwildRNModule: NSObject {
         }
     }
 
+    /// JS: `await SellwildRNModule.mayLinkInstallId()`. Whether sellwild.com links
+    /// may carry the install ID: false for a user who refused tracking. Never rejects.
+    @objc(mayLinkInstallId:rejecter:)
+    func mayLinkInstallId(_ resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+        resolve(SellwildSession.shared.linkUid != nil)
+    }
+
     /// JS: `SellwildRNModule.clearRemoteConfigCache()`.
     @objc(clearRemoteConfigCache)
     func clearRemoteConfigCache() {

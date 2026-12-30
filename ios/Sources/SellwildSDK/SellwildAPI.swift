@@ -546,7 +546,7 @@ public final class SellwildSession {
     static let key = "_sw_uid"
 
     /// The reader id (`_sw_uid`): a lower-case UUID v4, kept for good in
-    /// UserDefaults. The events, slice steps and `sw_wuid` all use it.
+    /// UserDefaults. The events and slice steps use it, and links use `linkUid`.
     public lazy var uid: String = Self.readerId(defaults: .standard)
 
     /// The stored reader id, made once. An id an older SDK stored upper-case

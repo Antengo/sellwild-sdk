@@ -13,6 +13,8 @@ RCT_EXTERN_METHOD(remoteConfigJson:(NSString *)partnerCode
                   useCachedConfigFirst:(BOOL)useCachedConfigFirst
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(mayLinkInstallId:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(clearRemoteConfigCache)
 
 @end

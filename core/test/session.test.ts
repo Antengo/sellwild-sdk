@@ -3,7 +3,7 @@
 // viewable rule, and failures through logFailure.
 
 import { describe, expect, it, vi } from 'vitest'
-import type { SdkEvent, SellwildListing } from '../src'
+import type { SdkEvent, SellwildFeedOptions, SellwildListing } from '../src'
 import { eventQueue } from '../src/event-queue'
 import {
   sdk,
@@ -35,7 +35,7 @@ const RULES = { linkRules: EXAMPLE_LINK_RULES }
 
 async function loaded (remote: Record<string, unknown> = RULES, routes: Record<string, ReturnType<typeof body>> = {}, extra: Partial<TestOptions> = {}, cfg: Record<string, unknown> = {}) {
   const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2, 3], { rv: 'r1' }, { 2: { url: 'https://other.example/item/2' }, 3: { dataSourceId: '31', remote_url: 'https://www.dealer.example/?ad=3' } })), ...routes })
-  const o = options(f, extra)
+  const o = options(f, { linkUid: true, ...extra })
   o.storage.items.set('_sw_uid', UID)
   const first = loadedOk(await sdk.loadSellwildFeed(config(remote, cfg), o))
   // The list a host shows in the end: the local listings are in.
@@ -136,6 +136,25 @@ describe('reader id', () => {
 // ── Links (section 5) and clicks (7.1) ───────────────────────────────────────
 
 describe('taps and links', () => {
+  const linkOf = async (linkUid: SellwildFeedOptions['linkUid']) => {
+    const { r, s } = await loaded(RULES, {}, { linkUid })
+    // The events and slices keep the id either way.
+    expect(r.uid).toBe(UID)
+    return s.tap(r.listings[0])
+  }
+
+  it('the reader id is on a link only when the host says it may be', async () => {
+    for (const yes of [true, () => true, () => Promise.resolve(true)]) expect(await linkOf(yes)).toContain(`&sw_wuid=${UID}`)
+    for (const no of [undefined, false, () => false, () => Promise.resolve(false)]) expect(await linkOf(no)).not.toContain('sw_wuid')
+  })
+
+  it('a linkUid callback that throws is reported, and links go without the id', async () => {
+    expect(await linkOf(() => Promise.reject(new Error('no bridge')))).not.toContain('sw_wuid')
+    const [failure, ...more] = feedFailures()
+    expect(failure).toMatchObject({ action: 'feed.load.exception', attributes: { severity: 'warn', 'ctx.step': 'linkUid' } })
+    expect(more).toEqual([])
+  })
+
   it('tap: a feed listing with no link opens the product page with sw= and sw_wuid, and sends click', async () => {
     const { s, r, sink } = await loaded()
     const url = s.tap(r.listings[0])

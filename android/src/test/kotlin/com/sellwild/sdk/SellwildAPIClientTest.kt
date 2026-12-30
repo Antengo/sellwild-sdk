@@ -438,6 +438,8 @@ class SellwildAPIClientTest {
     @Test
     fun `the tap URL's reader id defaults to the process-wide queue's id, and to none before there is a queue`() {
         val product = ListingsParserFor.listing(ListingFactory.variant("no-remote-url"))
+        SellwildLinkId.adTrackingSource = { SellwildLinkId.AdTracking.OK }
+        SellwildLinkId.ask(context)
 
         assertEquals(
             "https://sellwild.com/product/100000028?p=p&utm_source=p&sw=$baseTag" +

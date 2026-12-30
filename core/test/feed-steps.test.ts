@@ -69,7 +69,7 @@ function start (remote: Record<string, unknown>, fetcher: FeedFetcher, options: 
   const storage = options.storage || testStorage({ _sw_uid: UID })
   let result: SellwildFeedResult | undefined
   let mixed: string[] | null | undefined
-  void sdk.loadSellwildFeed(config(remote, extra), { fetcher, sink, rng: () => 0, signal: drop, ...options, storage }).then((r) => {
+  void sdk.loadSellwildFeed(config(remote, extra), { fetcher, sink, rng: () => 0, signal: drop, linkUid: true, ...options, storage }).then((r) => {
     result = r
     if (r.ok) void r.mixed.then((list) => { mixed = list && ids(list) })
   })
@@ -663,6 +663,18 @@ describe('nothing of the app\'s own holds the feed back over 1000 ms', () => {
     // It counts as having given nothing: the config's state is used.
     expect(ok(l).session.load.state).toBe('TX')
     expect(feedFailures().map((e) => e.action)).toEqual(['storage.read.exception'])
+  })
+
+  it('a linkUid callback that never answers is not waited on: links go without the reader id', async () => {
+    const s = server({ ...feed })
+    const l = start({}, s.fetcher, { linkUid: () => new Promise(() => {}) })
+    await pass(999)
+    expect(s.calls).toEqual([])
+    await pass(101)
+    const r = ok(l)
+    expect(r.uid).toBe(UID)
+    expect(r.session.urlFor(r.listings[0])).not.toContain('sw_wuid')
+    expect(feedFailures()).toEqual([])
   })
 
   it('a location that comes in time is used, and one that comes late is not', async () => {

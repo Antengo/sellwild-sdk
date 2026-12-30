@@ -162,6 +162,8 @@ class SellwildFeedViewSessionTest {
             feed.load()
             idle()
         }
+        SellwildLinkId.adTrackingSource = { SellwildLinkId.AdTracking.OK }
+        SellwildLinkId.ask(activity)
         val loaded = feed.urlFor(own)!!
         assertTrue(loaded, loaded.contains("&sw=") && loaded.contains("sw_wuid="))
     }

@@ -363,19 +363,28 @@ class SellwildFeedViewTest {
         assertEquals(listOf("tap:l1", "tap:l1"), calls.calls.filter { it.startsWith("tap") })
     }
 
-    @Test
-    fun `a listing tap that opens sellwild_com carries the reader id as sw_wuid`() {
+    /** The link a tap opens on sellwild.com for a reader whose phone gives [answer]. */
+    private fun linkTapped(answer: SellwildLinkId.AdTracking): String {
+        SellwildLinkId.adTrackingSource = { answer }
+        SellwildLinkId.ask(activity)
         val feed = feed(config("COL1" to "L"))
         load(feed, StubResponse(200, body(listing("l1", "url" to null, "remote_url" to null, "dataSourceId" to null))))
         show(feed)
-
         feed.rows()[1].performClick()
+        return shadowOf(activity).nextStartedActivity.data.toString()
+    }
 
+    @Test
+    fun `a listing tap that opens sellwild_com carries the reader id as sw_wuid`() {
+        val link = linkTapped(SellwildLinkId.AdTracking.OK)
         val uid = SellwildEventQueue.shared(activity).uid
-        assertEquals(
-            "https://sellwild.com/product/l1?p=minimal&utm_source=minimal&sw=0lfjdj&sw_wuid=$uid",
-            shadowOf(activity).nextStartedActivity.data.toString(),
-        )
+        assertEquals("https://sellwild.com/product/l1?p=minimal&utm_source=minimal&sw=0lfjdj&sw_wuid=$uid", link)
+    }
+
+    @Test
+    fun `it goes without the reader id when the reader refused tracking`() {
+        val link = linkTapped(SellwildLinkId.AdTracking.REFUSED)
+        assertEquals("https://sellwild.com/product/l1?p=minimal&utm_source=minimal&sw=0lfjdj", link)
     }
 
     @Test
