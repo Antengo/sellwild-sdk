@@ -166,7 +166,7 @@ final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
             feedView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             feedView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             feedView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            feedView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            feedView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         feedView.load()
     }
@@ -182,6 +182,13 @@ final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
 ```
 
 Every delegate method is optional. `load()` fetches listings and draws the feed; `refresh()` fetches again. Users can also pull to refresh.
+
+After 1.15.0, the feed draws in steps, so a slow connection doesn't hold back the ads:
+
+- If the listings take more than 1.5 seconds, the ads show first and the listings join them.
+- `sellwildFeedDidLoad` and `didBecomeReadyWithListingCount` fire once per load, when the listings are on screen.
+- Local listings, if Sellwild has turned them on for your app, are added up to 2 seconds later, below what the user has already seen. They aren't in the count.
+- If `refresh()` fails, the listings on screen stay and `didFailWithError` fires.
 
 ### SwiftUI
 
@@ -257,7 +264,7 @@ final class ArticleBannerViewController: UIViewController, SellwildAdViewDelegat
             adView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             adView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             adView.widthAnchor.constraint(equalToConstant: 320),
-            adView.heightAnchor.constraint(equalToConstant: 50),
+            adView.heightAnchor.constraint(equalToConstant: 50)
         ])
         adView.load()
     }
@@ -319,7 +326,7 @@ func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListi
 }
 ```
 
-`tapURL(partnerCode:bhTag:)` builds the link the SDK would open. In SwiftUI, return `true` or `false` from `onListingTap`.
+`tapURL(partnerCode:bhTag:)` builds a link that opens the listing. After 1.15.0, add `linkRules: feed.config.linkRules` to use the link rules Sellwild sets for your app, as the SDK's own taps do. In SwiftUI, return `true` or `false` from `onListingTap`.
 
 ## Your own listing UI
 
@@ -338,7 +345,7 @@ func loadListings(config: SellwildConfig) async {
 }
 ```
 
-There is also a completion-handler version, `fetchListings(config:completion:)`. Each `SellwildListing` has `id`, `title`, `price`, `currency`, `photos`, `user` and more; `displayPrice` and `primaryPhoto` are shortcuts. A photo `url` can be an `https` URL or a `data:` URI, so handle both. Open taps with `tapURL(partnerCode:bhTag:)`. Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them. Full list: [API reference](/guide/api-reference).
+There is also a completion-handler version, `fetchListings(config:completion:)`. Each `SellwildListing` has `id`, `title`, `price`, `currency`, `photos`, `user` and more; `displayPrice` and `primaryPhoto` are shortcuts. A photo `url` can be an `https` URL or a `data:` URI, so handle both. Open taps with `tapURL(partnerCode:bhTag:)` (after 1.15.0, add `linkRules: config.linkRules`). Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them. Full list: [API reference](/guide/api-reference).
 
 ## Lifecycle
 

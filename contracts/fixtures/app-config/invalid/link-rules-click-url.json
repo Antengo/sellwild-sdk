@@ -1,0 +1,31 @@
+{
+  "_synthetic": true,
+  "LAYOUT": "app",
+  "NAME": "fixture",
+  "CODE": "fixture",
+  "SLUG": "fixture-app",
+  "basename": "fixture-app",
+  "MOBILE_ZID": [],
+  "MOBILE_ZID_IOS": [],
+  "MOBILE_ZID_ANDROID": [],
+  "DISPLAY_ZID": [],
+  "BIDDERS": {},
+  "linkRules": {
+    "dealer": {
+      "hosts": [
+        "dealer.example"
+      ],
+      "dataSource": "31",
+      "tagParam": "tag",
+      "clickEvent": "clickDealer"
+    },
+    "shop": {
+      "hosts": [
+        "shop.example"
+      ],
+      "dataSource": "35",
+      "clickUrl": "javascript:alert(1)",
+      "productQuery": "&tda=2000002"
+    }
+  }
+}

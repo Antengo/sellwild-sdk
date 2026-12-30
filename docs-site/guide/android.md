@@ -191,6 +191,14 @@ class FeedActivity : AppCompatActivity() {
 
 You can also put `SellwildFeedView` in an XML layout (`<com.sellwild.sdk.SellwildFeedView … />`) and call `setup(config)` and `load()` on it. Call `refresh()` to fetch listings again.
 
+After 1.15.0, the feed draws in steps, so a slow connection doesn't hold back the ads:
+
+- If the listings take more than 1.5 seconds, the ads show first and the listings join them.
+- `onLoad` and `onFeedReady` are called once per load, when the listings are on screen.
+- Local listings, if Sellwild has turned them on for your app, are added up to 2 seconds later, below what the user has already seen. They aren't in the count.
+- If `refresh()` fails, the listings on screen stay and `onError` is called.
+- A feed that is put on screen while your app is in the background loads when the user comes back.
+
 ### Jetpack Compose
 
 ```kotlin
@@ -251,51 +259,54 @@ import kotlinx.coroutines.launch
 
 class ArticleActivity : AppCompatActivity() {
 
-    private lateinit var adView: SellwildAdView
+    // Null until the config is here and setup() has run.
+    private var adView: SellwildAdView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = FrameLayout(this)
         setContentView(container)
 
-        adView = SellwildAdView(this)
-        adView.listener = object : SellwildAdView.Listener {
-            override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
-                Log.d("Sellwild", "Ad rendered in zone $zoneId")
-            }
-
-            override fun onAdFailed(adView: SellwildAdView, message: String) {
-                Log.d("Sellwild", "No ad: $message")
-            }
-        }
-        container.addView(adView)
-
         lifecycleScope.launch {
             val config = SellwildSDK.configure(
                 partnerCode = "YOUR_PARTNER_CODE",
                 slug = "YOUR_APP_SLUG",
             )
-            adView.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
-            adView.load()
+            val banner = SellwildAdView(this@ArticleActivity)
+            banner.listener = object : SellwildAdView.Listener {
+                override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
+                    Log.d("Sellwild", "Ad rendered in zone $zoneId")
+                }
+
+                override fun onAdFailed(adView: SellwildAdView, message: String) {
+                    Log.d("Sellwild", "No ad: $message")
+                }
+            }
+            container.addView(banner)
+            banner.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+            banner.load()
+            adView = banner
         }
     }
 
     override fun onResume() {
         super.onResume()
-        adView.resume()
+        adView?.resume()
     }
 
     override fun onPause() {
-        adView.pause()
+        adView?.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        adView.destroy()
+        adView?.destroy()
         super.onDestroy()
     }
 }
 ```
+
+Call `setup()` before `load()`. Without it nothing loads, and after 1.15.0 `onAdFailed` says so. `resume()` before `setup()` does nothing: the first `onResume` usually runs before the config is here.
 
 Sizes are `AdSize.BANNER_320x50`, `MREC_300x250`, `LEADERBOARD_728x90`, `HALF_PAGE_300x600` and `WIDE_SKYSCRAPER_160x600`. A placement can accept more than one size; `onAdResize` tells you the size that rendered. See [Ad sizes and layout](/guide/ad-sizes).
 
@@ -338,7 +349,9 @@ fun SellwildBannerSlot(
 `onListingTap` returns a `Boolean`:
 
 - `false`: the SDK opens the listing in Chrome Custom Tabs.
-- `true`: you handle the tap, for example with your own screen. `listing.tapUrl(config.partnerCode, config.bhTag)` gives the link the SDK would open.
+- `true`: you handle the tap, for example with your own screen. `listing.tapUrl(config.partnerCode, config.bhTag)` gives a link that opens the listing. After 1.15.0, prefer `feedView.urlFor(listing)`: it gives the exact link the SDK would open, or null when the listing has none. The tap is counted either way.
+
+After 1.15.0, a listing opens its own link only when that is a full `http` or `https` address. Any other opens the listing's page on sellwild.com.
 
 ## Your own listing UI
 
@@ -360,14 +373,14 @@ suspend fun loadListings(context: Context, config: SellwildConfig): List<Sellwil
 }
 
 fun describe(listing: SellwildListing, config: SellwildConfig): String {
-    val price = listing.displayPrice?.let { "${listing.currency ?: ""} $it" } ?: ""
+    val price = listing.displayPrice?.let { "${listing.currency.orEmpty()} $it" }.orEmpty()
     val photo = listing.primaryPhotoUrl
     val link = listing.tapUrl(config.partnerCode, config.bhTag)
     return "${listing.title} $price $photo $link"
 }
 ```
 
-Useful fields on `SellwildListing`: `id`, `title`, `price`, `currency`, `displayPrice` (whole number, or null when there is no price), `photos`, `primaryPhotoUrl`, `user` (seller), and `tapUrl(...)` for the link to open. Photo addresses can be `https` URLs or inline `data:` images, so use an image loader that handles both.
+Useful fields on `SellwildListing`: `id`, `title`, `price`, `currency`, `displayPrice` (whole number, or null when there is no price), `photos`, `primaryPhotoUrl`, `user` (seller), and `tapUrl(...)` for the link to open. After 1.15.0, use `tapUrl(config.partnerCode, config.bhTag, remoteJson = config.remoteJson)` to apply the link rules Sellwild sets for your app, as the feed does. Photo addresses can be `https` URLs or inline `data:` images, so use an image loader that handles both.
 
 A `SellwildAPIClient` keeps fetched listings in memory; call `clearCache()` to fetch fresh ones. Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them.
 
@@ -378,7 +391,7 @@ Banners may refresh on a schedule Sellwild sets. From 1.12.1, they send no ad re
 | Call | Feed (`SellwildFeedView`) | Banner (`SellwildAdView`) |
 |---|---|---|
 | `pause()` | — | In `onPause`. Stops refresh. |
-| `resume()` | — | In `onResume`. Restarts refresh, or loads if the first load never finished. |
+| `resume()` | — | In `onResume`, once `setup()` has run. Restarts refresh, or loads if the first load never finished. |
 | `destroy()` | In `onDestroy` / `onDestroyView`. Also destroys the feed's ad rows. | In `onDestroy` / `onDestroyView`. |
 
 Don't reuse a view after `destroy()`; create a new one.
@@ -389,7 +402,7 @@ Feed listener (`SellwildFeedView.Listener`): `onListingTap`, `onLoad`, `onFeedRe
 
 Banner listener (`SellwildAdView.Listener`): `onAdLoaded`, `onAdImpression`, `onAdClicked`, `onAdFailed`, `onAdResize`, `onHouseAdImpression`, `onAdBlocked`.
 
-Every method has an empty default, so override only the ones you need. `onAdImpression` fires when an ad creative renders; it is not a billing or viewability count. House-ad callbacks mean an unpaid Sellwild fill. See [Ad events](/guide/ad-events) for when each one fires.
+Every method has an empty default, so override only the ones you need. `onAdImpression` fires when an ad creative renders; it is not a billing or viewability count. House-ad callbacks mean an unpaid Sellwild fill. After 1.15.0 the feed calls `onHouseAdImpression` each time an ad request comes back empty and a listing takes its slot, and not again when the same row is redrawn. See [Ad events](/guide/ad-events) for when each one fires.
 
 ## Privacy and audience signals
 
@@ -400,6 +413,8 @@ To pass your own user IDs or location, see [Audience signals](/guide/audience-si
 ## R8 and ProGuard
 
 The SDK ships its own consumer rules. You don't need to add anything to `proguard-rules.pro`.
+
+After 1.15.0 the rules also keep the names of the SDK's classes and methods, so that crash and hang reports can tell the SDK's code from yours. R8 still removes SDK code your app doesn't use, and your own code is built as before.
 
 ## Troubleshooting
 

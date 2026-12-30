@@ -1,6 +1,7 @@
 package com.sellwild.sdk
 
 import android.os.SystemClock
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ internal class SellwildConfigLoader(
     // elapsedRealtime counts time asleep, so an hours-old config never looks
     // recent, and the user cannot change it.
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val fetch: (partnerCode: String, slug: String, timeoutMs: Int, platform: String) -> SellwildSDK.Fetched,
 ) {
     companion object {
@@ -43,7 +45,8 @@ internal class SellwildConfigLoader(
      */
     private data class DownloadKey(val key: Key, val timeoutMs: Int)
 
-    private class Recent(val config: SellwildConfig, val atMs: Long)
+    /** [fetchMs] is how long its download took, until [takeFetchMs] hands it out. */
+    private class Recent(val config: SellwildConfig, val atMs: Long, var fetchMs: Long?)
 
     private val lock = Any()
     private val recent = HashMap<Key, Recent>()
@@ -54,8 +57,9 @@ internal class SellwildConfigLoader(
 
     // Not the caller's scope: one screen going away must not cancel a download
     // that another one is waiting for.
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
+    @Suppress("LongParameterList") // configure()'s own parameters, and where the copy is saved
     suspend fun load(
         partnerCode: String,
         slug: String,
@@ -84,6 +88,14 @@ internal class SellwildConfigLoader(
         running.clear()
     }
 
+    /**
+     * How long the download of the config now in memory took, once: null when nothing was
+     * downloaded since the last call, so a reused config is not timed again.
+     */
+    fun takeFetchMs(partnerCode: String, slug: String): Long? = synchronized(lock) {
+        recent[Key(partnerCode, slug)]?.let { last -> last.fetchMs.also { last.fetchMs = null } }
+    }
+
     private fun recentConfig(key: Key): SellwildConfig? = synchronized(lock) {
         recent[key]?.takeIf { nowMs() - it.atMs < REUSE_MS }?.config
     }
@@ -94,37 +106,45 @@ internal class SellwildConfigLoader(
         platform: String,
     ): Deferred<SellwildConfig> = synchronized(lock) {
         running[key]?.let { return it }
-        val startedIn = generation
-        val download = scope.async {
-            val (partnerCode, slug) = key.key
-            val fetched = fetch(partnerCode, slug, key.timeoutMs, platform)
-            val config = SellwildSDK.resolveConfig(
-                partnerCode, slug, fetched.body, cacheDir, fetched.gone, fetched.denied,
-            )
-            // The body was a JSON object, so this config is the download itself
-            // and not the saved copy.
-            val good = fetched.body != null && config.remoteJson == fetched.body
-            finish(key, startedIn, config, good, fetched.gone)
-            config
-        }
-        running[key] = download
-        download
+        download(key, startedIn = generation, cacheDir, platform).also { running[key] = it }
+    }
+
+    private fun download(
+        key: DownloadKey,
+        startedIn: Int,
+        cacheDir: File?,
+        platform: String,
+    ): Deferred<SellwildConfig> = scope.async {
+        val (partnerCode, slug) = key.key
+        val fetched = fetch(partnerCode, slug, key.timeoutMs, platform)
+        val config = SellwildSDK.resolveConfig(
+            partnerCode,
+            slug,
+            fetched.body,
+            cacheDir,
+            fetched.gone,
+            fetched.denied,
+        )
+        finish(key, startedIn, config, fetched)
+        config
     }
 
     private fun finish(
         key: DownloadKey,
         startedIn: Int,
         config: SellwildConfig,
-        good: Boolean,
-        gone: Boolean,
+        fetched: SellwildSDK.Fetched,
     ) {
+        // The body was a JSON object, so this config is the download itself
+        // and not the saved copy.
+        val good = fetched.body != null && config.remoteJson == fetched.body
         synchronized(lock) {
             // Cleared while it ran: not ours to keep.
             if (startedIn != generation) return
             running.remove(key)
             if (good) {
-                recent[key.key] = Recent(config, nowMs())
-            } else if (gone) {
+                recent[key.key] = Recent(config, nowMs(), fetched.fetchMs)
+            } else if (fetched.gone) {
                 recent.remove(key.key)
             }
         }

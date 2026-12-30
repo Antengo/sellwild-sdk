@@ -52,7 +52,7 @@ final class SellwildSurfaceEventsTests: XCTestCase {
         XCTAssertEqual(listing?.action, "listing")
         XCTAssertEqual(listing?.label, "zone")
         XCTAssertEqual(listing?.attributes, [
-            "surface": "feed", "view_id": guardian.viewId, "size": "300x250", "row": "3", "listingId": "42",
+            "surface": "feed", "view_id": guardian.viewId, "size": "300x250", "row": "3", "listingId": "42"
         ])
         XCTAssertEqual(house(3, nil)?.action, "image")
         XCTAssertNotNil(house(6, nil))
@@ -99,10 +99,12 @@ final class SellwildSurfaceEventsTests: XCTestCase {
     func testClicksSayWhatWasClicked() throws {
         let json = #"{"id": "42", "status": "1", "title": "Bike", "dataSourceId": "31"}"#
         let listing = try JSONDecoder().decode(SellwildListing.self, from: Data(json.utf8))
-        let tap = SellwildSurfaceEvents.listingClick(listing)
+        let tap = SellwildFeedEvents.click(listing: listing, config: SellwildConfig(partnerCode: "acme"),
+                                           tag: .base(rv: nil), rules: .none)
         XCTAssertEqual(tap?.event, "click")
         XCTAssertEqual(tap?.label, "42")
-        XCTAssertEqual(tap?.attributes, ["target": "listing", "dataSourceId": "31"])
+        XCTAssertEqual(tap?.attributes?["target"], "listing")
+        XCTAssertEqual(tap?.attributes?["dataSourceId"], "31")
 
         let ad = SellwildSurfaceEvents.adClick(zoneId: "zone", bidder: "bidder")
         XCTAssertEqual(ad.event, "click")
@@ -113,11 +115,9 @@ final class SellwildSurfaceEventsTests: XCTestCase {
 }
 
 /// The views name their surface at the first load.
-@MainActor
-final class SellwildSurfaceEventsViewTests: XCTestCase {
+final class SellwildSurfaceEventsViewTests: FeedViewTestCase {
 
     private func config() -> SellwildConfig {
-        // Nothing leaves the test: no listings host, no events.
         var config = SellwildConfig(partnerCode: "test-partner", listingsUrl: "http://127.0.0.1:9/none")
         config.remoteJSON = Data(#"{"EVENTS_ENABLED": false}"#.utf8)
         return config

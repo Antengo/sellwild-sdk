@@ -1,11 +1,31 @@
 import XCTest
 @testable import SellwildSDK
 
-/// The feed's pure row builder. A listings failure renders the feed from the
+/// The feed's pure row builder (`SellwildFeedLayout`), from a config as the
+/// feed view passes it. A listings failure renders the feed from the
 /// schedule with zero listings — the ad rows must still be there.
 final class SellwildFeedRowsTests: XCTestCase {
 
-    private func describe(_ rows: [SellwildFeedView.Row]) -> [String] {
+    private func build(_ schedule: String, _ config: SellwildConfig, listings: [SellwildListing] = [],
+                       placeholders: Bool = false) -> [SellwildFeedLayout.Row] {
+        SellwildFeedLayout.build(
+            schedule: schedule, listings: listings,
+            adZones: SellwildFeedLayout.adZones(config.mobileZids),
+            bannerZone: SellwildFeedLayout.bannerZone(mobile: config.mobileBannerZid, banner: config.bannerZid,
+                                                      bottom: config.bottomBannerZid),
+            placeholders: placeholders
+        ).rows
+    }
+
+    private func rows(_ schedule: String, _ config: SellwildConfig) -> [String] {
+        describe(build(schedule, config))
+    }
+
+    private func placeholderRows(_ schedule: String, _ config: SellwildConfig) -> [SellwildFeedLayout.Row] {
+        SellwildFeedLayout.placeholderRows(build(schedule, config, placeholders: true))
+    }
+
+    private func describe(_ rows: [SellwildFeedLayout.Row]) -> [String] {
         rows.map { row in
             switch row {
             case .header: return "header"
@@ -19,29 +39,24 @@ final class SellwildFeedRowsTests: XCTestCase {
     }
 
     func testZeroListingsStillYieldsAdRows() {
-        var config = SellwildConfig(partnerCode: "acme")
+        var config = SellwildConfig(partnerCode: "examplepub")
         config.mobileZids = ["101", "102"]
         config.mobileBannerZid = "201"
 
-        let rows = SellwildFeedView.buildRows(schedule: "LLGLLDLLGB", listings: [], config: config)
-
         // L tokens are skipped; G/D rotate through the zones; B uses the banner zone.
-        XCTAssertEqual(describe(rows), ["header", "G:101", "D:102", "G:101", "B:201"])
+        XCTAssertEqual(rows("LLGLLDLLGB", config), ["header", "G:101", "D:102", "G:101", "B:201"])
     }
 
     func testZeroListingsAndNoZonesIsHeaderOnly() {
         // No cached/fetched config ⇒ no zones ⇒ nothing to show, and no crash.
-        let config = SellwildConfig(partnerCode: "acme")
-        let rows = SellwildFeedView.buildRows(schedule: "LLGLLGB", listings: [], config: config)
-        XCTAssertEqual(describe(rows), ["header"])
+        XCTAssertEqual(rows("LLGLLGB", SellwildConfig(partnerCode: "examplepub")), ["header"])
     }
 
     func testBlankBannerZoneFallsThroughToNextConfiguredZone() {
-        var config = SellwildConfig(partnerCode: "acme")
+        var config = SellwildConfig(partnerCode: "examplepub")
         config.mobileBannerZid = ""
         config.bannerZid = "301"
-        let rows = SellwildFeedView.buildRows(schedule: "B", listings: [], config: config)
-        XCTAssertEqual(describe(rows), ["header", "B:301"])
+        XCTAssertEqual(rows("B", config), ["header", "B:301"])
     }
 
     // MARK: Ads before listings (MOBILE_FEED_ADS_BEFORE_LISTINGS)
@@ -59,23 +74,23 @@ final class SellwildFeedRowsTests: XCTestCase {
     }
 
     func testPlaceholderRowsAreTheTopOfTheScheduleWithStandIns() {
-        let rows = SellwildFeedView.placeholderRows(schedule: "LLGLLGLLG", config: exampleConfig())
+        let rows = placeholderRows("LLGLLGLLG", exampleConfig())
         XCTAssertEqual(describe(rows), ["header", "P0", "P1", "G:101", "P2", "P3", "G:102"])
     }
 
     func testPlaceholderRowsWithoutAnAdRowAreJustTheHeader() {
-        XCTAssertEqual(describe(SellwildFeedView.placeholderRows(schedule: "LLLLLLG", config: exampleConfig())), ["header"])
+        XCTAssertEqual(describe(placeholderRows("LLLLLLG", exampleConfig())), ["header"])
         let noZones = SellwildConfig(partnerCode: "example")
-        XCTAssertEqual(describe(SellwildFeedView.placeholderRows(schedule: "LLGLLG", config: noZones)), ["header"])
+        XCTAssertEqual(describe(placeholderRows("LLGLLG", noZones)), ["header"])
     }
 
     func testListingsReplaceTheirStandInsAndEveryAdRowStays() throws {
         let config = exampleConfig()
-        let before = SellwildFeedView.placeholderRows(schedule: "LLGLLGLLG", config: config)
-        let after = SellwildFeedView.buildRows(schedule: "LLGLLGLLG", listings: try listings(6), config: config)
+        let before = placeholderRows("LLGLLGLLG", config)
+        let after = build("LLGLLGLLG", config, listings: try listings(6))
 
         let changes = try XCTUnwrap(SellwildFeedDiff.changes(
-            old: SellwildFeedView.keys(before), new: SellwildFeedView.keys(after)
+            old: SellwildFeedLayout.keys(before), new: SellwildFeedLayout.keys(after)
         ))
 
         // Out: the four stand-ins. In: six listings and the third ad row.
@@ -86,15 +101,23 @@ final class SellwildFeedRowsTests: XCTestCase {
 
     func testFailedListingsFetchDropsTheStandInsAndKeepsTheAdRows() throws {
         let config = exampleConfig()
-        let before = SellwildFeedView.placeholderRows(schedule: "LLGLLGLLG", config: config)
-        let after = SellwildFeedView.buildRows(schedule: "LLGLLGLLG", listings: [], config: config)
+        let before = placeholderRows("LLGLLGLLG", config)
+        let after = build("LLGLLGLLG", config)
 
         let changes = try XCTUnwrap(SellwildFeedDiff.changes(
-            old: SellwildFeedView.keys(before), new: SellwildFeedView.keys(after)
+            old: SellwildFeedLayout.keys(before), new: SellwildFeedLayout.keys(after)
         ))
 
         XCTAssertEqual(changes.removed, [1, 2, 4, 5])
         XCTAssertEqual(changes.inserted, [3])
+    }
+
+    func testARowsKeyNamesItsKindZoneAndPlaceAmongTheAds() throws {
+        var config = exampleConfig()
+        config.mobileBannerZid = "201"
+        let same = try listings(1)
+        XCTAssertEqual(SellwildFeedLayout.keys(build("LDLBG", config, listings: same + same)),
+                       ["header", "listing:1#1", "ad:0:D:101", "listing:1#2", "ad:1:B:201", "ad:2:G:102"])
     }
 
     func testNoDiffWhenSharedRowsChangeOrderOrAKeyRepeats() {

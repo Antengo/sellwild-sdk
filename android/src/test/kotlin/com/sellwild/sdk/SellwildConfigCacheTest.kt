@@ -1,6 +1,10 @@
 package com.sellwild.sdk
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -56,6 +60,9 @@ class SellwildConfigCacheTest {
         SellwildConfigCache.write(dir, "acme", "acme-main", body)
         assertNull(SellwildConfigCache.read(dir, "acme", "acme-other"))
         assertNull(SellwildConfigCache.read(dir, "other", "acme-main"))
+        // A blank file is no cache.
+        SellwildConfigCache.write(dir, "acme", "blank", "  ")
+        assertNull(SellwildConfigCache.read(dir, "acme", "blank"))
     }
 
     @Test
@@ -343,5 +350,58 @@ class SellwildConfigCacheTest {
         assertNull(SellwildConfigCache.read(dir, "acme", "acme-main"))
         assertEquals(body, SellwildConfigCache.read(dir, "acme", "acme-other"))
         assertFalse(SellwildConfigCache.delete(File(tmp.root, "missing"), "acme", "acme-main"))
+    }
+
+    @Test
+    fun `a cache file that cannot be read is reported and reads as no cache`() {
+        val sink = ListSink()
+        val dir = cacheDir()
+        assertTrue(SellwildConfigCache.write(dir, "acme", "acme-main", body))
+        val file = File(dir, SellwildConfigCache.fileName("acme", "acme-main"))
+        file.setReadable(false)
+        try {
+            org.junit.Assume.assumeFalse("running as a user that reads any file", file.canRead())
+            assertNull(SellwildConfigCache.read(dir, "acme", "acme-main"))
+            assertEquals(1, sink.failures(com.sellwild.sdk.failures.SellwildFailureCode.STORAGE_READ_EXCEPTION).size)
+        } finally {
+            file.setReadable(true)
+        }
+    }
+
+    @Test
+    fun `a 403 count that cannot be saved is one 403, reported, so the saved config stays`() {
+        val sink = ListSink()
+        val notADir = tmp.newFile("no-dir")
+
+        assertEquals(1, SellwildConfigCache.recordDenied(notADir, "acme", "acme-main"))
+
+        assertEquals(1, sink.failures(com.sellwild.sdk.failures.SellwildFailureCode.STORAGE_WRITE_EXCEPTION).size)
+    }
+
+    @Test
+    fun `a 403 count that is not a number starts over`() {
+        val dir = cacheDir()
+        assertEquals(1, SellwildConfigCache.recordDenied(dir, "acme", "acme-main"))
+        val count = dir.listFiles()!!.single()
+        assertEquals(2, SellwildConfigCache.recordDenied(dir, "acme", "acme-main"))
+
+        count.writeText("many")
+        assertEquals(1, SellwildConfigCache.recordDenied(dir, "acme", "acme-main"))
+        count.writeText("-5")
+        assertEquals(1, SellwildConfigCache.recordDenied(dir, "acme", "acme-main"))
+
+        SellwildConfigCache.clearDenied(dir, "acme", "acme-main")
+        assertEquals(0, dir.list()!!.size)
+    }
+
+    @Test
+    fun `a target that cannot be replaced is not stored, and its temp file goes`() {
+        val dir = cacheDir()
+        val target = File(dir, SellwildConfigCache.fileName("acme", "acme-main"))
+        target.mkdirs()
+        File(target, "child").writeText("x")
+
+        assertFalse(SellwildConfigCache.write(dir, "acme", "acme-main", body))
+        assertEquals(listOf(target.name), dir.list()!!.toList())
     }
 }

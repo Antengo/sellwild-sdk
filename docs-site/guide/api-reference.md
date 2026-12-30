@@ -218,7 +218,7 @@ The composable calls `setup` and `load` for you. For house-ad, ready or content-
 | `consumeListingTaps` | `boolean` | Default `false`, so the SDK opens tapped listings. Set `true` to handle navigation yourself in `onListingTap`. |
 | `onListingTap` | `(listing) => void` | A listing was tapped. The return value is ignored; use `consumeListingTaps`. The listing carries `id`, `title`, `url`, `price`, `currency`, `remoteUrl` and `photoUrl` when present. |
 | `onLoad` | `() => void` | The listings fetch finished, even if it returned no listings. |
-| `onFeedReady` | `(listingCount: number) => void` | Listings are bound; `0` means an empty feed. |
+| `onFeedReady` | `(listingCount: number) => void` | Listings are bound; `0` means an empty feed. After 1.15.0, the count leaves out local car and sports listings, which can join the feed a moment later. |
 | `onAdImpression` | `(zoneId: string) => void` | An ad row rendered a creative. |
 | `onHouseAdImpression` | `(zoneId: string) => void` | An ad row showed a house ad. |
 | `onAdClicked` | `(zoneId: string) => void` | An ad row was tapped. |
@@ -477,24 +477,27 @@ client.clearCache()
 ### React Native: useSellwildListings and SellwildListingCard
 
 ```tsx
+import { Linking } from 'react-native'
 import { useSellwildListings, SellwildListingCard } from '@sellwild/react-native-sdk'
 
 function Listings({ config }) {
-  const { listings, loading, error, refresh } = useSellwildListings(config)
+  const { listings, loading, error, refresh, onListingTap } = useSellwildListings(config)
   return listings.map((listing) => (
     <SellwildListingCard
       key={listing.id}
       listing={listing}
       config={config}
-      onPress={(l) => openListing(l)}
+      onPress={(l) => Linking.openURL(onListingTap(l))}
     />
   ))
 }
 ```
 
-`useSellwildListings(config)` returns `{ listings, loading, error, refresh }`. `refresh()` fetches again, bypassing the cache.
+`useSellwildListings(config)` returns `{ listings, loading, error, refresh, config }`. `refresh()` fetches again.
 
-`SellwildListingCard` props: `listing` and `config` (required), `onPress(listing)` and `style` (optional). The card does nothing on tap unless you pass `onPress`.
+Versions after 1.15.0 also return `onListingTap`, `urlFor`, `reportVisibility`, `onViewableItemsChanged`, `viewabilityConfig`, `cardLook`, `uid` and `session`, and take a second argument, `{ storage, geoState }`. They can set `listings` twice in a load: the main listings at once, then the same list with local listings among them. `uid` is `null` until the listings load, or when your `storage` is slow. See [Your own listings layout](/guide/react-native#your-own-listings-layout).
+
+`SellwildListingCard` props: `listing` and `config` (required), `onPress(listing)` and `style` (optional), and `place` (optional, after 1.15.0). The card does nothing on tap unless you pass `onPress`.
 
 ### SellwildListingsResponse
 
@@ -515,7 +518,8 @@ Most fields are optional and may be empty.
 | `currency` | String | ISO 4217 code, for example `USD`. |
 | `photos` | Array of `SellwildPhoto` | Each has `url`, `thumbUrl` and an optional `background` colour. |
 | `url` | String | Link to the listing. |
-| `remoteUrl` | String | iOS and Android only. Off-site link for some listings. |
+| `remoteUrl` (iOS, Android), `remote_url` (React Native, after 1.15.0) | String | Off-site link for some listings that have no `url`. |
+| `locationText` | String | After 1.15.0. A place such as `Austin, TX`, on local car listings. |
 | `user` | `SellwildUser` | The seller. |
 | `distance` | Double | Distance from the user, when listings are sorted by location. |
 | `status`, `createdDate`, `categoryId` | String | |
@@ -528,7 +532,9 @@ Helpers on iOS and Android:
 |---|---|
 | `displayPrice` | The price as a whole-number string, or `nil`/`null` when it is zero or not a number. |
 | `primaryPhoto` (iOS), `primaryPhotoUrl` (Android) | The first photo, or its URL. |
-| `tapURL(partnerCode:bhTag:)` (iOS), `tapUrl(partnerCode, bhTag)` (Android) | The URL the feed opens on tap. Pass `config.partnerCode` and `config.bhTag`. |
+| `tapURL(partnerCode:bhTag:)` (iOS), `tapUrl(partnerCode, bhTag)` (Android) | A link that opens the listing. Pass `config.partnerCode` and `config.bhTag`. |
+| `tapURL(partnerCode:bhTag:linkRules:)` (iOS), `tapUrl(partnerCode, bhTag, remoteJson = …)` (Android) | After 1.15.0. The same, with the link rules Sellwild sets for your app, as the feed's own taps use. Pass `config.linkRules` on iOS and `config.remoteJson` on Android. |
+| `SellwildFeedView.urlFor(listing)` (Android) | After 1.15.0. The exact link for the feed on screen, or `null` when the listing has none. |
 
 ### SellwildUser
 

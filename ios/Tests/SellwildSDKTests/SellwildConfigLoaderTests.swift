@@ -42,7 +42,7 @@ final class SellwildConfigLoaderTests: XCTestCase {
     }
 
     private func titled(_ title: String) -> SellwildSDK.FetchOutcome {
-        .payload(try! JSONSerialization.data(withJSONObject: ["TITLE": title]))
+        .payload(Data(#"{"TITLE":"\#(title)"}"#.utf8))
     }
 
     private func loader(_ fake: Fake) -> SellwildConfigLoader {
@@ -123,6 +123,20 @@ final class SellwildConfigLoaderTests: XCTestCase {
         let loader = loader(fake)
         _ = await load(loader)
         loader.clear()
+        let next = await load(loader)
+        XCTAssertEqual(next.title, "two")
+    }
+
+    func testADownloadClearedWhileItRunsAnswersItsCallerButIsNotKept() async throws {
+        let fake = Fake([titled("one"), titled("two")])
+        fake.delayNanos = 200_000_000
+        let loader = loader(fake)
+        async let first = load(loader)
+        while fake.calls == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+        loader.clear()
+        let answered = await first
+        XCTAssertEqual(answered.title, "one")
+        XCTAssertNil(loader.takeDownloadMs(partnerCode: "acme", slug: "main"))
         let next = await load(loader)
         XCTAssertEqual(next.title, "two")
     }

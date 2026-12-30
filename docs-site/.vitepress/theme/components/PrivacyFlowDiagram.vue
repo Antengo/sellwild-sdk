@@ -41,7 +41,7 @@
             </div>
             <div class="node-item">
               <span class="item-dot green"></span>
-              <span>Stores an install ID and cached settings</span>
+              <span>Stores an install ID, cached settings and the place in the listings</span>
             </div>
           </div>
         </div>
@@ -144,6 +144,7 @@ const dataFields = [
   { name: 'IDFV', desc: 'iOS, when no IDFA' },
   { name: 'Location', desc: 'if permitted, IP region, or setGeo' },
   { name: 'User IDs', desc: 'only ones you pass' },
+  { name: 'SDK events', desc: 'install ID, views, taps, failures' },
 ]
 
 const ssps = ['Demand partners']

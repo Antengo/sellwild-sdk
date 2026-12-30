@@ -8,7 +8,7 @@ final class SellwildAdRulesTests: XCTestCase {
         SellwildAdRules.keyRenderRetry,
         SellwildAdRules.keyLazyFirstLoad,
         SellwildAdRules.keyBannerPos,
-        SellwildAdRules.keyFeedAdsBeforeListings,
+        SellwildAdRules.keyFeedAdsBeforeListings
     ]
 
     func testEverySwitchIsOffUnlessSet() {
@@ -51,7 +51,7 @@ final class SellwildAdRulesTests: XCTestCase {
                 "MOBILE_REFRESH_BUDGET_RESET_MINUTES": "30",
                 "MOBILE_RETRY_NOFILL_ON_REATTACH": "true",
                 "MOBILE_RENDER_RETRY": 1,
-                "MOBILE_LAZY_FIRST_LOAD": true,
+                "MOBILE_LAZY_FIRST_LOAD": true
             ]),
             SellwildAdRules.Switches(
                 refreshBudgetResetSec: 1800, retryNoFillOnReattach: true, renderRetry: true, lazyFirstLoad: true
@@ -96,8 +96,9 @@ final class SellwildAdRulesTests: XCTestCase {
         refreshMax: Int = 3, hasRefreshBudget: Bool = true
     ) -> Bool {
         SellwildAdRules.retriesAfterRenderFailure(
-            enabled: enabled, auctionFailed: auctionFailed, wasRetry: wasRetry,
-            attached: attached, paused: paused, inBackground: inBackground,
+            enabled: enabled,
+            failure: .init(auctionFailed: auctionFailed, wasRetry: wasRetry, attached: attached, paused: paused,
+                           inBackground: inBackground),
             refreshMax: refreshMax, hasRefreshBudget: hasRefreshBudget
         )
     }

@@ -1,0 +1,155 @@
+{
+  "description": "Codes added after the first registry: each with its date and why. scripts/add-code.mjs appends to `added`.",
+  "added": [
+    {
+      "code": "client.code.invalid",
+      "date": "2026-09-23",
+      "note": "FAILURES.md 4.1: the replacement action for a code that fails the format."
+    },
+    {
+      "code": "growthcode.sync.timeout",
+      "date": "2026-09-23",
+      "note": "Phase 2 contract: timeouts get their own reason, split from the network failure the survey proposed."
+    },
+    {
+      "code": "listings.fetch.timeout",
+      "date": "2026-09-23",
+      "note": "Phase 2 contract: timeouts get their own reason, split from the network failure the survey proposed."
+    },
+    {
+      "code": "localized.fetch.timeout",
+      "date": "2026-09-23",
+      "note": "Phase 2 contract: timeouts get their own reason, split from the network failure the survey proposed."
+    },
+    {
+      "code": "widget.webview_load.http",
+      "date": "2026-09-23",
+      "note": "Phase 3 prep: the React Native lane needs it for react-native-webview onHttpError; iOS (WKNavigationResponse status) and Android (WebViewClient.onReceivedHttpError, minSdk 23) can observe it too. Not flutter: NavigationDelegate.onHttpError needs webview_flutter 4.8.0 and the pubspec floor is ^4.4.0."
+    },
+    {
+      "code": "listings.tag_cache.http",
+      "date": "2026-09-24",
+      "note": "Phase 3 sdk-core: fetchTagCacheListings now checks res.ok; a non-2xx answer is reported once, like listings.fetch.http."
+    },
+    {
+      "code": "listings.tag_cache.parse",
+      "date": "2026-09-24",
+      "note": "Phase 3 sdk-core: fetchTagCacheListings swallowed a non-JSON 2xx body into []; it now reports it, split from listings.tag_cache.network."
+    },
+    {
+      "code": "geo.seed.exception",
+      "date": "2026-09-24",
+      "note": "Phase 3 sdk-android-logic round 1: SellwildAPIClient.fetchListings let an exception from SellwildPrebidMobile.setGeo (for example a partner geo with a NaN latitude) escape the fetch; it is now caught and reported, and the listings still load."
+    },
+    {
+      "code": "listings.tag_cache_url.invalid",
+      "date": "2026-09-24",
+      "note": "Phase 3 core gap closer: fetchTagCacheListings rejected with URIError on such keywords although it is documented to never reject; it now reports this code and gives []."
+    },
+    {
+      "code": "listings.fetch.exception",
+      "date": "2026-09-24",
+      "note": "Android phase 3 (verifier round 3): Fetch.codeFor reported every non-network throwable as listings.fetch.network."
+    },
+    {
+      "code": "localized.fetch.exception",
+      "date": "2026-09-24",
+      "note": "Android phase 3 (verifier round 3): Fetch.codeFor reported every non-network throwable as localized.fetch.network."
+    },
+    {
+      "code": "growthcode.sync.exception",
+      "date": "2026-09-24",
+      "note": "Android phase 3 (verifier round 3): the sync's catch also covers SharedPreferences reads, which were reported as growthcode.sync.network."
+    },
+    {
+      "code": "config.apply.exception",
+      "date": "2026-09-25",
+      "note": "Its only phase-1 point was in the Flutter SDK, which origin removed (df551f7); Android still reports it when SellwildSDK.apply throws on a CDN config."
+    },
+    {
+      "code": "ad.boltive_capture.exception",
+      "date": "2026-10-30",
+      "note": "Boltive ad-quality monitoring arrived from main (1.8.0) after the phase-1 inventory; its Android capture runCatching printed instead of reporting."
+    },
+    {
+      "code": "ad.boltive_terminate.exception",
+      "date": "2026-10-30",
+      "note": "SellwildBoltiveController.stop() swallowed terminate() failures (FAILURES.md 1.4); it now reports them."
+    },
+    {
+      "code": "sdk.crash.exception",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "sdk.hang.timeout",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "sdk.cpu.exception",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "sdk.disk_write.exception",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "sdk.memory.warning",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "config.fetch.slow",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "listings.fetch.slow",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "ad.load.slow",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "sdk.exit_reasons.exception",
+      "date": "2026-10-30",
+      "note": "fv 2 guards (2026-10-30)"
+    },
+    {
+      "code": "feed.slice.missing",
+      "date": "2026-12-16",
+      "note": "web parity 2026-12-17 (spec/FEED-PARITY.md 2)"
+    },
+    {
+      "code": "localized.slice.http",
+      "date": "2026-12-16",
+      "note": "web parity 2026-12-17 (spec/FEED-PARITY.md 9)"
+    },
+    {
+      "code": "localized.slice.parse",
+      "date": "2026-12-16",
+      "note": "web parity 2026-12-17 (spec/FEED-PARITY.md 9)"
+    },
+    {
+      "code": "localized.slice.exception",
+      "date": "2026-12-16",
+      "note": "web parity 2026-12-17 (spec/FEED-PARITY.md 9)"
+    },
+    {
+      "code": "feed.load.exception",
+      "date": "2026-12-16",
+      "note": "2026-12-16 web-parity merge: core's feed catch-alls (loadSellwildFeed, the geoState callback) report instead of swallowing."
+    },
+    {
+      "code": "feed.sink.exception",
+      "date": "2026-12-16",
+      "note": "2026-12-16 web-parity merge: FeedSession.send reports a throwing host sink instead of swallowing it."
+    }
+  ]
+}

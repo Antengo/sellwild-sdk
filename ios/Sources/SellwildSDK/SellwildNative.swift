@@ -130,7 +130,8 @@ public enum SellwildNative {
     }
 
     /// Coerce a remote value to a positive CGFloat (accepts numbers or numeric
-    /// strings); returns nil for anything non-positive or unparseable.
+    /// strings); returns nil for anything non-positive, not finite (Auto
+    /// Layout throws on it) or unparseable.
     private static func numeric(_ value: Any?) -> CGFloat? {
         let n: CGFloat?
         switch value {
@@ -140,7 +141,7 @@ public enum SellwildNative {
         case let s as String: n = Double(s).map { CGFloat($0) }
         default: n = nil
         }
-        guard let n, n > 0 else { return nil }
+        guard let n, n > 0, n.isFinite else { return nil }
         return n
     }
 }

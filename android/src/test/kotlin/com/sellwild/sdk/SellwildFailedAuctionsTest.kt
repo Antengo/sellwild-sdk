@@ -33,6 +33,18 @@ class SellwildFailedAuctionsTest {
     }
 
     @Test
+    fun aStreakCountsAuctionsUntilItIsReset() {
+        val streak = FailedAuctionStreak()
+        assertFalse(streak.reachesCap("No bids", 2))
+        assertFalse("a render failure is not an auction", streak.reachesCap("Creative Timeout", 2))
+        assertFalse(streak.hasReached(2))
+        assertTrue(streak.reachesCap("No bids", 2))
+        assertTrue(streak.hasReached(2))
+        streak.reset()
+        assertFalse(streak.hasReached(2))
+    }
+
+    @Test
     fun onlyAStoppedSlotWithBudgetRestartsOnReattach() {
         assertTrue(restartsOnReattach(stoppedByFailures = true, hasRefreshBudget = true))
         // Still refreshing: a reattach must not add an auction.

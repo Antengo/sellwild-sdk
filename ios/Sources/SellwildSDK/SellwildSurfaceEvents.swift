@@ -85,17 +85,8 @@ public final class SellwildFirstAdViewedGuard {
     var attributes: [String: String] { ["surface": surface.rawValue, "view_id": viewId] }
 }
 
-/// The `click` events.
+/// An ad's `click`. A listing's is `SellwildFeedEvents.click`.
 enum SellwildSurfaceEvents {
-    /// A tap on a listing. `label` is the listing ID, as on web. Ad clicks are
-    /// also `click`, with the zone in `label`: `target` tells them apart.
-    static func listingClick(_ listing: SellwildListing) -> SellwildEvent? {
-        guard !listing.id.isEmpty else { return nil }
-        var attributes = ["target": "listing"]
-        if let source = listing.dataSourceId, !source.isEmpty { attributes["dataSourceId"] = source }
-        return SellwildEvent(event: "click", label: listing.id, attributes: attributes)
-    }
-
     static func adClick(zoneId: String?, bidder: String? = nil) -> SellwildEvent {
         SellwildEvent(event: "click", action: bidder, label: zoneId ?? "", attributes: ["target": "ad"])
     }
@@ -122,9 +113,7 @@ enum SellwildEventDetail {
 
     /// 0 to 99.99 from the install ID (FNV-1a), the same on Android.
     static func bucket(_ uid: String) -> Double {
-        var hash: UInt32 = 2_166_136_261
-        for byte in uid.lowercased().utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
-        return Double(hash % 10_000) / 100
+        Double(SellwildFeedHash.fnv1a32(uid.lowercased()) % 10_000) / 100
     }
 }
 

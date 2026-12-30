@@ -1,6 +1,6 @@
 package com.sellwild.sdk
 
-import org.json.JSONObject
+import com.sellwild.sdk.core.RemoteValues
 import java.util.Locale
 import java.util.UUID
 
@@ -37,11 +37,10 @@ class SellwildFirstAdViewedGuard internal constructor(
     /** On every event of the surface, to match them to each other. */
     internal val viewId: String = UUID.randomUUID().toString()
 
-    internal var viewSent = false
-        private set
-    internal var seenSent = false
-        private set
+    private var viewSent = false
+    private var seenSent = false
     private var listingsErrorSent = false
+
     @Volatile private var fired = false
     private val housesSent = mutableSetOf<String>()
 
@@ -119,26 +118,13 @@ class SellwildFirstAdViewedGuard internal constructor(
     internal fun attributes(): Map<String, Any?> = mapOf("surface" to surface.key, "view_id" to viewId)
 }
 
-/** The `click` events. */
+/** An ad's `click` event. A listing's is [SellwildFeedEvents.click]. */
 internal object SellwildSurfaceEvents {
-    /**
-     * A tap on a listing. `label` is the listing ID, as on web. Ad clicks are
-     * also `click`, with the zone in `label`: `target` tells them apart.
-     */
-    fun listingClick(listing: SellwildListing): SellwildEventFields? {
-        if (listing.id.isEmpty()) return null
-        return SellwildEventFields(
-            event = "click",
-            label = listing.id,
-            attributes = buildMap {
-                put("target", "listing")
-                listing.dataSourceId?.takeIf { it.isNotEmpty() }?.let { put("dataSourceId", it) }
-            },
-        )
-    }
-
     fun adClick(zoneId: String?, bidder: String? = null) = SellwildEventFields(
-        event = "click", action = bidder, label = zoneId.orEmpty(), attributes = mapOf("target" to "ad"),
+        event = "click",
+        action = bidder,
+        label = zoneId.orEmpty(),
+        attributes = mapOf("target" to "ad"),
     )
 }
 
@@ -152,26 +138,26 @@ internal object SellwildSurfaceEvents {
 internal object SellwildEventDetail {
     const val KEY = "MOBILE_EVENTS_DETAIL"
 
+    /** Hundredths of a percent. */
+    private const val BUCKETS = 10_000L
+    private const val BUCKETS_PER_PERCENT = 100
+    private const val ALL = 100.0
+
     fun percent(remoteJson: String?): Double {
-        val obj = remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return 0.0
-        val raw = if (obj.has(KEY) && !obj.isNull(KEY)) obj.get(KEY) else return 0.0
-        SellwildAdRules.number(raw)?.let { return it.coerceIn(0.0, 100.0) }
-        return if (SellwildAdRules.truthy(raw)) 100.0 else 0.0
+        val raw = RemoteValues.optAny(remoteObject(remoteJson), KEY)
+        val number = SellwildAdRules.number(raw) ?: if (SellwildAdRules.truthy(raw)) ALL else 0.0
+        return number.coerceIn(0.0, ALL)
     }
 
-    fun isOn(remoteJson: String?, uid: String): Boolean {
+    /** [uid] is read only when some installs send the details: it reads storage. */
+    fun isOn(remoteJson: String?, uid: () -> String): Boolean {
         val percent = percent(remoteJson)
-        return percent > 0 && bucket(uid) < percent
+        return percent > 0 && bucket(uid()) < percent
     }
 
     /** 0 to 99.99 from the install ID (FNV-1a), the same on iOS. */
-    fun bucket(uid: String): Double {
-        var hash = 2_166_136_261u
-        for (byte in uid.lowercase(Locale.ROOT).toByteArray()) {
-            hash = (hash xor (byte.toUInt() and 0xFFu)) * 16_777_619u
-        }
-        return (hash % 10_000u).toDouble() / 100
-    }
+    fun bucket(uid: String): Double =
+        (SellwildFeedHash.fnv1a32(uid.lowercase(Locale.ROOT)) % BUCKETS).toDouble() / BUCKETS_PER_PERCENT
 }
 
 /**
@@ -195,7 +181,7 @@ internal inline fun SellwildEventQueue.trackDetail(fields: () -> SellwildEventFi
 
 /** Take the event switches and partner code from [config]. Before any event is sent. */
 internal fun SellwildEventQueue.applySettings(config: SellwildConfig) {
-    enabled = SellwildEvents.isEnabled(config.remoteJson)
-    detail = SellwildEventDetail.isOn(config.remoteJson, uid)
+    remoteEnabled = SellwildEvents.isEnabled(config.remoteJson)
+    detail = SellwildEventDetail.isOn(config.remoteJson) { uid }
     partnerCode = config.partnerCode
 }

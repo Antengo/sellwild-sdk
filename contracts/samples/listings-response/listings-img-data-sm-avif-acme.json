@@ -1,0 +1,222 @@
+{
+  "result": {
+    "rs": [
+      {
+        "id": "100000011",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "2021 Example Sedan LX",
+        "price": "52867",
+        "status": "1",
+        "user": {
+          "id": "95000012",
+          "trustLevel": "3",
+          "firstName": "Dealer",
+          "lastName": "Account"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "31",
+        "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000001&pdate=202609230400&request=AdLink&pubId=300003&url=1"
+      },
+      {
+        "id": "100000013",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Yellow Yoga Mat",
+        "price": "200",
+        "status": "1",
+        "user": {
+          "id": "95000014",
+          "trustLevel": "2",
+          "firstName": "Alex",
+          "lastName": "Exa"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000015",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Black Phone Stand 5' Cord",
+        "price": "89",
+        "status": "1",
+        "user": {
+          "id": "95000016",
+          "trustLevel": "2",
+          "firstName": "Sam",
+          "lastName": "Example"
+        },
+        "shippable": true,
+        "categoryGroupId": "15",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000017",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Blue Kitchen Scale",
+        "price": "175",
+        "status": "1",
+        "user": {
+          "id": "95000018",
+          "trustLevel": "2",
+          "firstName": "DealsShop",
+          "lastName": ""
+        },
+        "shippable": true,
+        "categoryGroupId": "26",
+        "dataSourceId": "33",
+        "remote_url": null,
+        "strikePrice": 175
+      },
+      {
+        "id": "100000019",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "2019 Example Coupe Final Edition",
+        "price": "32940",
+        "status": "1",
+        "user": {
+          "id": "95000012",
+          "trustLevel": "3",
+          "firstName": "Dealer",
+          "lastName": "Account"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "31",
+        "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000002&pdate=202609180401&request=AdLink&pubId=300003&url=1"
+      },
+      {
+        "id": "100000020",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Green Board Game",
+        "price": "67.95",
+        "status": "1",
+        "user": {
+          "id": "95000021",
+          "trustLevel": "2",
+          "firstName": "Jo",
+          "lastName": "Example"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000022",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Red Floor Rug – Like New",
+        "price": "64.99",
+        "status": "1",
+        "user": {
+          "id": "95000023",
+          "trustLevel": "2",
+          "firstName": "Pat",
+          "lastName": "Examp"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000024",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "2024 Example Wagon GT",
+        "price": "29180",
+        "status": "1",
+        "user": {
+          "id": "95000012",
+          "trustLevel": "3",
+          "firstName": "Dealer",
+          "lastName": "Account"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "31",
+        "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000003&pdate=202609210400&request=AdLink&pubId=300003&url=1"
+      },
+      {
+        "id": "100000025",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Gray Wall Clock",
+        "price": "74.99",
+        "status": "1",
+        "user": {
+          "id": "95000026",
+          "trustLevel": "2",
+          "firstName": "Lee",
+          "lastName": "Exa"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000027",
+        "photos": [
+          {
+            "url": "data:image/avif;base64,AAAAHGZ0eXBhdmlm"
+          }
+        ],
+        "title": "Yellow Tea Kettle",
+        "price": "30",
+        "status": "1",
+        "user": {
+          "id": "95000018",
+          "trustLevel": "2",
+          "firstName": "DealsShop",
+          "lastName": ""
+        },
+        "shippable": true,
+        "categoryGroupId": "15",
+        "dataSourceId": "33",
+        "remote_url": null,
+        "strikePrice": 30
+      }
+    ],
+    "config": {
+      "browse": 0
+    },
+    "widgetCacheVersionId": "733489"
+  }
+}

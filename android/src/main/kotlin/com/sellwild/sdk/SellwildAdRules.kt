@@ -1,6 +1,6 @@
 package com.sellwild.sdk
 
-import org.json.JSONObject
+import com.sellwild.sdk.core.RemoteValues
 
 /**
  * Remote-config switches for ad loading, and the rules they turn on. Every
@@ -9,6 +9,7 @@ import org.json.JSONObject
  * the rules are unit-tested on the JVM. iOS has the same keys and rules in
  * `SellwildAdRules.swift`.
  */
+@Suppress("TooManyFunctions") // one small pure rule per switch, tested one by one
 internal object SellwildAdRules {
 
     /** Minutes since the last render after which the refresh cap starts again. 0 = never. */
@@ -29,6 +30,10 @@ internal object SellwildAdRules {
     /** Build the feed's ad rows before the listings arrive. */
     const val KEY_FEED_ADS_BEFORE_LISTINGS = "MOBILE_FEED_ADS_BEFORE_LISTINGS"
 
+    /** A longer [KEY_REFRESH_BUDGET_RESET_MINUTES] is a mistake, and counts as unset. */
+    private const val MAX_RESET_MINUTES = 100_000
+    private const val MS_PER_MINUTE = 60_000
+
     /** Wait before the one new request after a render failure. */
     const val RENDER_RETRY_DELAY_MS = 1_000L
 
@@ -36,13 +41,7 @@ internal object SellwildAdRules {
     const val POS_ABOVE_THE_FOLD = 1
     const val POS_BELOW_THE_FOLD = 3
 
-    private fun parse(remoteJson: String?): JSONObject? =
-        remoteJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-
-    private fun value(obj: JSONObject?, key: String): Any? =
-        if (obj != null && obj.has(key) && !obj.isNull(key)) obj.get(key) else null
-
-    private fun value(remoteJson: String?, key: String): Any? = value(parse(remoteJson), key)
+    private fun value(remoteJson: String?, key: String): Any? = RemoteValues.optAny(remoteObject(remoteJson), key)
 
     /** The ad view's switches, read once per config so a reattach parses nothing. */
     data class Switches(
@@ -52,20 +51,34 @@ internal object SellwildAdRules {
         val lazyFirstLoad: Boolean = false,
     )
 
+    /** One view's [switches], parsed again only when its config changes. */
+    class SwitchesReader {
+        private var source: String? = null
+        private var read = Switches()
+
+        fun of(remoteJson: String?): Switches {
+            if (remoteJson != source) {
+                read = switches(remoteJson)
+                source = remoteJson
+            }
+            return read
+        }
+    }
+
     fun switches(remoteJson: String?): Switches {
-        val obj = parse(remoteJson) ?: return Switches()
+        val obj = remoteObject(remoteJson) ?: return Switches()
         return Switches(
-            refreshBudgetResetMs = resetMs(value(obj, KEY_REFRESH_BUDGET_RESET_MINUTES)),
-            retryNoFillOnReattach = truthy(value(obj, KEY_RETRY_NOFILL_ON_REATTACH)),
-            renderRetry = truthy(value(obj, KEY_RENDER_RETRY)),
-            lazyFirstLoad = truthy(value(obj, KEY_LAZY_FIRST_LOAD)),
+            refreshBudgetResetMs = resetMs(RemoteValues.optAny(obj, KEY_REFRESH_BUDGET_RESET_MINUTES)),
+            retryNoFillOnReattach = truthy(RemoteValues.optAny(obj, KEY_RETRY_NOFILL_ON_REATTACH)),
+            renderRetry = truthy(RemoteValues.optAny(obj, KEY_RENDER_RETRY)),
+            lazyFirstLoad = truthy(RemoteValues.optAny(obj, KEY_LAZY_FIRST_LOAD)),
         )
     }
 
     /** A switch written as true/false, 1/0, or the text "true", "1", "yes", "on". */
     fun truthy(value: Any?, default: Boolean = false): Boolean = when (value) {
         is Boolean -> value
-        is Number -> value.toInt() != 0
+        is Number -> RemoteValues.isNotZero(value)
         is String -> value.trim().lowercase() in setOf("1", "true", "yes", "on")
         else -> default
     }
@@ -85,9 +98,8 @@ internal object SellwildAdRules {
         resetMs(value(remoteJson, KEY_REFRESH_BUDGET_RESET_MINUTES))
 
     private fun resetMs(value: Any?): Long {
-        val minutes = number(value) ?: return 0
-        if (minutes <= 0 || minutes > 100_000) return 0
-        return (minutes * 60_000).toLong()
+        val minutes = number(value) ?: 0.0
+        return if (minutes > 0 && minutes <= MAX_RESET_MINUTES) (minutes * MS_PER_MINUTE).toLong() else 0
     }
 
     /**
@@ -110,6 +122,7 @@ internal object SellwildAdRules {
      * render (not an auction with no bids), not itself the retry, with the slot
      * attached, the app in front, and room in the refresh cap.
      */
+    @Suppress("LongParameterList") // the doc's conditions, one each
     fun retriesAfterRenderFailure(
         enabled: Boolean,
         auctionFailed: Boolean,

@@ -1,0 +1,19 @@
+[
+  {
+    "_synthetic": true,
+    "event": "adWinningBid",
+    "label": "sellwild-ad-0-med-1",
+    "action": "bidder6",
+    "amount": 0.42,
+    "uid": "unkown",
+    "createdTime": 1790000000000,
+    "attributes": {
+      "widgetType": "display",
+      "widgetName": "hooli-hooli",
+      "code": "hooli",
+      "version": 284,
+      "release": "abc123",
+      "cols": 1
+    }
+  }
+]

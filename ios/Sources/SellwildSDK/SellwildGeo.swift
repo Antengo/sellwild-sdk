@@ -1,7 +1,7 @@
 // SellwildGeo.swift — partner-supplied geo, emitted as OpenRTB `device.geo` on
 // every native Prebid auction, and used to key per-state listing caches.
 //
-// Host apps (e.g. a weather app) usually know the user's location — state, zip,
+// Host apps usually know the user's location — state, zip,
 // city, lat/lon — well before the ad SDK would. Passing it in lets DSPs value
 // the impression on real geo instead of coarse IP, and lets the listings feed
 // load a state-specific cache. The SDK never geocodes; the partner supplies

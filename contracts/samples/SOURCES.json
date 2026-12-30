@@ -1,0 +1,187 @@
+{
+  "description": "Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body (a redacted sample has neither); when truncated is true the committed file has its base64 images cut to a 16-character stub; when redacted is true, names, ids, titles, sellers and links were replaced with made-up ones. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.",
+  "samples": [
+    {
+      "file": "app-config/acme_acme-acme.json",
+      "url": null,
+      "method": null,
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "app-config/antengo_antengo-sellwild-tv.json",
+      "url": "https://widget.sellwild.com/app/antengo/antengo-sellwild-tv.json",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "sha256": "4fbe54e12fcbe34533508a69b618857686beff9667937011d94f90c5457a8f02",
+      "bytes": 782,
+      "truncated": false,
+      "refreshable": true
+    },
+    {
+      "file": "app-config/globex_globex-globex.403.xml",
+      "url": null,
+      "method": null,
+      "status": 403,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "note": "Missing config: S3 answers 403 AccessDenied XML, not 404.",
+      "redacted": true
+    },
+    {
+      "file": "app-config/acme_acme-main.403.xml",
+      "url": null,
+      "method": null,
+      "status": 403,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "note": "Missing config: S3 answers 403 AccessDenied XML, not 404.",
+      "redacted": true
+    },
+    {
+      "file": "app-config/acme_acme-acme.local-build.json",
+      "url": null,
+      "method": null,
+      "status": null,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "source": "sellwild-widget scripts/escompile.mjs buildApp() run in memory on one partner app config at HEAD",
+      "note": "Producer output, with every name and id made up.",
+      "redacted": true
+    },
+    {
+      "file": "app-config/antengo_antengo-sellwild-tv.local-build.json",
+      "url": null,
+      "method": null,
+      "status": null,
+      "fetchedAt": "2026-09-23",
+      "sha256": "6230b6d0cd310332c50956f832a23dc258d8fdcad781796d4ca1f033eed7b428",
+      "bytes": 894,
+      "truncated": false,
+      "refreshable": false,
+      "source": "sellwild-widget scripts/escompile.mjs buildApp() run in memory on app/antengo-sellwild-tv.md at HEAD",
+      "note": "Producer output; equal to the CDN file key for key."
+    },
+    {
+      "file": "listings-response/listings-img-data-sm.json",
+      "url": "https://cache.sellwild.com/listings-img-data-sm",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": true,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "listings-response/listings-img-data-sm.headers.txt",
+      "url": "https://cache.sellwild.com/listings-img-data-sm",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "sha256": "fa616ef0ea2971ade18e4f79a93aefcc617320abba63ec2979c62616647f6f8c",
+      "bytes": 552,
+      "truncated": false,
+      "refreshable": true,
+      "kind": "headers"
+    },
+    {
+      "file": "listings-response/listings-img-data-sm-avif-acme.json",
+      "url": null,
+      "method": null,
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": true,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "listings-response/listings-img-data-sm-avif-acme.headers.txt",
+      "url": null,
+      "method": null,
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "kind": "headers",
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "listings-response/deals.json",
+      "url": null,
+      "method": null,
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "listings-response/listings-sm.json",
+      "url": "https://cache.sellwild.com/listings-sm",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "listings-response/s3-sellwild-cache-listings-sm.json",
+      "url": "https://s3.amazonaws.com/sellwild-cache/listings-sm",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "note": "Legacy web-only S3 cache (host is outside the refresh allowlist). The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit.",
+      "redacted": true
+    },
+    {
+      "file": "localized-listings-response/sports-img-data-sm-webp-al.json",
+      "url": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/sports-img-data-sm-webp-al.json",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "localized-listings-response/sports-img-data-sm-webp-ga.json",
+      "url": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/sports-img-data-sm-webp-ga.json",
+      "method": "GET",
+      "status": 200,
+      "fetchedAt": "2026-09-23",
+      "truncated": false,
+      "refreshable": false,
+      "redacted": true,
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
+    },
+    {
+      "file": "localized-listings-response/sports-img-data-sm-webp-zz.403.xml",
+      "url": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/sports-img-data-sm-webp-zz.json",
+      "method": "GET",
+      "status": 403,
+      "fetchedAt": "2026-09-23",
+      "sha256": "657ff90eb90a306032185046eff7e8e9da64dfd0e3efd1031dfcabf57be7f234",
+      "bytes": 263,
+      "truncated": false,
+      "refreshable": true,
+      "note": "Unknown state: 403 AccessDenied XML (code comments say 404)."
+    }
+  ]
+}

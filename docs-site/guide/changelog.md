@@ -2,6 +2,32 @@
 
 iOS, Android and React Native share one version number and are released together. The current version is **1.15.0**.
 
+## Next release
+
+Not out yet. You don't need to change any code, but check two things: your store privacy answers against [Privacy](/guide/privacy), and any code that relies on how the feed loads.
+
+**The feed, on every platform**
+
+- When the listings take more than 1.5 seconds, the ads show first and the listings join them.
+- `onLoad`, `onFeedReady` and their iOS versions are called once per load, when the listings are on screen. If Sellwild has turned on local listings for your app, those are added up to 2 seconds later, below what the user has already seen, and aren't in the ready count.
+- A failed listings download is tried once more. If a refresh fails, the listings on screen stay. One broken listing no longer fails the whole feed.
+- A listing opens its own link only when that is a full `http` or `https` address. Any other opens the listing's page on sellwild.com.
+- sellwild.com links carry the install ID as `sw_wuid`.
+- Android: new `urlFor` on `SellwildFeedView` gives the exact link the SDK would open for a listing. React Native: `useSellwildListings` has it too.
+
+**What the SDK sends to Sellwild**
+
+- Taps on listings, also when your app handles the tap, and which listings the user saw.
+- Failure, load time, low memory, crash and hang reports, about the SDK's own code only.
+
+**Banners and settings**
+
+- Android: `load()` before `setup()` on a banner calls `onAdFailed`. Before, it only wrote a line to Logcat.
+- Android: a feed that is put on screen while your app is in the background loads when the user comes back.
+- Android and React Native: if your app turns the event queue off (`SellwildEventQueue.enabled = false`, or `eventQueue.setEnabled(false)` in `@sellwild/sdk-core`), Sellwild's settings no longer turn it back on.
+- iOS: new installs, and ones that update, keep the same install ID, written in lower case.
+- Very large numbers in the settings Sellwild sends can no longer crash an app.
+
 ## Versions
 
 Changes that affect your app. Internal fixes are left out.

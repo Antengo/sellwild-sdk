@@ -90,7 +90,7 @@ export const DemoListingsSlide = () => {
           {[
             { label: 'Native listing cards from real API data', color: GREEN, s: feat1 },
             { label: 'Display ad — AppNexus $1.50 CPM via S2S', color: ACCENT, s: feat2 },
-            { label: 'WeatherBug house ad on no-fill slots', color: '#A855F7', s: feat3 },
+            { label: 'House ad on no-fill slots', color: '#A855F7', s: feat3 },
           ].map(({ label, color, s }) => (
             <div key={label} style={{
               display: 'flex',

@@ -1,0 +1,17 @@
+{
+  "_synthetic": true,
+  "id": "100000028",
+  "title": "2025 Example Truck Standard",
+  "price": "19315",
+  "status": "1",
+  "user": {
+    "id": "95000012",
+    "trustLevel": "3",
+    "firstName": "Dealer",
+    "lastName": "A"
+  },
+  "shippable": true,
+  "categoryGroupId": "12",
+  "dataSourceId": "31",
+  "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000004&pubId=300003&url=1"
+}

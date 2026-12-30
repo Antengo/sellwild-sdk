@@ -1,0 +1,22 @@
+{
+  "_synthetic": true,
+  "id": "100000028",
+  "photos": [
+    {
+      "url": "https://antengo-listings.s3.us-west-2.amazonaws.com/supply_listings/10/100/1.jpg"
+    }
+  ],
+  "title": 42,
+  "price": "19315",
+  "status": "1",
+  "user": {
+    "id": "95000012",
+    "trustLevel": "3",
+    "firstName": "Dealer",
+    "lastName": "A"
+  },
+  "shippable": true,
+  "categoryGroupId": "12",
+  "dataSourceId": "31",
+  "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000004&pubId=300003&url=1"
+}

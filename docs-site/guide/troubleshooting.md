@@ -136,8 +136,8 @@ const config = await configure('YOUR_PARTNER_CODE', 'YOUR_APP_SLUG', {
 With `debug` on:
 
 - The ad auction library logs at debug level: each ad request and its result.
-- On Android, the SDK also logs each banner render, failure and missing ad size to Logcat under the tags `SellwildAdView` and `SellwildNativeAdView`.
-- On iOS, read the Xcode console and filter for `Sellwild`. The feed logs its listings fetch there even with `debug` off.
+- The SDK logs what it does and one `[Sellwild] failure …` line for each problem it handles. On Android, read Logcat under the tag `Sellwild`; on iOS, read the Xcode console and filter for `Sellwild`.
+- In 1.15.0 and earlier, Android uses the tags `SellwildAdView` and `SellwildNativeAdView`, and the iOS feed logs its listings fetch even with `debug` off. After 1.15.0, Sellwild's own code logs nothing with `debug` off.
 
 ## Contact Sellwild
 

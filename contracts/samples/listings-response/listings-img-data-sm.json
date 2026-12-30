@@ -1,0 +1,216 @@
+{
+  "result": {
+    "rs": [
+      {
+        "id": "100000028",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRrwmAABXRUJQ"
+          }
+        ],
+        "title": "2025 Example Truck Standard",
+        "price": "19315",
+        "status": "1",
+        "user": {
+          "id": "95000012",
+          "trustLevel": "3",
+          "firstName": "Dealer",
+          "lastName": "A"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "31",
+        "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000004&pdate=202609230400&request=AdLink&pubId=300003&url=1"
+      },
+      {
+        "id": "100000029",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRjY6AABXRUJQ"
+          }
+        ],
+        "title": "2026 Example Truck XL",
+        "price": "27215",
+        "status": "1",
+        "user": {
+          "id": "95000012",
+          "trustLevel": "3",
+          "firstName": "Dealer",
+          "lastName": "A"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "31",
+        "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000005&pdate=202609222201&request=AdLink&pubId=300003&url=1"
+      },
+      {
+        "id": "100000030",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRkoXAABXRUJQ"
+          }
+        ],
+        "title": "Black Camp Chair",
+        "price": "489.99",
+        "status": "1",
+        "user": {
+          "id": "95000031",
+          "trustLevel": "2",
+          "firstName": "Kim ",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "24",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000032",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRsIPAABXRUJQ"
+          }
+        ],
+        "title": "Blue Reading Light",
+        "price": "188",
+        "status": "1",
+        "user": {
+          "id": "95000033",
+          "trustLevel": "2",
+          "firstName": "Max",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000034",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRoQxAABXRUJQ"
+          }
+        ],
+        "title": "2025 Example Off-Roader X",
+        "price": "13000",
+        "status": "1",
+        "user": {
+          "id": "95000035",
+          "trustLevel": "2",
+          "firstName": "Ray",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "27",
+        "remote_url": "https://cars.example/vehicles/det/2582"
+      },
+      {
+        "id": "100000036",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRtIgAABXRUJQ"
+          }
+        ],
+        "title": "Green Puzzle Box",
+        "price": "29.99",
+        "status": "1",
+        "user": {
+          "id": "95000037",
+          "trustLevel": "2",
+          "firstName": "Dana",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000038",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRuYlAABXRUJQ"
+          }
+        ],
+        "title": "1929 Example Classic",
+        "price": "77890",
+        "status": "1",
+        "user": {
+          "id": "95000012",
+          "trustLevel": "3",
+          "firstName": "Dealer",
+          "lastName": "A"
+        },
+        "shippable": true,
+        "categoryGroupId": "12",
+        "dataSourceId": "31",
+        "remote_url": "https://autos.dealer.example?ad=1EXAMPLE000000006&pdate=202609230400&request=AdLink&pubId=300003&url=1"
+      },
+      {
+        "id": "100000039",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRrAcAABXRUJQ"
+          }
+        ],
+        "title": "Red Cotton Tee",
+        "price": "350",
+        "status": "1",
+        "user": {
+          "id": "95000040",
+          "trustLevel": "2",
+          "firstName": "Robin",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "15",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000041",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRk4RAABXRUJQ"
+          }
+        ],
+        "title": "Gray Zip Hoodie",
+        "price": "199",
+        "status": "1",
+        "user": {
+          "id": "95000042",
+          "trustLevel": "2",
+          "firstName": "Alex10",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "23",
+        "dataSourceId": "1",
+        "remote_url": null
+      },
+      {
+        "id": "100000043",
+        "photos": [
+          {
+            "url": "data:image/jpeg;base64,UklGRlQ8AABXRUJQ"
+          }
+        ],
+        "title": "Yellow License Plate Frame",
+        "price": "24",
+        "status": "1",
+        "user": {
+          "id": "95000044",
+          "trustLevel": "2",
+          "firstName": "Sam11",
+          "lastName": "E"
+        },
+        "shippable": true,
+        "categoryGroupId": "15",
+        "dataSourceId": "1",
+        "remote_url": null
+      }
+    ]
+  }
+}

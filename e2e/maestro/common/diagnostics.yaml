@@ -1,0 +1,37 @@
+# Diagnostics: SDK version, partner and slug, config source and failures.
+# The sample slug has no app config on the CDN, so the source is "fallback".
+# env: FAILURE_SINK "true" when the app can list the failure codes reported
+# from JavaScript. The native SDK downloads the config and reports the missing
+# one itself, so the list shows JS codes, or "none yet".
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "sw.tab.diagnostics"
+- extendedWaitUntil:
+    visible:
+      id: "sw.diag.sdk_version"
+    timeout: 15000
+- assertVisible:
+    id: "sw.diag.partner"
+    text: "sellwild / sellwild-sample"
+- assertVisible:
+    id: "sw.diag.config_source"
+    text: "fallback"
+- assertVisible:
+    id: "sw.diag.listings_url"
+- runFlow:
+    when:
+      true: ${FAILURE_SINK == 'true'}
+    commands:
+      - assertVisible:
+          id: "sw.diag.failures"
+          text: "none yet|.*\\..*"
+- runFlow:
+    when:
+      true: ${FAILURE_SINK != 'true'}
+    commands:
+      - assertVisible:
+          id: "sw.diag.failures"
+          text: "not available on this platform"
+- runFlow: no-crash.yaml
+- takeScreenshot: diagnostics

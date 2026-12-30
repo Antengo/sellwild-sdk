@@ -12,6 +12,10 @@ final class SellwildSeenWatch {
     /// Checks in a row that must pass: at 0, 0.5 and 1 second.
     static let checksNeeded = 3
 
+    /// Whether the app is in front. Tests replace it.
+    static var isAppActive = appIsActive
+    static let appIsActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+
     private weak var view: UIView?
     private var onSeen: (() -> Void)?
     private var timer: Timer?
@@ -49,7 +53,7 @@ final class SellwildSeenWatch {
 
     private func check() {
         guard let view, let window = view.window else { return windowChanged() }
-        let visible = UIApplication.shared.applicationState == .active ? Self.visibleSize(of: view) : .zero
+        let visible = Self.isAppActive() ? Self.visibleSize(of: view) : .zero
         passed = Self.isSeen(visible: visible, view: view.bounds.size, screen: window.bounds.size) ? passed + 1 : 0
         guard passed >= Self.checksNeeded, let onSeen else { return }
         stop()

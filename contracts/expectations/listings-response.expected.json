@@ -1,0 +1,220 @@
+{
+  "description": "What every platform listings parser must return for each listings sample and valid fixture. Same rules as app-config.expected.json: match `expected`, or differ only in a field named in that platform's entry for the case in expectations/drift/<platform>.json.",
+  "fields": {
+    "items": {
+      "platforms": [
+        "core",
+        "react-native",
+        "ios",
+        "android",
+        "widget"
+      ],
+      "meaning": "Number of listings the parser returns (no item is dropped: every item in these files is valid)."
+    },
+    "ids": {
+      "platforms": [
+        "core",
+        "react-native",
+        "ios",
+        "android",
+        "widget"
+      ],
+      "meaning": "Listing ids as text, in order."
+    },
+    "nullRemoteUrlIds": {
+      "platforms": [
+        "ios",
+        "android",
+        "widget"
+      ],
+      "meaning": "Ids whose remote_url is JSON null. Parsers must treat it as absent (never the text \"null\")."
+    },
+    "widgetCacheVersionId": {
+      "platforms": [
+        "core",
+        "ios",
+        "android",
+        "widget"
+      ],
+      "meaning": "result.widgetCacheVersionId, or '0' when absent."
+    }
+  },
+  "cases": [
+    {
+      "file": "samples/listings-response/deals.json",
+      "expected": {
+        "items": 10,
+        "ids": [
+          "90001",
+          "90002",
+          "90003",
+          "90004",
+          "90005",
+          "90006",
+          "90007",
+          "90008",
+          "90009",
+          "90010"
+        ],
+        "nullRemoteUrlIds": [],
+        "widgetCacheVersionId": "0"
+      }
+    },
+    {
+      "file": "samples/listings-response/listings-img-data-sm-avif-acme.json",
+      "expected": {
+        "items": 10,
+        "ids": [
+          "100000011",
+          "100000013",
+          "100000015",
+          "100000017",
+          "100000019",
+          "100000020",
+          "100000022",
+          "100000024",
+          "100000025",
+          "100000027"
+        ],
+        "nullRemoteUrlIds": [
+          "100000013",
+          "100000015",
+          "100000017",
+          "100000020",
+          "100000022",
+          "100000025",
+          "100000027"
+        ],
+        "widgetCacheVersionId": "733489"
+      }
+    },
+    {
+      "file": "samples/listings-response/listings-img-data-sm.json",
+      "expected": {
+        "items": 10,
+        "ids": [
+          "100000028",
+          "100000029",
+          "100000030",
+          "100000032",
+          "100000034",
+          "100000036",
+          "100000038",
+          "100000039",
+          "100000041",
+          "100000043"
+        ],
+        "nullRemoteUrlIds": [
+          "100000030",
+          "100000032",
+          "100000036",
+          "100000039",
+          "100000041",
+          "100000043"
+        ],
+        "widgetCacheVersionId": "0"
+      }
+    },
+    {
+      "file": "samples/listings-response/listings-sm.json",
+      "expected": {
+        "items": 10,
+        "ids": [
+          "100000028",
+          "100000029",
+          "100000030",
+          "100000032",
+          "100000034",
+          "100000036",
+          "100000038",
+          "100000039",
+          "100000041",
+          "100000043"
+        ],
+        "nullRemoteUrlIds": [
+          "100000030",
+          "100000032",
+          "100000036",
+          "100000039",
+          "100000041",
+          "100000043"
+        ],
+        "widgetCacheVersionId": "0"
+      }
+    },
+    {
+      "file": "samples/listings-response/s3-sellwild-cache-listings-sm.json",
+      "expected": {
+        "items": 10,
+        "ids": [
+          "100000028",
+          "100000029",
+          "100000030",
+          "100000032",
+          "100000034",
+          "100000036",
+          "100000038",
+          "100000039",
+          "100000041",
+          "100000043"
+        ],
+        "nullRemoteUrlIds": [
+          "100000030",
+          "100000032",
+          "100000036",
+          "100000039",
+          "100000041",
+          "100000043"
+        ],
+        "widgetCacheVersionId": "0"
+      }
+    },
+    {
+      "file": "fixtures/listings-response/valid/empty-rs.json",
+      "expected": {
+        "items": 0,
+        "ids": [],
+        "nullRemoteUrlIds": [],
+        "widgetCacheVersionId": "0"
+      }
+    },
+    {
+      "file": "fixtures/listings-response/valid/mixed-item-types.json",
+      "expected": {
+        "items": 4,
+        "ids": [
+          "100000028",
+          "105140232",
+          "100000045",
+          "90001"
+        ],
+        "nullRemoteUrlIds": [
+          "105140232"
+        ],
+        "widgetCacheVersionId": "0"
+      }
+    },
+    {
+      "file": "fixtures/listings-response/valid/partner-cache-config.json",
+      "expected": {
+        "items": 1,
+        "ids": [
+          "100000028"
+        ],
+        "nullRemoteUrlIds": [],
+        "widgetCacheVersionId": "733489"
+      }
+    },
+    {
+      "file": "fixtures/listings-response/valid/rpc-envelope.json",
+      "expected": {
+        "items": 1,
+        "ids": [
+          "5550001"
+        ],
+        "nullRemoteUrlIds": [],
+        "widgetCacheVersionId": "12"
+      }
+    }
+  ]
+}

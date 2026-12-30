@@ -86,7 +86,7 @@ export default function AuctionFeedPage() {
                     </td>
                     <td className="px-5 py-3">
                       <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                        a.source.includes('WeatherBug') || a.source === 'Demo App'
+                        a.source.includes('Acme') || a.source === 'Demo App'
                           ? 'bg-blue-900/50 text-blue-400'
                           : 'bg-gray-800 text-gray-500'
                       }`}>

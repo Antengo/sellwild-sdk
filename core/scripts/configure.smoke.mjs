@@ -3,7 +3,7 @@
 // Run with: `node core/scripts/configure.smoke.mjs` from the repo root.
 // Requires `core/dist` to exist — run `npm run build` in core first.
 
-import { configure, clearRemoteConfigCache, fetchRemoteConfig, resolveListingsUrl, resolveAdStack, parseAdStack, setRemoteConfigLoader } from '../dist/index.js'
+import { configure, clearRemoteConfigCache, fetchRemoteConfig, resolveListingsUrl, resolveAdStack, parseAdStack, setFailureContext, setRemoteConfigLoader } from '../dist/index.js'
 
 let pass = 0
 let fail = 0
@@ -31,7 +31,11 @@ function makeFetch(payload, status = 200) {
   return fn
 }
 
-const origFetch = globalThis.fetch
+// The tests below fake failures, and the SDK reports failures to
+// events.sellwild.com. On 2026-12-29 these ones reached the live error list, so
+// the reports are kept here and nothing in this file gets the real fetch back.
+const reports = []
+setFailureContext({ sink: { push: (event) => reports.push(event), flushNow: () => {} } })
 
 // Test 1 — Successful CDN fetch populates listingsUrl, mobileZids, app identity
 {
@@ -110,18 +114,18 @@ const origFetch = globalThis.fetch
     CODE: 'acme',
     LISTINGS: 'https://cache.sellwild.com/listings-img-data-sm',
     // Unmapped CMS keys (no entry in KEY_MAP) — must still flow through:
-    MEDIANET: { cid: '8CU123ABC' },
-    AMX: { tagId: 'amx-tag-1' },
-    SOVRN: { tagid: 12345 },
-    ONETAG: { pubId: 'abc' },
-    YIELDMO: { placementId: 'ym-1' },
+    BIDDER2: { cid: 'cid-1' },
+    BIDDER4: { tagId: 'tag-1' },
+    BIDDER7: { tagid: 12345 },
+    BIDDER8: { pubId: 'abc' },
+    BIDDER9: { placementId: 'placement-1' },
   }
   globalThis.fetch = makeFetch(raw)
   const config = await configure('acme', 'acme-main')
   check('remote populated', config.remote && typeof config.remote === 'object')
-  check('remote carries unmapped MEDIANET', config.remote?.MEDIANET?.cid === '8CU123ABC')
-  check('remote carries unmapped AMX', config.remote?.AMX?.tagId === 'amx-tag-1')
-  check('remote carries unmapped SOVRN', config.remote?.SOVRN?.tagid === 12345)
+  check('remote carries unmapped BIDDER2', config.remote?.BIDDER2?.cid === 'cid-1')
+  check('remote carries unmapped BIDDER4', config.remote?.BIDDER4?.tagId === 'tag-1')
+  check('remote carries unmapped BIDDER7', config.remote?.BIDDER7?.tagid === 12345)
 }
 
 // Test 6 — IAB_CATS scalar from CDN is coerced to string[] (regression: $configIabCats.join is not a function)
@@ -280,7 +284,11 @@ const origFetch = globalThis.fetch
   Date.now = realNow
 }
 
-globalThis.fetch = origFetch
+// Test 19 — the faked failures were reported, and only to this file.
+check('faked failures stay here', reports.length > 0)
+
+// Not the real fetch: anything still queued when the process ends goes nowhere.
+globalThis.fetch = async () => new Response('', { status: 204 })
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)

@@ -89,7 +89,7 @@ Sellwild manages ad placements, demand, refresh and similar settings for your ap
 - **`SellwildBanner`** — Banner ad (320x50, 300x250, 728x90, 300x600, 160x600)
 - **`SellwildFeed`** — All-in-one native feed: listings interleaved with native ads
 - **`SellwildListingCard`** — Individual listing card component
-- **`useSellwildListings`** — Hook for fetching listings data
+- **`useSellwildListings`** — Listings hook with web widget parity: the same listings, tap links (dealer and shop links follow the remote config's `linkRules`) and click / view / feedView events; report taps with `onListingTap` and what is on screen with `reportVisibility` or FlatList `onViewableItemsChanged`. Pass `{ storage: AsyncStorage }` to keep the reader id across launches.
 
 ## Documentation
 

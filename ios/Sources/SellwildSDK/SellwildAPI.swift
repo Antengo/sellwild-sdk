@@ -50,11 +50,14 @@ public struct SellwildListing: Codable, Identifiable {
     /// this is the URL the listing card should open. Falls back to `url`, then
     /// to a Sellwild item-detail link built from `id`.
     public let remoteUrl: String?
+    /// A local car's place as its file gives it ("Dublin, OH"). A car card
+    /// shows it on the price line, in place of the seller line.
+    public let locationText: String?
 
     enum CodingKeys: String, CodingKey {
         case id, status, title, text, url, categoryId, currency, price,
              strikePrice, has_photo, photos, createdDate, shippable,
-             dataSourceId, user, distance
+             dataSourceId, user, distance, locationText
         case remoteUrl = "remote_url"
     }
 
@@ -79,38 +82,11 @@ public struct SellwildListing: Codable, Identifiable {
         self.user         = try c.decodeIfPresent(SellwildUser.self, forKey: .user)
         self.distance     = try c.decodeIfPresent(Double.self, forKey: .distance)
         self.remoteUrl    = try c.decodeIfPresent(String.self, forKey: .remoteUrl)
+        self.locationText = try? c.decodeIfPresent(String.self, forKey: .locationText)
     }
 
-    /// The URL a listing card should open when tapped. Mirrors the web widget's
-    /// `getListingUrl()` so native feeds route to the same destination as
-    /// `widget.sellwild.com/partner.js`:
-    ///   1. `listing.url`               (legacy direct URL, optionally rewritten with `bhTag`)
-    ///   2. `dataSourceId == "31"` + `remote_url` (off-platform partner deep link)
-    ///   3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}` (canonical fallback)
-    public func tapURL(partnerCode: String?, bhTag: String? = nil) -> String? {
-        // 1. Direct URL on the listing.
-        if let s = url, !s.isEmpty {
-            if let tag = bhTag, !tag.isEmpty,
-               var comps = URLComponents(string: s) {
-                var items = comps.queryItems ?? []
-                items.removeAll { $0.name == "tag" }
-                items.append(URLQueryItem(name: "tag", value: tag))
-                comps.queryItems = items
-                if let out = comps.string { return out }
-            }
-            return s
-        }
-        // 2. Off-platform remote_url (only when dataSourceId == "31", matching web widget).
-        if dataSourceId == "31", let s = remoteUrl, !s.isEmpty {
-            return s
-        }
-        // 3. Canonical Sellwild product URL.
-        guard !id.isEmpty else { return nil }
-        let partner = (partnerCode?.isEmpty == false) ? partnerCode! : "sellwild"
-        let encoded = partner.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? partner
-        return "https://sellwild.com/product/\(id)?p=\(encoded)&utm_source=\(encoded)"
-    }
-
+    // `try?` in the two helpers below is not a swallowed failure: a type
+    // mismatch is expected, and the next accepted type is tried.
     private static func decodeFlexibleString(
         _ c: KeyedDecodingContainer<CodingKeys>, key: CodingKeys
     ) throws -> String? {
@@ -134,7 +110,7 @@ public struct SellwildListing: Codable, Identifiable {
     public var displayPrice: String? {
         guard let priceStr = price,
               let value = Double(priceStr),
-              value > 0 else { return nil }
+              value > 0, value.isFinite else { return nil }
         return String(format: "%.0f", value)
     }
 
@@ -154,23 +130,40 @@ public struct SellwildListingsResponse {
 public final class SellwildAPIClient {
 
     private let session: URLSession
-    private let listingCache = NSCache<NSString, ListingsCacheEntry>()
+    let listingCache = NSCache<NSString, ListingsCacheEntry>()
 
-    /// Analytics kill switch. Defaults on; `SellwildAdView` sets this from the
-    /// resolved remote config (EVENTS_ENABLED) so events can be stopped via CMS
-    /// without an app release. When off, `sendEvent` is a no-op.
-    public var eventsEnabled: Bool = true
+    /// Analytics kill switch. Defaults on; `SellwildSDK.configure` and
+    /// `SellwildAdView` set this from the resolved remote config (EVENTS_ENABLED)
+    /// so events can be stopped via CMS without an app release. When off,
+    /// `sendEvent` is a no-op.
+    public var eventsEnabled: Bool {
+        get { withEventSettings { _eventsEnabled } }
+        set { withEventSettings { _eventsEnabled = newValue } }
+    }
 
     /// Whether this install sends the per-slot events of `MOBILE_EVENTS_DETAIL`.
     /// Off by default; set with `eventsEnabled`. See `SellwildEventDetail`.
-    var eventsDetail = false
+    var eventsDetail: Bool {
+        get { withEventSettings { _eventsDetail } }
+        set { withEventSettings { _eventsDetail = newValue } }
+    }
 
     /// Partner attribution. Set from the resolved config (CODE / partnerCode) so
     /// every event carries `attributes.code` — the events pipeline keys the
     /// partner off that field. When absent, the server stamps the partner as
     /// "Invalid", so this must be populated before any emit. Applied in
     /// `stampEvent` so it rides every batched event.
-    public var partnerCode: String?
+    public var partnerCode: String? {
+        get { withEventSettings { _partnerCode } }
+        set { withEventSettings { _partnerCode = newValue } }
+    }
+
+    // `configure` writes the settings above off the main thread,
+    // `SellwildAdView` on it, and `sendEvent` reads them on the caller's thread.
+    private let eventSettingsLock = NSLock()
+    private var _eventsEnabled = true
+    private var _eventsDetail = false
+    private var _partnerCode: String?
 
     // MARK: Event batching
     // Analytics events are coalesced into array POSTs to /events/queue instead of
@@ -179,19 +172,46 @@ public final class SellwildAPIClient {
     // (batch 100, 10s flush, 1000 cap). The FIRST event of the process is sent
     // immediately so session-start/attribution isn't delayed; the rest batch.
     private let eventsURL = URL(string: "https://events.sellwild.com/events/queue")!
-    private let eventQueue = DispatchQueue(label: "com.sellwild.sdk.eventqueue")
+    /// Runs all events queue work, in order: the buffer, the flush timer and
+    /// every read of `eventTransport`.
+    let eventQueue = DispatchQueue(label: "com.sellwild.sdk.eventqueue")
     private let maxEventBatch = 100
     private let maxEventQueue = 1000
     private let eventFlushInterval: TimeInterval = 10
     private var eventBuffer: [SellwildEvent] = []
-    private var eventFlushTimer: DispatchSourceTimer?
+    private var cancelEventFlush: (() -> Void)?
     private var hasFlushedFirstEvent = false
     private var lifecycleObservers: [NSObjectProtocol] = []
+    /// Sends each batch. The SDK sets it only in `init`. A test process
+    /// replaces the one of `shared` (on `eventQueue`) with a stub, since code
+    /// on a live environment queues events there.
+    var eventTransport: SellwildEventTransport
+    /// Time for the events queue: the batch timer, and each clientFailure's
+    /// `createdTime` (`SellwildFailures` reads it).
+    let eventClock: SellwildEventClock
 
-    public static let shared = SellwildAPIClient()
+    public static let shared = SellwildAPIClient(session: SellwildNetwork.session)
 
-    public init(session: URLSession = .shared) {
+    /// A client on the SDK's session (15 s request, 30 s resource timeouts).
+    public convenience init() {
+        self.init(session: SellwildNetwork.session)
+    }
+
+    public convenience init(session: URLSession) {
+        self.init(session: session, eventTransport: .session(session), eventClock: .system)
+    }
+
+    /// Tests inject a transport that captures batches and a clock they
+    /// advance by hand.
+    init(session: URLSession, eventTransport: SellwildEventTransport, eventClock: SellwildEventClock) {
         self.session = session
+        self.load = { request, completion in
+            let task = session.dataTask(with: request, completionHandler: completion)
+            task.resume()
+            return SellwildCancel { task.cancel() }
+        }
+        self.eventTransport = eventTransport
+        self.eventClock = eventClock
         registerLifecycleFlush()
     }
 
@@ -201,97 +221,19 @@ public final class SellwildAPIClient {
 
     // MARK: Fetch Listings
 
-    public func fetchListings(
-        config: SellwildConfig,
-        completion: @escaping (Result<SellwildListingsResponse, Error>) -> Void
-    ) {
-        let listingsUrlString = config.effectiveListingsUrl
-        guard let url = URL(string: listingsUrlString) else {
-            completion(.failure(SellwildError.invalidURL(listingsUrlString)))
-            return
-        }
+    /// Writes the JSON-RPC envelope for the legacy listings endpoint. A seam
+    /// for tests: the default cannot fail on the envelope it is given.
+    var encodeListingsEnvelope: ([String: Any]) throws -> Data = { try JSONSerialization.data(withJSONObject: $0) }
 
-        let cacheKey = url.absoluteString + "|" + config.partnerCode as NSString
-        if let cached = listingCache.object(forKey: cacheKey) {
-            completion(.success(cached.response))
-            return
-        }
+    /// Encodes an events batch. A seam for tests: JSONEncoder cannot fail on a SellwildEvent.
+    var encodeEvents: ([SellwildEvent]) throws -> Data = { try JSONEncoder().encode($0) }
+    /// Runs one listings or localized-cache request on `session`, and gives
+    /// back what calls it off. A seam for tests, which also hand back answers
+    /// URLSession never gives (no body and no error).
+    var load: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> SellwildScheduled
 
-        // Two endpoint shapes are supported:
-        //
-        //   1. CDN cache (`cache.sellwild.com/listings-*` and any other URL
-        //      that returns the cached `{ result: { rs: [...] } }` payload as
-        //      static JSON). These are GETs and may come back gzip-encoded —
-        //      `URLSession` handles `Accept-Encoding` and decompression for us
-        //      when we don't override the header.
-        //
-        //   2. Legacy Zend\Json\Server JSON-RPC endpoint (`supplyListing/rpc`)
-        //      which requires a POST with a JSON-RPC envelope.
-        //
-        // We pick by host: anything pointed at `cache.sellwild.com` is treated
-        // as a static cache URL; everything else falls back to the RPC POST.
-        var request = URLRequest(url: url)
-        let isStaticCache = (url.host ?? "").contains("cache.sellwild.com")
-
-        if isStaticCache {
-            request.httpMethod = "GET"
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-        } else {
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let envelope: [String: Any] = [
-                "jsonrpc": "2.0",
-                "method": "getFeaturedListingsForPartnerWidget",
-                "params": [config.partnerCode, "regular"],
-                "id": 1,
-            ]
-            do {
-                request.httpBody = try JSONSerialization.data(withJSONObject: envelope)
-            } catch {
-                completion(.failure(error))
-                return
-            }
-        }
-
-        let task = session.dataTask(with: request) { [weak self] data, response, error in
-            if let error = error {
-                DispatchQueue.main.async { completion(.failure(error)) }
-                return
-            }
-            guard let data = data else {
-                DispatchQueue.main.async { completion(.failure(SellwildError.noData)) }
-                return
-            }
-            // Seed the geo state from CloudFront's viewer-country-region header
-            // when the partner hasn't supplied one, so the localized-listings
-            // path can key a per-state cache. Mirrors the web widget's
-            // appendViewerHeaders seeding userLocation.state.
-            if let http = response as? HTTPURLResponse {
-                Self.seedGeoFromCloudFrontIfEmpty(from: http)
-            }
-            do {
-                let parsed = try self?.parseListingsResponse(data: data)
-                    ?? SellwildListingsResponse(listings: [], config: [:], widgetCacheVersionId: nil)
-
-                let entry = ListingsCacheEntry(response: parsed)
-                self?.listingCache.setObject(entry, forKey: cacheKey)
-
-                DispatchQueue.main.async { completion(.success(parsed)) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
-            }
-        }
-        task.resume()
-    }
-
-    @available(iOS 15, macOS 12, *)
-    public func fetchListings(config: SellwildConfig) async throws -> SellwildListingsResponse {
-        try await withCheckedThrowingContinuation { continuation in
-            fetchListings(config: config) { result in
-                continuation.resume(with: result)
-            }
-        }
-    }
+    /// Wait before the one retry of a failed feed fetch.
+    var feedRetryDelay: TimeInterval = 1.0
 
     // MARK: Fetch Cache Listings (localized secondary cache)
 
@@ -299,7 +241,8 @@ public final class SellwildAPIClient {
     /// parser. The payload shape is identical to the primary feed
     /// (`result.rs`), so the same decoder applies. A non-200 (e.g. a 404 for a
     /// state with no data) resolves to `.failure` — the caller treats that as a
-    /// skip and renders the primary feed unchanged.
+    /// skip and renders the primary feed unchanged. Failures are reported
+    /// here, once; a 403 or 404 (a state with no cache) is not a failure.
     public func fetchCacheListings(
         url: URL,
         completion: @escaping (Result<[SellwildListing], Error>) -> Void
@@ -308,59 +251,51 @@ public final class SellwildAPIClient {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        let task = session.dataTask(with: request) { [weak self] data, response, error in
+        let urlString = url.absoluteString
+        _ = load(request) { [weak self] data, response, error in
+            let finish = { (result: Result<[SellwildListing], Error>) in
+                DispatchQueue.main.async { completion(result) }
+            }
             if let error = error {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                Self.reportTransportError(error, component: .localized, url: urlString)
+                finish(.failure(error))
                 return
             }
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                DispatchQueue.main.async { completion(.failure(SellwildError.invalidResponse)) }
+            if let status = SellwildLoadFailure.httpFailureStatus(response) {
+                if Self.isMissingStateCache(status: status) {
+                    SellwildLog.debug("[SellwildAPIClient] no localized cache for this state (HTTP \(status))")
+                } else {
+                    SellwildFailures.log(code: .localizedFetchHttp, component: .localized,
+                                         message: "HTTP \(status)", httpStatus: status, url: urlString)
+                }
+                finish(.failure(SellwildError.invalidResponse))
                 return
             }
             guard let data = data else {
-                DispatchQueue.main.async { completion(.failure(SellwildError.noData)) }
+                SellwildFailures.log(code: .localizedFetchMissing, component: .localized,
+                                     message: "localized cache response has no body", url: urlString)
+                finish(.failure(SellwildError.noData))
                 return
             }
-            do {
-                let parsed = try self?.parseListingsResponse(data: data)
-                    ?? SellwildListingsResponse(listings: [], config: [:], widgetCacheVersionId: nil)
-                DispatchQueue.main.async { completion(.success(parsed.listings)) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
+            guard self != nil else {
+                SellwildFailures.log(code: .listingsClientMissing, component: .localized, severity: .warn,
+                                     message: "listings client released while a request was in flight", url: urlString)
+                finish(.success([]))
+                return
+            }
+            switch SellwildListingsCore.parse(data) {
+            case .failure(.notJSON(let parseError)):
+                SellwildFailures.log(code: .localizedFetchParse, component: .localized, error: parseError, url: urlString)
+                finish(.failure(parseError))
+            case .failure(.notAnObject):
+                SellwildFailures.log(code: .listingsParseInvalid, component: .localized,
+                                     message: "localized cache JSON is not an object", url: urlString)
+                finish(.failure(SellwildError.invalidResponse))
+            case .success(let parsed):
+                Self.reportParseProblems(parsed, component: .localized, url: urlString)
+                finish(.success(parsed.response.listings))
             }
         }
-        task.resume()
-    }
-
-    /// Seed `SellwildGeoStore` region + country from the CloudFront viewer
-    /// headers when not already set, then re-emit so `device.geo` reaches the
-    /// auction. `applyGlobalORTB()` runs only at bootstrap + `setGeo(_:)` (not
-    /// per-auction), so a bare store write would never make it into a request —
-    /// `setGeo` persists the store AND re-emits. Never overwrites a
-    /// partner-supplied or previously-seeded value. Country is restricted to a
-    /// North America alpha-2 → alpha-3 map (oRTB wants alpha-3); anything outside
-    /// NA is skipped rather than sent unmapped.
-    private static func seedGeoFromCloudFrontIfEmpty(from response: HTTPURLResponse) {
-        var geo = SellwildGeoStore.current ?? SellwildGeo()
-        var changed = false
-
-        if (geo.state ?? "").isEmpty,
-           let region = response.value(forHTTPHeaderField: "CloudFront-Viewer-Country-Region")?
-               .trimmingCharacters(in: .whitespacesAndNewlines), !region.isEmpty {
-            geo.state = region
-            changed = true
-        }
-
-        if (geo.country ?? "").isEmpty,
-           let alpha2 = response.value(forHTTPHeaderField: "CloudFront-Viewer-Country")?
-               .trimmingCharacters(in: .whitespacesAndNewlines), !alpha2.isEmpty,
-           let alpha3 = SellwildGeo.northAmericaAlpha3(alpha2: alpha2) {
-            geo.country = alpha3
-            changed = true
-        }
-
-        guard changed else { return }
-        SellwildPrebidMobile.setGeo(geo)
     }
 
     // MARK: Send Analytics Event
@@ -392,6 +327,12 @@ public final class SellwildAPIClient {
         eventQueue.async { self.flushEventsLocked() }
     }
 
+    /// Returns once the queue work submitted before this call has run. Tests
+    /// use it instead of sleeping.
+    func waitForEventQueue() {
+        eventQueue.sync {}
+    }
+
     /// Stamp platform + sdkVersion into the free-form `attributes` bag for an
     /// installed-base census (queryable in BigQuery, no server change). Caller
     /// keys are preserved; the SDK-reserved keys are applied last.
@@ -404,30 +345,48 @@ public final class SellwildAPIClient {
         attributes["type"] = "ios"
         attributes["sdkVersion"] = SellwildSDK.sdkVersion
         // Partner attribution: the events pipeline keys the partner off
-        // attributes.code; without it every event lands as "Invalid".
-        if let code = partnerCode, !code.isEmpty {
+        // attributes.code; without it every event lands as "Invalid". A
+        // clientFailure keeps the code logFailure set (bounded, or "unknown"),
+        // so its wire form matches the contract (FAILURES.md 6.3).
+        let keepsCode = stamped.event == "clientFailure" && attributes["code"] != nil
+        if let code = partnerCode, !code.isEmpty, !keepsCode {
             attributes["code"] = code
         }
         stamped.attributes = attributes
         return stamped
     }
 
-    // Must run on `eventQueue`.
+    private func withEventSettings<T>(_ body: () -> T) -> T {
+        eventSettingsLock.lock()
+        defer { eventSettingsLock.unlock() }
+        return body()
+    }
+
+    // Must run on `eventQueue`. Transport: never calls SellwildFailures.log,
+    // which would feed an outage back into this queue (FAILURES.md 8.4).
     private func flushEventsLocked() {
-        eventFlushTimer?.cancel()
-        eventFlushTimer = nil
+        cancelEventFlush?()
+        cancelEventFlush = nil
         guard !eventBuffer.isEmpty else { return }
         let batch = Array(eventBuffer.prefix(maxEventBatch))
         eventBuffer.removeFirst(batch.count)
-        guard let body = try? JSONEncoder().encode(batch) else { return }
+        let body: Data
+        do {
+            body = try encodeEvents(batch)
+        } catch {
+            // Unreachable in practice: a SellwildEvent holds only text and an
+            // Int64. Transport never reports itself (FAILURES.md 8.4, A7), so
+            // this is a debug trace, not a clientFailure.
+            SellwildLog.debug("[SellwildAPIClient] events batch could not be encoded and was dropped: \(error)")
+            return
+        }
 
         var request = URLRequest(url: eventsURL)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
 
-        session.dataTask(with: request) { [weak self] _, response, error in
-            let status = (response as? HTTPURLResponse)?.statusCode
+        eventTransport.send(request) { [weak self] status, error in
             guard let self = self,
                   Self.shouldRetryEventBatch(statusCode: status, error: error) else { return }
             // Re-queue on failure (capped) and reschedule so a transient outage
@@ -439,17 +398,15 @@ public final class SellwildAPIClient {
                 }
                 self.scheduleEventFlushLocked()
             }
-        }.resume()
+        }
     }
 
     // Must run on `eventQueue`.
     private func scheduleEventFlushLocked() {
-        guard eventFlushTimer == nil else { return }
-        let timer = DispatchSource.makeTimerSource(queue: eventQueue)
-        timer.schedule(deadline: .now() + eventFlushInterval)
-        timer.setEventHandler { [weak self] in self?.flushEventsLocked() }
-        eventFlushTimer = timer
-        timer.resume()
+        guard cancelEventFlush == nil else { return }
+        cancelEventFlush = eventClock.schedule(eventFlushInterval, eventQueue) { [weak self] in
+            self?.flushEventsLocked()
+        }
     }
 
     /// Whether a failed event POST should be re-queued: any network error, or
@@ -478,33 +435,52 @@ public final class SellwildAPIClient {
         #endif
     }
 
-    // MARK: Private
-
-    private func parseListingsResponse(data: Data) throws -> SellwildListingsResponse {
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw SellwildError.invalidResponse
-        }
-
-        let result = (json["result"] as? [String: Any]) ?? json
-        let rs = result["rs"] as? [[String: Any]] ?? []
-        let config = result["config"] as? [String: Any] ?? [:]
-        let versionId = result["widgetCacheVersionId"] as? String
-
+    /// The listings of a feed file's `result.rs` (or a bare `rs`). A listing
+    /// that does not decode is left out.
+    static func decodeListings(_ rs: [[String: Any]]) -> [SellwildListing] {
         let decoder = JSONDecoder()
-        let listings: [SellwildListing] = try rs.compactMap { dict in
-            let itemData = try JSONSerialization.data(withJSONObject: dict)
+        return rs.compactMap { dict in
+            guard JSONSerialization.isValidJSONObject(dict),
+                  let itemData = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
             return try? decoder.decode(SellwildListing.self, from: itemData)
         }
+    }
 
-        return SellwildListingsResponse(
-            listings: listings,
-            config: config,
-            widgetCacheVersionId: versionId
-        )
+    /// A feed file's `result` object (`rs`, `config`), or the file itself
+    /// when it has none; nil when the JSON is not an object.
+    static func feedFileResult(_ json: Any?) -> [String: Any]? {
+        guard let obj = json as? [String: Any] else { return nil }
+        return obj["result"] as? [String: Any] ?? obj
+    }
+
+    /// A feed file's listings from its JSON, or nil when it has none (not a
+    /// feed file, or an empty one). `photoUrl` rewrites each photo's address.
+    static func feedFileListings(_ json: Any?, photoUrl: ((String) -> String)? = nil) -> [SellwildListing]? {
+        guard var rs = feedFileResult(json)?["rs"] as? [[String: Any]], !rs.isEmpty else { return nil }
+        if let photoUrl {
+            for i in rs.indices {
+                guard var photos = rs[i]["photos"] as? [[String: Any]] else { continue }
+                for k in photos.indices { photos[k]["url"] = (photos[k]["url"] as? String).map(photoUrl) }
+                rs[i]["photos"] = photos
+            }
+        }
+        let listings = decodeListings(rs)
+        return listings.isEmpty ? nil : listings
     }
 
     public func clearCache() {
         listingCache.removeAllObjects()
+    }
+}
+
+extension SellwildAPIClient {
+    @available(iOS 15, macOS 12, *)
+    public func fetchListings(config: SellwildConfig) async throws -> SellwildListingsResponse {
+        try await withCheckedThrowingContinuation { continuation in
+            fetchListings(config: config) { result in
+                continuation.resume(with: result)
+            }
+        }
     }
 }
 
@@ -527,14 +503,22 @@ public struct SellwildEvent: Codable {
     public let uid: String
     public let createdTime: Int64
 
-    public init(event: String, action: String? = nil, label: String? = nil, amount: Double? = nil, attributes: [String: String]? = nil) {
+    public init(event: String, action: String? = nil, label: String? = nil, amount: Double? = nil,
+                attributes: [String: String]? = nil) {
+        self.init(event: event, action: action, label: label, amount: amount, attributes: attributes,
+                  uid: SellwildSession.shared.uid, createdTime: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    /// An event built elsewhere (a failure, a timing) keeps its own uid and time.
+    init(event: String, action: String?, label: String?, amount: Double? = nil, attributes: [String: String]?,
+         uid: String, createdTime: Int64) {
         self.event = event
         self.action = action
         self.label = label
         self.amount = amount
         self.attributes = attributes
-        self.uid = SellwildSession.shared.uid
-        self.createdTime = Int64(Date().timeIntervalSince1970 * 1000)
+        self.uid = uid
+        self.createdTime = createdTime
     }
 }
 
@@ -544,14 +528,11 @@ public struct SellwildEvent: Codable {
 /// unless the CMS explicitly disables them (EVENTS_ENABLED = false / "false" /
 /// 0). An absent key leaves events ON so analytics are never silently dropped.
 public enum SellwildEvents {
+    /// `EVENTS_ENABLED` with the contract's flag coercion (FAILURES.md 5.3):
+    /// booleans as is, numbers `!= 0`, text off for `false`/`0`/`no`/`off`
+    /// after ASCII trim and ASCII lower case, anything else (or absent) on.
     public static func isEnabled(remoteValues: [String: Any]?) -> Bool {
-        guard let raw = remoteValues?["EVENTS_ENABLED"] else { return true }
-        switch raw {
-        case let b as Bool: return b
-        case let n as NSNumber: return n.boolValue
-        case let s as String: return !["false", "0", "no", "off"].contains(s.trimmingCharacters(in: .whitespaces).lowercased())
-        default: return true
-        }
+        SellwildFailuresCore.coerceFlag(remoteValues?["EVENTS_ENABLED"])
     }
 }
 
@@ -559,16 +540,25 @@ public enum SellwildEvents {
 
 public final class SellwildSession {
     public static let shared = SellwildSession()
-    private let key = "_sw_uid"
+    static let key = "_sw_uid"
 
-    public lazy var uid: String = {
-        if let stored = UserDefaults.standard.string(forKey: key) {
-            return stored
+    /// The reader id (`_sw_uid`): a lower-case UUID v4, kept for good in
+    /// UserDefaults. The events, slice steps and `sw_wuid` all use it.
+    public lazy var uid: String = Self.readerId(defaults: .standard)
+
+    /// The stored reader id, made once. An id an older SDK stored upper-case
+    /// is lower-cased and written back, so the web and the app hash the same
+    /// id the same way.
+    static func readerId(defaults: UserDefaults) -> String {
+        if let stored = defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty {
+            let lower = stored.lowercased()
+            if lower != stored { defaults.set(lower, forKey: key) }
+            return lower
         }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: key)
+        let id = UUID().uuidString.lowercased()
+        defaults.set(id, forKey: key)
         return id
-    }()
+    }
 }
 
 // MARK: - Errors
@@ -589,7 +579,7 @@ public enum SellwildError: LocalizedError {
 
 // MARK: - Cache Entry
 
-private final class ListingsCacheEntry: NSObject {
+final class ListingsCacheEntry: NSObject {
     let response: SellwildListingsResponse
     init(response: SellwildListingsResponse) { self.response = response }
 }

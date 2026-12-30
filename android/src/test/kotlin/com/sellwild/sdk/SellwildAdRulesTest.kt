@@ -94,6 +94,7 @@ class SellwildAdRulesTest {
         assertFalse(SellwildAdRules.retriesNoFillOnReattach(enabled = true, refreshMax = 0, slotFailed = false))
     }
 
+    @Suppress("LongParameterList") // the rule's own conditions, each with the value that retries
     private fun renderRetry(
         enabled: Boolean = true,
         auctionFailed: Boolean = false,
@@ -104,7 +105,14 @@ class SellwildAdRulesTest {
         refreshMax: Int = 3,
         hasRefreshBudget: Boolean = true,
     ) = SellwildAdRules.retriesAfterRenderFailure(
-        enabled, auctionFailed, wasRetry, attached, paused, inBackground, refreshMax, hasRefreshBudget,
+        enabled,
+        auctionFailed,
+        wasRetry,
+        attached,
+        paused,
+        inBackground,
+        refreshMax,
+        hasRefreshBudget,
     )
 
     @Test
@@ -147,5 +155,12 @@ class SellwildAdRulesTest {
         assertTrue(SellwildAdRules.asksAgainOnNewPlacement(hadStopped = true, waitingForResume = false))
         assertFalse(SellwildAdRules.asksAgainOnNewPlacement(hadStopped = false, waitingForResume = false))
         assertFalse(SellwildAdRules.asksAgainOnNewPlacement(hadStopped = true, waitingForResume = true))
+    }
+
+    @Test
+    fun `text that reads as a number but is not finite is no number`() {
+        assertNull(SellwildAdRules.number("NaN"))
+        assertNull(SellwildAdRules.number("Infinity"))
+        assertEquals(2.5, SellwildAdRules.number(" 2.5 ") ?: 0.0, 0.0)
     }
 }

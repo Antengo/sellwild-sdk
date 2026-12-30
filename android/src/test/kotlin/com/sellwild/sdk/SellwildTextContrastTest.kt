@@ -2,7 +2,7 @@ package com.sellwild.sdk
 
 import com.sellwild.sdk.SellwildTextContrast.DARK_TEXT
 import com.sellwild.sdk.SellwildTextContrast.LIGHT_TEXT
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Unit tests for [SellwildTextContrast], which keeps the feed header readable. */
