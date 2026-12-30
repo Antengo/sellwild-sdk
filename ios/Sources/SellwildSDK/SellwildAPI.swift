@@ -203,9 +203,12 @@ public final class SellwildAPIClient {
 
     /// Tests inject a transport that captures batches and a clock they
     /// advance by hand.
-    init(session: URLSession, eventTransport: SellwildEventTransport, eventClock: SellwildEventClock) {
+    init(session: URLSession, eventTransport: SellwildEventTransport, eventClock: SellwildEventClock,
+         webpFiles: Bool = SellwildWebpFiles.areNeeded) {
         self.session = session
         self.load = { request, completion in
+            var request = request
+            if webpFiles { request.url = request.url.map(SellwildWebpFiles.file) }
             let task = session.dataTask(with: request, completionHandler: completion)
             task.resume()
             return SellwildCancel { task.cancel() }

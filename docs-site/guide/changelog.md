@@ -14,6 +14,7 @@ Not out yet. You don't need to change any code, but check two things: your store
 - A listing opens its own link only when that is a full `http` or `https` address. Any other opens the listing's page on sellwild.com.
 - sellwild.com links carry the install ID as `sw_wuid`, but not for users who refused tracking in the device's settings, Apple's prompt or your consent tool.
 - Android: new `urlFor` on `SellwildFeedView` gives the exact link the SDK would open for a listing. React Native: `useSellwildListings` has it too.
+- Listing photos are no longer blank on Android 11 and older, on iOS 15, and in React Native apps on Android. Those can't show AVIF photos, so the feed now asks for WebP ones there. This includes `fetchListings`.
 
 **What the SDK sends to Sellwild**
 

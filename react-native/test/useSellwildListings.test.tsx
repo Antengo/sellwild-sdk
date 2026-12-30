@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import * as core from '@sellwild/sdk-core'
 import type { SdkEvent, SellwildConfig, SellwildListing } from '@sellwild/sdk-core'
 import { useSellwildListings, type UseSellwildListingsOptions, type UseSellwildListingsResult } from '../src/useSellwildListings'
-import { NativeModules, emitAppState } from './stubs/react-native'
+import { NativeModules, Platform, emitAppState } from './stubs/react-native'
 import { appConfig, listingsResponse, sellwildConfig } from './factories'
 import { expectValid } from './support/schemas'
 import { recordFailures, takeFailureEvents } from './support/failures'
@@ -88,6 +88,17 @@ describe('useSellwildListings', () => {
       act(() => probe.tree.unmount())
     }
     delete NativeModules.SellwildRNModule!.mayLinkInstallId
+  })
+
+  it('on Android, where Image draws no AVIF, reads the WebP feed', async () => {
+    Platform.OS = 'android'
+    const fetchMock = vi.fn((_url: string) => Promise.resolve(okResponse()))
+    vi.stubGlobal('fetch', fetchMock)
+    const probe = await mount(sellwildConfig({ listingsUrl: 'https://cache.sellwild.com/listings-img-data-sm-avif-example' }))
+    await flush()
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://cache.sellwild.com/listings-img-data-sm-example'])
+    act(() => probe.tree.unmount())
   })
 
   it('refresh() clears the cache and fetches again', async () => {

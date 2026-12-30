@@ -1,6 +1,7 @@
 package com.sellwild.sdk
 
 import android.content.Context
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.sellwild.sdk.factories.ListingFactory
 import com.sellwild.sdk.factories.ListingsResponseFactory
@@ -24,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.util.ReflectionHelpers
 import java.net.MalformedURLException
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -89,6 +91,21 @@ class SellwildAPIClientTest {
         client.clearCache()
         assertEquals(1, fetch(StubResponse(200, goodBody), client = client).second)
         assertEquals(emptyList<String>(), events.codes)
+    }
+
+    @Test
+    fun `on Android 11, which draws no AVIF, the listings come from the WebP feed`() {
+        val sdk = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 30)
+        try {
+            HttpStub.install { StubResponse(200, goodBody) }.use { stub ->
+                val config = SellwildConfig(partnerCode = "acme", listingsUrl = "$listingsUrl-avif")
+                assertTrue(runBlocking { noRetryWait().fetchListings(config) }.isSuccess)
+                assertEquals(listOf(listingsUrl), stub.requests.map { it.url.toString() })
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
     }
 
     @Test
