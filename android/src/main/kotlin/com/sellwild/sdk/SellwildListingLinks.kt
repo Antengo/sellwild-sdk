@@ -139,7 +139,8 @@ internal object SellwildListingLinks {
      * before there were rules.
      */
     private fun dealerRemote(listing: Input, rules: SellwildLinkRules): String {
-        val source = rules.dealer?.dataSource ?: DEALER_SOURCE
+        val dealer = rules.dealer
+        val source = if (dealer == null) DEALER_SOURCE else dealer.dataSource
         return if (listing.dataSourceId == source) cleanLink(listing.remoteUrl) else ""
     }
 

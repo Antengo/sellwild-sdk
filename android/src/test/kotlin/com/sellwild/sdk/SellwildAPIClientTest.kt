@@ -372,6 +372,18 @@ class SellwildAPIClientTest {
     }
 
     @Test
+    fun `a tap URL for a listing whose link is not absolute is its product page, and the link is reported`() {
+        val listing = ListingsParserFor.listing(ListingFactory.variant("no-remote-url")).copy(url = "/item/7")
+
+        assertEquals(
+            "https://sellwild.com/product/100000028?p=p&utm_source=p&sw=$baseTag",
+            listing.tapUrl("p", readerId = null, remoteJson = null),
+        )
+
+        assertEquals(listOf(SellwildFailureCode.LISTINGS_ITEM_URL_INVALID), events.codes)
+    }
+
+    @Test
     fun `a sellwild_com tap URL carries the reader id as sw_wuid, other hosts and an empty id do not`() {
         val product = ListingsParserFor.listing(ListingFactory.variant("no-remote-url"))
         val remote = ListingsParserFor.listing(ListingFactory.build())

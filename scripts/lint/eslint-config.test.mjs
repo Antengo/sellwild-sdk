@@ -35,6 +35,8 @@ const EXEMPT_SITES = {
   core: {
     // 8.4: transport never reports itself (EventQueue.flush's .catch, the uid guard).
     'src/event-queue.ts': ['sellwild/catch-reports-failure', 'sellwild/catch-reports-failure'],
+    // 9: carSide's `more` shares the manifest read that `first` awaits and reports.
+    'src/feed/loader.ts': ['sellwild/catch-reports-failure'],
     // 3.4 and 18.1: recordTiming counts its own failure, as logFailure does.
     'src/timing/index.ts': ['sellwild/catch-reports-failure'],
   },

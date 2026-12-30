@@ -70,8 +70,10 @@ internal class SellwildHouseCards(
         FeedSchedule.houseListing(page.listings, page.rows, row, picks.values.mapTo(HashSet()) { it.id })
 
     /** The card at [row]: its listing, or its house card's. */
-    private fun cardAt(row: Int): SellwildListing? =
-        (page.rows[row] as? FeedRow.Listing)?.listing ?: picks[page.rowKeys[row]]
+    private fun cardAt(row: Int): SellwildListing? = when (val shown = page.rows[row]) {
+        is FeedRow.Listing -> shown.listing
+        else -> picks[page.rowKeys[row]]
+    }
 
     /** Every card on the feed, the other house cards included, and the nearest ones before and after [row]. */
     private fun carsAround(row: Int): SellwildLocalFeeds.PageCars {

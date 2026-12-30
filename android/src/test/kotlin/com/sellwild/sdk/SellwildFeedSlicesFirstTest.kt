@@ -139,6 +139,18 @@ class SellwildFeedSlicesFirstTest {
     }
 
     @Test
+    fun `a listings feed that backs the slices up is tried again too`() = runTest {
+        val f = files().apply {
+            set(manifest, 500)
+            set(feedUrl, listOf(503, feed("f1")))
+        }
+        val load = Load(this, f)
+        assertEquals(SellwildFeedTag("slices", "fallback", "manifest", "examplepub"), load.tag())
+        assertEquals("the ads went up once, with the miss", listOf("ads@0", "f1@1000"), load.drawn)
+        assertEquals(2, f.asked(feedUrl))
+    }
+
+    @Test
     fun `a miss after 1500 ms shows the feed that was asked for meanwhile`() = runTest {
         val f = files(sliceMs = 2000, feedMs = 100).apply { set(slice("s-a1"), 500) }
         val load = Load(this, f)
