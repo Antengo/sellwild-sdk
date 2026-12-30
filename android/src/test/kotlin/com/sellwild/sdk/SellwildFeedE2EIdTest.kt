@@ -50,7 +50,7 @@ class SellwildFeedE2EIdTest {
         CapturedEvents().install()
         // The listings fetch and the photo loads run in place.
         val inPlace = UnconfinedTestDispatcher()
-        SellwildFeedView.apiClient = { ctx -> SellwildAPIClient(ctx, inPlace) { }.apply { delayMs = {} } }
+        SellwildFeedView.apiClient = { ctx -> SellwildAPIClient(ctx, inPlace) { }.apply { delayMs = noRetryWait } }
         FeedImages.io = inPlace
         FeedImages.fetch = { pixel() }
         FeedImages.decode = { pixel() }

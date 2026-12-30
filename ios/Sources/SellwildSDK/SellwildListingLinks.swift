@@ -9,10 +9,10 @@
 // 2. A dealer data source listing's remote_url (a dealer link is tagged).
 // 3. Else the sellwild.com product page, with the partner and the click tag
 //    `sw=` (and the shop's product query for a shop data source listing).
-// A link that is not http(s) is refused: the product page instead. Every
-// https sellwild.com link carries the reader id as `sw_wuid`. With no rules,
-// links open as given, and data source 31 is the dealer data source, as it
-// was before there were rules.
+// A link that is not http(s), or is relative, is refused: the product page
+// instead. An https link to sellwild.com or www.sellwild.com carries the
+// reader id as `sw_wuid`. With no dealer rule, data source 31 is the dealer
+// data source and its links open as given, as before there were rules.
 
 import Foundation
 
@@ -20,7 +20,7 @@ enum SellwildListingLinks {
 
     static let legacyUrl = "https://sellwild.com/product"
 
-    /// The dealer data source when there are no link rules at all.
+    /// The dealer data source when there is no dealer rule.
     static let dealerSource = "31"
 
     /// The link a tap opens, and the failure code when the listing's own
@@ -72,10 +72,10 @@ enum SellwildListingLinks {
     }
 
     /// A dealer data source listing's remote_url, when it has one.
-    /// The rules name that data source; with none at all it is `dealerSource`.
+    /// The dealer rule names that data source; with none it is `dealerSource`,
+    /// whether or not there is a shop rule.
     private static func remoteLink(_ listing: SellwildListing, rules: SellwildLinkRules) -> String? {
-        let source = rules == .none ? dealerSource : rules.dealer?.dataSource
-        guard let source, listing.dataSourceId == source,
+        guard listing.dataSourceId == rules.dealer?.dataSource ?? dealerSource,
               let remote = listing.remoteUrl, !remote.isEmpty else { return nil }
         return remote
     }
@@ -118,8 +118,9 @@ enum SellwildListingLinks {
         return shop.clickUrl + encodeURIComponent(product)
     }
 
-    /// An https sellwild.com link with the reader id as `sw_wuid` (replacing
-    /// any). Other hosts, and an empty id, give the URL as it is.
+    /// An https link to sellwild.com or www.sellwild.com with the reader id as
+    /// `sw_wuid` (replacing any). Other hosts, other sellwild.com subdomains
+    /// and an empty id give the URL as it is.
     static func withWidgetUid(_ url: String, uid: String) -> String {
         guard !uid.isEmpty,
               SellwildJSValue.found(url, "^https://(www\\.)?sellwild\\.com(?=[/?#]|$)", caseInsensitive: true)

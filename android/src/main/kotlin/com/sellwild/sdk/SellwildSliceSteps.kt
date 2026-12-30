@@ -73,10 +73,10 @@ internal class SellwildSliceSteps(
     /** Slices whose view this load has counted already. */
     private val counted = HashSet<String>()
 
-    /** The slices the reader has seen under [key]: a whole number above 0, else 0. */
+    /** The slices the reader has seen under [key]: a whole number above 0 (what [addStep] writes), else 0. */
     fun readStep(key: String): Long = try {
         val n = SellwildJs.number(store?.getString(PREFIX + key))
-        if (n.isFinite() && n > 0 && n == Math.floor(n)) n.toLong() else 0L
+        if (n.isFinite() && n > 0 && n == Math.floor(n)) (n % WRAP).toLong() else 0L
     } catch (e: RuntimeException) {
         logFeedWarning(
             SellwildFailureCode.STORAGE_READ_EXCEPTION,

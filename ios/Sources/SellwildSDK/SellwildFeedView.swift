@@ -32,10 +32,10 @@ public protocol SellwildFeedViewDelegate: AnyObject {
     func sellwildFeed(_ feed: SellwildFeedView, didRecordAdImpressionForZoneId zoneId: String)
     func sellwildFeed(_ feed: SellwildFeedView, didRecordAdClickForZoneId zoneId: String)
     func sellwildFeedDidLoad(_ feed: SellwildFeedView)
-    /// Fires once per successful fetch, when the listings are on the feed, with
+    /// Fires once per successful load, when the listings are on the feed, with
     /// how many there are. Sports and cars that answer later are mixed in below
     /// what the reader has seen and are not in the count; they never fill an
-    /// empty feed. Feed slices can: then this waits for them. `count == 0` ⇒ empty / header-only
+    /// empty feed. `count == 0` ⇒ empty / header-only
     /// render. Unlike `sellwildFeedDidLoad` (which also fires on empty), this
     /// reliably reflects whether listings were attached. Parity with Android `Listener.onFeedReady(listingCount)`.
     func sellwildFeed(_ feed: SellwildFeedView, didBecomeReadyWithListingCount count: Int)
@@ -128,23 +128,23 @@ public final class SellwildFeedView: UIView {
     /// `viewSeenWatch` was started.
     var watchesSeen = false
 
-    /// Builds each feed load (slices, sports, cars) from the feed file.
+    /// Reads each feed load's slices, sports and cars.
     private(set) lazy var feedLoader = SellwildFeedLoader(fetcher: environment.makeFeedFetcher(),
                                                           uid: SellwildSession.shared.uid)
-    /// The current feed load's counts for its events; nil before the first.
+    /// The counts of the feed load on screen for its events; nil before the first.
     var exposure: SellwildFeedExposure?
-    /// Which `load()` is current, so a slow older one is dropped.
-    var loadGeneration = 0
-    /// How far the current `load()` has come (SellwildFeedView+Load.swift).
-    var progress = LoadProgress()
+    /// The current `load()`, until the next one takes its place.
+    var run: SellwildFeedRun?
+    /// The rows the reader has had on screen since the cards went up, by name (`rowKeys`).
+    var shownRows = Set<String>()
     var viewableTracker = SellwildViewableTracker()
     private var viewableTimer: Timer?
     private(set) var appActive = true
     private var lifecycleObservers: [NSObjectProtocol] = []
-    /// The current feed load's extra car files for house cards.
+    /// The extra car files of the feed load on screen, for house cards.
     var houseCars: SellwildHouseCars?
-    /// The listings house cards of this feed load showed, by id.
-    var houseShown: [String: SellwildListing] = [:]
+    /// Its house cards, by the ad row's name (SellwildFeedView+House.swift).
+    var houseCards: [String: HouseCard] = [:]
 
     /// KVO token for `tableView.contentSize`, driving the content-height
     /// callback and self-sizing. Torn down in `deinit`.
@@ -219,6 +219,9 @@ public final class SellwildFeedView: UIView {
     }
 
     deinit {
+        run?.cancel()
+        // The end of the feed load on screen, for a host that let go of the feed.
+        exposure?.sendFeedView()
         contentSizeObservation?.invalidate()
         viewableTimer?.invalidate()
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -231,7 +234,6 @@ public final class SellwildFeedView: UIView {
             SellwildViews.feedView(attached: countedInWindow)
         }
         viewSeenWatch.windowChanged()
-        // Leaving the screen ends the feed load's feedView.
         if window == nil { readerLeft() } else { cameOnScreen() }
         updateViewableTimer()
     }
@@ -324,21 +326,24 @@ extension SellwildFeedView {
 
     /// Every tap sends one event, also one the host handles itself.
     func handleListingTap(_ listing: SellwildListing) {
-        let tag = exposure?.tag(of: listing.id) ?? .base(rv: nil)
+        let tag = exposure?.tag ?? .base(rv: nil)
         let rules = config.linkRules
         SellwildAPIClient.shared.sendEvent(ifAny: SellwildFeedEvents.click(listing: listing, config: config,
                                                                           tag: tag, rules: rules))
-        let handled = delegate?.sellwildFeed(self, didTapListing: listing) == true
-        guard !handled else { return }
         let resolved = SellwildListingLinks.listingUrl(
             listing, tag: tag, partnerCode: SellwildFeedEvents.partnerCode(config), bhTag: config.bhTag,
             rules: rules)
-        if let failure = resolved.failure { SellwildFailureLogReporter.shared.report(failure) }
         let url = SellwildListingLinks.withWidgetUid(resolved.url, uid: SellwildSession.shared.uid)
-        // A link that cannot open is reported by openURL, and is not one of the
-        // feedView's clicks: those count the pages the feed opened.
-        guard case .success = SellwildFeedLayout.openTarget(url) else { return openURL(url) }
-        exposure?.noteClick(listing.id, url: url)
+        // The host can start another load as it handles the tap: the click is this one's.
+        let exposure = self.exposure
+        let handled = delegate?.sellwildFeed(self, didTapListing: listing) == true
+        // The feedView counts it too, unless the feed was to open it and cannot
+        // (reported by openURL).
+        var opens = true
+        if case .failure = SellwildFeedLayout.openTarget(url) { opens = false }
+        if handled || opens { exposure?.noteClick(listing.id, url: url) }
+        guard !handled else { return }
+        if let failure = resolved.failure { SellwildFailureLogReporter.shared.report(failure) }
         openURL(url)
     }
 
@@ -403,7 +408,7 @@ extension SellwildFeedView {
         } else if !run {
             viewableTimer?.invalidate()
             viewableTimer = nil
-            _ = viewableTracker.update(ratios: [:], now: ProcessInfo.processInfo.systemUptime, active: false)
+            _ = viewableTracker.update(ratios: [:], now: SellwildClock.uptime(), active: false)
         }
     }
 
@@ -413,20 +418,29 @@ extension SellwildFeedView {
         noteShownRows()
         guard let exposure = exposure, let window = window else { return }
         var ratios: [String: Double] = [:]
+        var keys: [String] = []
         if !isHidden && alpha > 0.01 {
             let visible = window.bounds.intersection(convert(bounds, to: window))
-            for cell in tableView.visibleCells {
+            for cell in tableView.visibleCells.sorted(by: { $0.frame.minY < $1.frame.minY }) {
                 guard let card = shownCard(cell, in: window), let id = SellwildJSValue.listingId(card.0) else {
                     continue
                 }
+                // A house card is timed apart from a listing card of the same listing.
+                let key = (cell is SellwildFeedAdRowCell ? Self.houseKey : "") + id
+                keys.append(key)
                 let r = SellwildViewableTracker.visibleRatio(card: card.1, visible: visible)
-                ratios[id] = max(ratios[id] ?? 0, r)
+                ratios[key] = max(ratios[key] ?? 0, r)
             }
         }
-        for id in viewableTracker.update(ratios: ratios, now: ProcessInfo.processInfo.systemUptime, active: appActive) {
-            exposure.noteViewable(id)
+        let viewable = viewableTracker.update(ratios: ratios, now: SellwildClock.uptime(), active: appActive)
+        for key in keys where viewable.contains(key) {
+            let inHouseCard = key.hasPrefix(Self.houseKey)
+            exposure.noteViewable(inHouseCard ? String(key.dropFirst(Self.houseKey.count)) : key,
+                                  inHouseCard: inHouseCard)
         }
     }
+
+    private static let houseKey = "house:"
 
     /// The listing a visible cell shows and its frame in `window`: a
     /// listing card, or an ad row's house card. Nil for any other cell.
@@ -441,60 +455,11 @@ extension SellwildFeedView {
     /// feedView goes if the reader has seen or tapped anything. Else it waits:
     /// a reader who comes back can still count, and a load has one feedView.
     private func readerLeft() {
-        if exposure?.hasCounts == true { sendFeedView() }
-    }
-
-    /// The feed load's feedView, once.
-    func sendFeedView() {
-        guard let fields = exposure?.takeFeedView() else { return }
-        SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.feedView(config: config, fields: fields))
-        SellwildAPIClient.shared.flushEvents()
+        if exposure?.hasCounts == true { exposure?.sendFeedView() }
     }
 
     /// A listing card was drawn: it counts as a card of its file.
     func listingDrawn(_ listing: SellwildListing) {
-        if let id = SellwildJSValue.listingId(listing) { exposure?.notePainted(id) }
-    }
-
-    /// The listing an empty ad slot shows as a house card: with a car lane
-    /// on, an extra car that adds variety (fetched on the first house card,
-    /// waited for 1.5 s at most), else `fallback` from the feed.
-    func resolveHouseListing(row: Int, fallback: SellwildListing?,
-                             done: @escaping (SellwildListing?) -> Void) {
-        guard let houseCars = houseCars else { return done(fallback) }
-        let generation = loadGeneration
-        houseCars.whenReady { [weak self] cars in
-            guard let self = self, generation == self.loadGeneration else { return }
-            self.exposure?.addOrigins(houseCars.origins)
-            done(self.extraCar(from: cars, row: row) ?? fallback)
-        }
-    }
-
-    /// Whether an empty ad slot can show a house card at all.
-    var hasHouseCars: Bool { houseCars != nil }
-
-    private func extraCar(from cars: [SellwildListing], row: Int) -> SellwildListing? {
-        guard !cars.isEmpty else { return nil }
-        typealias Pick = SellwildHouseCarsPick
-        var page = Pick.Page()
-        let shown = rows.compactMap { r -> SellwildListing? in
-            if case .listing(let l) = r { return l }
-            return nil
-        } + Array(houseShown.values)
-        for l in shown {
-            page.ids.insert(l.id)
-            page.titles.insert(Pick.titleKey(l.title))
-            page.kinds.insert(Pick.carKind(l.title))
-        }
-        for i in [row - 1, row + 1] where rows.indices.contains(i) {
-            if case .listing(let l) = rows[i] { page.neighborKinds.insert(Pick.carKind(l.title)) }
-        }
-        return Pick.pickExtraCar(cars, page: page)
-    }
-
-    /// A house card was drawn: it counts as a card of its file.
-    func houseCardShown(_ listing: SellwildListing) {
-        houseShown[listing.id] = listing
         if let id = SellwildJSValue.listingId(listing) { exposure?.notePainted(id) }
     }
 

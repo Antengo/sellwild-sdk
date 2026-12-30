@@ -75,7 +75,8 @@ enum SellwildTimingCore {
 
     private typealias Core = SellwildFailuresCore
 
-    /// A positive whole number of ms from a remote value, else nil.
+    /// A positive whole number of ms from a remote value, at most
+    /// `Limits.maxMs`, else nil.
     static func parseBudgetMs(_ v: Any?) -> Int? {
         var n: Double?
         switch Core.value(v) {
@@ -90,7 +91,7 @@ enum SellwildTimingCore {
             n = nil
         }
         guard let value = n, value >= 1 else { return nil }
-        return Int(value)
+        return Int(min(value, Limits.maxMs))
     }
 
     /// The budget of `step`: the remote override, else the default; nil for a step without one.

@@ -332,6 +332,30 @@ extension SellwildFailuresTests {
                        + "3 UIKitCore 0x00000001850f4a10 -[UIView layoutSubviews] + 140")
     }
 
+    /// A stack takes milliseconds to read, and a failing loop can log often.
+    func testTheStackIsReadOnlyForAFailureThatIsSent() {
+        var reads = 0
+        var dependencies = capture.dependencies
+        dependencies.callStack = {
+            reads += 1
+            return ["0 capture", "1 App 0x0 here"]
+        }
+        SellwildFailures.setDependencies(dependencies)
+
+        SellwildFailures.log(code: .listingsFetchHttp, component: .listings, message: "HTTP 503")
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(capture.events.last?.attributes["stack"], "1 App 0x0 here")
+        SellwildFailures.log(code: .listingsFetchHttp, component: .listings, message: "HTTP 503")
+        XCTAssertEqual(reads, 1, "a repeat is counted, not sent")
+        SellwildFailures.setContext { $0.failuresSampleRate = 0 }
+        SellwildFailures.log(code: .listingsFetchParse, component: .listings)
+        SellwildFailures.setContext { $0.failuresEnabled = false }
+        SellwildFailures.log(code: .sdkCrashException, component: .sdk, severity: .fatal)
+        XCTAssertEqual(reads, 1, "sampled out, switched off")
+        XCTAssertEqual(capture.events.count, 1)
+        XCTAssertEqual(SellwildFailures.coreState.sessionCount, 1)
+    }
+
     func testCallerStackKeepsAtMost30FramesAndNothingWhenOnlyFailuresFramesAreLeft() {
         XCTAssertNil(SellwildFailures.callerStack([]))
         XCTAssertNil(SellwildFailures.callerStack(["0 capture", "1 SellwildFailures.log(code:)"]))

@@ -304,12 +304,21 @@ Versions after 1.15.0 add these, so your list opens and counts listings as the f
 | `onViewableItemsChanged`, `viewabilityConfig` | | Pass both to a `FlatList` of listings to count the cards that were seen. |
 | `reportVisibility` | `(listing, visibleFraction) => void` | For other lists: how much of a card is on screen, 0 to 1. Report 0 when it leaves the screen, also when your app hides the list, for example while `loading`. |
 | `cardLook` | `(listing) => { carLook, place }` | Pass `place` to `<SellwildListingCard place={...}>` to show where a local car is. |
-| `uid` | `string \| null` | The random install ID the listings were loaded for. |
+| `uid` | `string \| null` | The random install ID the listings were loaded for. `null` until they load, and when your `storage` took over a second to give it. |
 | `session` | `FeedSession \| null` | The loaded feed itself, for advanced use. |
 
 They also take a second argument: `useSellwildListings(config, { storage: AsyncStorage })` keeps the install ID and the reader's place in the listings between app launches. `storage` is anything with `getItem` and `setItem`; without it both last until the app closes. See [Privacy](/guide/privacy#what-the-sdk-stores-on-the-device).
 
-The hook loads again when you call `refresh`, and when a new `config` changes the listings URL, the partner code or the listing settings Sellwild manages. Until the new listings arrive, the old ones stay on screen and their taps still count.
+After 1.15.0 a load can set `listings` twice:
+
+1. As soon as the listings are in, `loading` turns `false` and you can draw them.
+2. When Sellwild has local listings turned on for your app, such as cars near the reader, `listings` changes once more, at most 2 seconds later, with those among the others.
+
+The second list does not move a card the reader has seen. For that, the hook has to know what is on screen: pass `onViewableItemsChanged` and `viewabilityConfig` to your `FlatList`, or call `reportVisibility`. Every card you reported, and all the cards above it, keep their place. A `FlatList` reports a card once half of it is on screen, so one that only peeks in at the bottom may still move. If you report nothing, any card may move. Use `keyExtractor` with the listing's `id`, as below, so cards that stay are not drawn again.
+
+The hook waits at most one second for `storage`, then loads without it. The install ID already stored is kept for the next load. The same limit holds for `geoState`, a second option that takes the reader's two-letter state or a function that returns it.
+
+The hook loads again when you call `refresh`, and when a new `config` changes the listings URL, the partner code, your own `localizedListings` or the listing settings Sellwild manages. A new `slug` or `bhTag` needs no new load: the next tap uses it. Until the new listings arrive, the old ones stay on screen and their taps still count. A load that is replaced, or whose screen closes, before its listings arrive is cancelled.
 
 ```tsx
 const feed = useSellwildListings(config, { storage: AsyncStorage });

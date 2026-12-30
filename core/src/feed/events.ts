@@ -20,6 +20,10 @@ export const FEED_WIDGET_TYPE = 'app'
 export const FEED_SURFACE = 'feed'
 /** pf_* counts cap here. */
 export const MAX_FEED_COUNT = 9999
+/** pf_ids holds at most this many listings. */
+export const MAX_SEEN_IDS = 40
+/** A listing id pf_ids may hold; any other is left out. */
+const SEEN_ID = /^[0-9]{1,20}$/
 
 function clean (pairs: Array<[string, unknown]>): Record<string, string> {
   const out: Record<string, string> = {}
@@ -116,6 +120,8 @@ const count = (n: number): string => String(Math.min(Math.max(0, Math.round(n)),
  *   drawn: f the first file drawn, s its listings seen (viewable, each once),
  *   k its clicks, o its off-site clicks; x the next files seen or clicked as
  *   `file:seen:clicks:offsite`, comma-separated, at most 4.
+ * - pf_ids: the listings whose cards were viewable, in the order seen, not a
+ *   house card's.
  * - pf_cr / pf_lr: why the load's slice of a kind was or was not shown,
  *   whether or not a card was drawn.
  */
@@ -124,12 +130,22 @@ export class FeedExposure {
   private feedClicks = 0
   private feedClicksOffsite = 0
   private readonly locals: Partial<Record<LocalKind, LocalCounts[]>> = {}
-  private readonly sliceReads: Partial<Record<LocalKind, string>> = {}
+  private readonly seenIds = new Set<string>()
 
-  constructor (private readonly tag: FeedArmTag | null, private readonly feedUrl: string) {}
+  /** `sliceReads` is the load's own record, read when the event is made: a local file may answer after the cards are up. */
+  constructor (
+    private readonly tag: FeedArmTag | null,
+    private readonly feedUrl: string,
+    private readonly sliceReads: Partial<Record<LocalKind, string>> = {},
+  ) {}
 
   noteFeedSeen (): void {
     this.feedSeen = true
+  }
+
+  /** A listing's own card was viewable: its id goes in pf_ids. */
+  noteListingSeen (id: string): void {
+    if (SEEN_ID.test(id) && this.seenIds.size < MAX_SEEN_IDS) this.seenIds.add(id)
   }
 
   noteFeedClick (offsite: boolean): void {
@@ -139,16 +155,18 @@ export class FeedExposure {
 
   /** A card drew a listing of a local file: the first file of a kind is pf_cf / pf_lf, the next 4 pf_cx / pf_lx. */
   noteLocalDrawn (kind: LocalKind, file: string): void {
-    const files = this.locals[kind] || (this.locals[kind] = [])
+    const files = this.filesOf(kind)
     if (files.length > MAX_EXTRA_LOCAL_FILES || files.some((f) => f.file === file)) return
     files.push({ file, seen: new Set(), clicks: 0, offsite: 0 })
   }
 
+  /** A local card was viewable, so it was drawn too. */
   noteLocalSeen (kind: LocalKind, file: string, listingId: string): void {
     const c = this.countsOf(kind, file)
     if (c) c.seen.add(listingId)
   }
 
+  /** A local card was tapped, so it was drawn too. */
   noteLocalClick (kind: LocalKind, file: string, offsite: boolean): void {
     const c = this.countsOf(kind, file)
     if (!c) return
@@ -161,9 +179,14 @@ export class FeedExposure {
     this.sliceReads[kind] = why
   }
 
+  private filesOf (kind: LocalKind): LocalCounts[] {
+    return this.locals[kind] || (this.locals[kind] = [])
+  }
+
+  /** A file's counts, noted as drawn first; none past the 5 files of a kind. */
   private countsOf (kind: LocalKind, file: string): LocalCounts | undefined {
-    const files = this.locals[kind]
-    return files && files.find((f) => f.file === file)
+    this.noteLocalDrawn(kind, file)
+    return this.filesOf(kind).find((f) => f.file === file)
   }
 
   /** Whether the reader has seen a card or tapped a local one; pf_cr and pf_lr alone are not a reader's doing. */
@@ -183,6 +206,7 @@ export class FeedExposure {
       out.pf_fk = count(this.feedClicks)
       out.pf_fo = count(this.feedClicksOffsite)
     }
+    if (this.seenIds.size) out.pf_ids = Array.from(this.seenIds).join(',')
     for (const kind of KINDS) {
       const p = LOCAL_PREFIX[kind]
       const why = this.sliceReads[kind]

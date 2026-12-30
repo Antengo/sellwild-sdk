@@ -48,8 +48,8 @@ internal object SellwildNative {
      */
     fun maxHeight(remoteJson: String?, zoneId: String?, fallback: Int): Int {
         val obj = remoteObject(remoteJson) ?: return fallback
-        return positiveInt(RemoteValues.byZone(obj, "NATIVE_MAX_HEIGHT_BY_ZONE", zoneId))
-            ?: positiveInt(RemoteValues.optAny(obj, "NATIVE_MAX_HEIGHT"))
+        return heightDp(RemoteValues.byZone(obj, "NATIVE_MAX_HEIGHT_BY_ZONE", zoneId))
+            ?: heightDp(RemoteValues.optAny(obj, "NATIVE_MAX_HEIGHT"))
             ?: fallback
     }
 
@@ -140,10 +140,8 @@ internal object SellwildNative {
         else -> null
     }
 
-    /** Coerce a remote value to a positive Int (numbers or numeric strings). */
-    private fun positiveInt(v: Any?): Int? = when (v) {
-        is Number -> v.toInt()
-        is String -> v.trim().toDoubleOrNull()?.toInt()
-        else -> null
-    }?.takeIf { it > 0 }
+    /** A remote height (a number, or text of one), at most what still fits an Int in pixels. */
+    private fun heightDp(v: Any?): Int? = RemoteValues.wholeNumber(if (v is String) v.trim() else v, 1..MAX_HEIGHT_DP)
+
+    private const val MAX_HEIGHT_DP = 10_000
 }

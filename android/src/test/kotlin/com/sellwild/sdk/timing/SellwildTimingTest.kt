@@ -84,6 +84,32 @@ class SellwildTimingTest {
     }
 
     @Test
+    fun `the message of a slow step holds no number, so repeats of one step are one failure`() {
+        failures.expectRepeats()
+        events.install()
+
+        SellwildTiming.record("listings.fetch", 4001)
+        SellwildTiming.record("listings.fetch", 9000)
+
+        val slow = events.failures.single().getJSONObject("attributes")
+        assertEquals("listings.fetch was over its budget", slow.getString("msg"))
+        assertEquals("4001", slow.getString("ctx.ms"))
+    }
+
+    @Test
+    fun `a remote budget too big for a Long still counts, as ten minutes`() {
+        events.install()
+        SellwildTiming.remote = JSONObject("""{"TIMING_SAMPLE_RATE":0,"TIMING_BUDGET_LISTINGS_MS":1e30}""")
+
+        SellwildTiming.record("listings.fetch", 600_000)
+        assertEquals(emptyList<String>(), events.codes)
+        SellwildTiming.record("listings.fetch", 600_001)
+
+        val slow = events.single(SellwildFailureCode.LISTINGS_FETCH_SLOW).getJSONObject("attributes")
+        assertEquals("600000", slow.getString("ctx.budgetMs"))
+    }
+
+    @Test
     fun `start times with the monotonic clock`() {
         var t = 1_000L
         SellwildTiming.monotonic = { t }

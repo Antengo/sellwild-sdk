@@ -208,6 +208,24 @@ describe('createEventQueue', () => {
     expect(h.timers).toEqual([])
   })
 
+  it('sends only while both the app\'s switch and the remote one are on, and each lifts only its own', () => {
+    const h = harness()
+    const sends = (label: number) => {
+      const before = h.fetch.mock.calls.length
+      h.queue.pushNow(click(label))
+      return h.fetch.mock.calls.length > before
+    }
+    expect(sends(1)).toBe(true)
+    h.queue.setEnabled(false)
+    h.queue.setRemoteEnabled(true)
+    expect(sends(2)).toBe(false)
+    h.queue.setRemoteEnabled(false)
+    h.queue.setEnabled(true)
+    expect(sends(3)).toBe(false)
+    h.queue.setRemoteEnabled(true)
+    expect(sends(4)).toBe(true)
+  })
+
   it('drops everything while disabled and resumes when enabled again', () => {
     const h = harness()
     h.queue.push(click(1))

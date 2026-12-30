@@ -100,6 +100,15 @@ enum SellwildConfigCache {
         }
     }
 
+    /// The last stored config's values, or nil when there is none that can be
+    /// read. Quiet: `load` reports a file that cannot be read when the config
+    /// itself is needed.
+    static func savedValues(partnerCode: String, slug: String, directory: URL? = nil) -> [String: Any]? {
+        fileURL(partnerCode: partnerCode, slug: slug, directory: directory)
+            .flatMap { FileManager.default.contents(atPath: $0.path) }
+            .flatMap(jsonObject)
+    }
+
     /// Delete the stored payload for this partner + slug, if any, and its 403
     /// count. A failure is reported (`storage.write.exception`) and otherwise
     /// ignored.
@@ -137,7 +146,8 @@ enum SellwildConfigCache {
             )
             // No file is the usual case: the first 403 in a row.
             let stored = FileManager.default.contents(atPath: url.path).flatMap { String(data: $0, encoding: .utf8) }
-            let count = max(stored.flatMap { Int($0) } ?? 0, 0) + 1
+            let before = max(stored.flatMap { Int($0) } ?? 0, 0)
+            let count = before == .max ? before : before + 1
             try Data(String(count).utf8).write(to: url, options: .atomic)
             return count
         } catch {

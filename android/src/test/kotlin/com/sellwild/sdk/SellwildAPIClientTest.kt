@@ -357,7 +357,7 @@ class SellwildAPIClientTest {
             remote.tapUrl("examplepub", ""),
         )
         assertEquals(
-            "https://sellwild.com/product/100000028?p=a b&utm_source=a b&sw=$baseTag&sw_wuid=$reader",
+            "https://sellwild.com/product/100000028?p=a%20b&utm_source=a%20b&sw=$baseTag&sw_wuid=$reader",
             product.tapUrl("a b", readerId = reader, remoteJson = null),
         )
         assertEquals(

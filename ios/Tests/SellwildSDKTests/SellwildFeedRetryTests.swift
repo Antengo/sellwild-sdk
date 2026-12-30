@@ -64,6 +64,28 @@ final class SellwildFeedRetryTests: XCTestCase {
         XCTAssertEqual(QueuedURLProtocol.requests.count, 2)
     }
 
+    /// One fetch is one `listings.fetch` timing, its retry included.
+    func testAFetchIsTimedOnceHoweverManyTries() throws {
+        var pushed: [SellwildTimingCore.Event] = []
+        let lock = NSLock()
+        SellwildTiming.setDependencies(SellwildTiming.Dependencies(
+            push: { event in lock.withLock { pushed.append(event) } }, now: { 1 }, uid: { "u" }, monotonic: { 0 }))
+        SellwildTiming.remote = ["TIMING_SAMPLE_RATE": 1]
+        defer { SellwildTiming.resetForTests() }
+        func timings(_ name: String, _ replies: [(Int, String)]) -> Int {
+            pushed = []
+            let url = "https://cache.sellwild.com/listings-img-data-sm-retry-timed-\(name)"
+            for (status, body) in replies { QueuedURLProtocol.enqueue(url, status: status, body: body) }
+            _ = fetch(url)
+            return pushed.filter { $0.action == "listings.fetch" }.count
+        }
+        XCTAssertEqual(timings("bad-ok", [(200, "<html>"), (200, feed)]), 1)
+        XCTAssertEqual(timings("list-ok", [(200, "[1]"), (200, feed)]), 1)
+        XCTAssertEqual(timings("bad-bad", [(200, "<html>"), (200, "<html>")]), 1)
+        XCTAssertEqual(timings("ok", [(200, feed)]), 1)
+        XCTAssertEqual(timings("503-503", [(503, "{}"), (503, "{}")]), 0, "no feed came")
+    }
+
     func testTwoFailuresFailWithOnlyOneRetry() {
         let url = "https://cache.sellwild.com/listings-img-data-sm-retry-twice"
         QueuedURLProtocol.enqueue(url, status: 500, body: "{}")
@@ -123,5 +145,39 @@ final class SellwildFeedRetryTests: XCTestCase {
         for status in [400, 403, 404, 429] {
             XCTAssertFalse(SellwildAPIClient.isRetryableFeedReply(response: reply(status)), "\(status)")
         }
+    }
+}
+
+/// A feed fetch that is called off.
+final class SellwildFeedCallOffTests: FailureCapturingTestCase {
+
+    /// A load the feed no longer wants: no answer, no retry, no report.
+    func testACancelledFetchSaysNothingAndIsNotTriedAgain() throws {
+        let client = SellwildAPIClient(session: StubURLProtocol.makeSession())
+        let config = SellwildConfig(partnerCode: "examplepub",
+                                    listingsUrl: "https://cache.sellwild.com/listings-called-off")
+        var answers: [(Data?, URLResponse?, Error?) -> Void] = []
+        var stopped = 0
+        client.feedRetryDelay = 0.05
+        client.load = { _, completion in
+            answers.append(completion)
+            return SellwildCancel { stopped += 1 }
+        }
+        var heard: [String] = []
+        let early = client.fetchListings(config: config, onFirstMiss: { heard.append("missed") },
+                                         completion: { _ in heard.append("done") })
+        early.cancel()
+        XCTAssertEqual(stopped, 1, "the request is stopped")
+        answers[0](nil, nil, URLError(.notConnectedToInternet))
+
+        // Called off while it waits for its retry.
+        let late = client.fetchListings(config: config, onFirstMiss: { heard.append("missed") },
+                                        completion: { _ in heard.append("done") })
+        answers[1](nil, nil, URLError(.notConnectedToInternet))
+        late.cancel()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertEqual(answers.count, 2)
+        XCTAssertEqual(heard, [])
+        capture.none()
     }
 }

@@ -68,8 +68,8 @@ enum SellwildBoltive {
         return Policy(
             clientId: clientId,
             sampleRate: min(max(rate, 0), 1),
-            maxPerSession: max(Int(number(remoteValues?["MOBILE_BOLTIVE_MAX_PER_SESSION"]) ?? 0), 0),
-            maxPerSlot: max(Int(number(remoteValues?["MOBILE_BOLTIVE_MAX_PER_SLOT"]) ?? 0), 0)
+            maxPerSession: cap(remoteValues?["MOBILE_BOLTIVE_MAX_PER_SESSION"]),
+            maxPerSlot: cap(remoteValues?["MOBILE_BOLTIVE_MAX_PER_SLOT"])
         )
     }
 
@@ -97,12 +97,20 @@ enum SellwildBoltive {
         (v as? String)?.trimmingCharacters(in: .whitespaces).isEmpty ?? false
     }
 
+    /// A cap from a remote value; 0 (no cap) when it is unset or not a number.
+    private static func cap(_ v: Any?) -> Int {
+        max(number(v).flatMap(SellwildNumber.clampedInt) ?? 0, 0)
+    }
+
+    /// A finite number, or one as text.
     private static func number(_ v: Any?) -> Double? {
+        let n: Double?
         switch v {
-        case let n as NSNumber: return n.doubleValue
-        case let s as String: return Double(s)
-        default: return nil
+        case let number as NSNumber: n = number.doubleValue
+        case let s as String: n = Double(s)
+        default: n = nil
         }
+        return n.flatMap { $0.isFinite ? $0 : nil }
     }
 }
 

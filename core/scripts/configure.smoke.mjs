@@ -3,7 +3,7 @@
 // Run with: `node core/scripts/configure.smoke.mjs` from the repo root.
 // Requires `core/dist` to exist — run `npm run build` in core first.
 
-import { configure, clearRemoteConfigCache, fetchRemoteConfig, resolveListingsUrl, resolveAdStack, parseAdStack, setRemoteConfigLoader } from '../dist/index.js'
+import { configure, clearRemoteConfigCache, fetchRemoteConfig, resolveListingsUrl, resolveAdStack, parseAdStack, setFailureContext, setRemoteConfigLoader } from '../dist/index.js'
 
 let pass = 0
 let fail = 0
@@ -31,7 +31,11 @@ function makeFetch(payload, status = 200) {
   return fn
 }
 
-const origFetch = globalThis.fetch
+// The tests below fake failures, and the SDK reports failures to
+// events.sellwild.com. On 2026-12-29 these ones reached the live error list, so
+// the reports are kept here and nothing in this file gets the real fetch back.
+const reports = []
+setFailureContext({ sink: { push: (event) => reports.push(event), flushNow: () => {} } })
 
 // Test 1 — Successful CDN fetch populates listingsUrl, mobileZids, app identity
 {
@@ -280,7 +284,11 @@ const origFetch = globalThis.fetch
   Date.now = realNow
 }
 
-globalThis.fetch = origFetch
+// Test 19 — the faked failures were reported, and only to this file.
+check('faked failures stay here', reports.length > 0)
+
+// Not the real fetch: anything still queued when the process ends goes nowhere.
+globalThis.fetch = async () => new Response('', { status: 204 })
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)

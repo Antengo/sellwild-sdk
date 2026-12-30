@@ -91,12 +91,29 @@ class SellwildAdViewTest {
     }
 
     @Test
-    fun `resume before setup is reported and does not crash`() {
-        val view = SellwildAdView(context)
+    fun `resume before setup does nothing, as the host's first onResume comes before the config`() {
+        val view = SellwildAdView(context).apply { listener = calls }
 
         view.resume()
 
-        assertEquals("resume() called before setup()", events.attributes(SellwildFailureCode.AD_SETUP_MISSING).getString("msg"))
+        assertEquals(emptyList<String>(), events.codes)
+        assertEquals(emptyList<String>(), calls.calls)
+        assertTrue(ads.network.gamLoads.isEmpty())
+    }
+
+    @Test
+    fun `load and resume before setup need no listener, and the view still loads after setup`() {
+        val view = SellwildAdView(context)
+
+        view.resume()
+        view.load()
+        view.listener = calls
+        view.setup(configWith(*gam, "AD_STACK" to "gamOnly"), AdSize.MREC_300x250, "43")
+        view.load()
+
+        assertEquals(1, events.codes.count { it == SellwildFailureCode.AD_SETUP_MISSING })
+        assertEquals(1, ads.network.gamLoads.size)
+        assertEquals(emptyList<String>(), calls.calls)
     }
 
     @Test

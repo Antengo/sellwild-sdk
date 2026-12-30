@@ -9,6 +9,7 @@ final class SellwildFeedLoaderEdgeTests: SellwildFeedLoaderTestCase {
         let load = try run(["SLICES": true], listingsUrl: "https://[bad/listings-img-data-sm-avif-examplepub")
         XCTAssertEqual(ids(load.listings), ["1", "2", "3", "4", "5", "6"])
         XCTAssertEqual(load.tag.swr, SellwildFeedSlices.fallbackArm)
+        XCTAssertEqual(load.tag.swv, "manifest")
         XCTAssertTrue(fetcher.requested.isEmpty, "nothing to fetch")
         XCTAssertEqual(reporter.failures.first?.context["reason"], "manifest")
     }

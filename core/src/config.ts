@@ -152,7 +152,7 @@ function setRuntimePartner(partnerCode: string, slug: string): void {
 // turn events off). Then the CMS values the fetch had to ignore or coerce are
 // reported, so they honor this config's kill switches (FAILURES.md 10.1).
 function applyRuntimeFlags(config: SellwildConfig, issues: readonly LogFailureInput[], fetchMs?: number): void {
-  eventQueue.setEnabled(coerceFlag(config.eventsEnabled, true))
+  eventQueue.setRemoteEnabled(coerceFlag(config.eventsEnabled, true))
   setTimingContext({
     timingEnabled: config.remote?.TIMING_ENABLED,
     timingSampleRate: config.remote?.TIMING_SAMPLE_RATE,
@@ -221,7 +221,8 @@ export interface ConfigureOptions extends RemoteConfigOptions {
  * failure itself (logFailure, attributed to `partnerCode`).
  *
  * Runtime state: sets the partner for events and failure reports before the
- * fetch, then applies `eventsEnabled` to the events queue and `debug`,
+ * fetch, then applies `eventsEnabled` to the events queue (an app's own
+ * `eventQueue.setEnabled(false)` still stands) and `debug`,
  * `failuresEnabled` and `failuresSampleRate` to failure reporting. Only then
  * does it report the CMS values it had to ignore or coerce
  * (config.adstack.invalid, config.field.invalid), so a config that turns

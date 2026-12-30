@@ -12,13 +12,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.google.android.gms.ads.admanager.AdManagerAdView
-import com.sellwild.prebid.AdSize as PrebidAdSize
+import com.sellwild.prebid.api.rendering.BannerView
 import com.sellwild.prebid.configuration.AdUnitConfiguration
 import com.sellwild.prebid.rendering.bidding.data.bid.BidResponse
-import com.sellwild.prebid.api.rendering.BannerView
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
+import kotlin.coroutines.CoroutineContext
+import com.sellwild.prebid.AdSize as PrebidAdSize
 
 /** Every SellwildAdView.Listener callback, in order, as short text. */
 internal class AdEvents : SellwildAdView.Listener {
@@ -75,10 +79,25 @@ internal fun SellwildAdView.house(): SellwildHouseAdView? = childrenList().filte
 /** A visible activity to attach views to (and to start Custom Tabs from). */
 internal fun newActivity(): Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
-/** Puts [view] in [activity]'s window, in a parent of [width]x[height] px, so it is attached. */
+/** The app is on screen, as [view]'s window is told: Robolectric leaves the window's visibility unset. */
+internal fun foreground(view: View) {
+    val info = ReflectionHelpers.getField<Any?>(view, "mAttachInfo") ?: return
+    ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE)
+}
+
+/** The app goes to the background (or comes back), as every view of [view]'s window is told. */
+internal fun setForeground(view: View, foreground: Boolean) {
+    val visibility = if (foreground) View.VISIBLE else View.GONE
+    val info = ReflectionHelpers.getField<Any?>(view, "mAttachInfo") ?: return
+    ReflectionHelpers.setField(info, "mWindowVisibility", visibility)
+    view.dispatchWindowVisibilityChanged(visibility)
+}
+
+/** Puts [view] in [activity]'s window, in a parent of [width]x[height] px, so it is attached, on screen. */
 internal fun attach(activity: Activity, view: View, width: Int = 1080, height: Int = 900, lp: ViewGroup.LayoutParams? = null): FrameLayout {
     val parent = FrameLayout(activity)
     parent.addView(view, lp ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    foreground(activity.window.decorView)
     activity.setContentView(parent, ViewGroup.LayoutParams(width, height))
     idle()
     return parent
@@ -140,3 +159,26 @@ internal fun impExt(impOrtbConfig: String?): Pair<Set<String>, String?> {
 
 /** A 1x1 bitmap, as a decoded image. */
 internal fun pixel(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
+/** A dispatcher whose work waits until the test runs it, on the test's thread. With [holds] off it runs in place. */
+internal class HeldDispatcher(var holds: Boolean = true) : CoroutineDispatcher() {
+    private val held = ArrayDeque<Runnable>()
+
+    override fun isDispatchNeeded(context: CoroutineContext): Boolean = holds
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        held += block
+    }
+
+    /** Hands over what is waiting now, oldest first, not run. */
+    fun takeAll(): List<Runnable> = held.toList().also { held.clear() }
+
+    fun runAll() {
+        while (held.isNotEmpty()) held.removeFirst().run()
+    }
+}
+
+/** A listings client's waits for tests that answer in place: a retry is at once, and a longer clock never runs out. */
+internal val noRetryWait: suspend (Long) -> Unit = { ms ->
+    if (ms > SellwildAPIClient.RETRY_DELAY_MS) awaitCancellation()
+}

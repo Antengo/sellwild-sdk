@@ -38,7 +38,7 @@ permissions:
 #   react-native-bridge  (both bridge builds) react-native/**, ios/**, android/**,
 #                 samples/demo-app/**, SellwildSDK.podspec
 #   dashboard     dashboard/**
-#   all of them   contracts/**, tools/coverage*, scripts/coverage/**, .github/workflows/**
+#   all of them   contracts/**, spec/**, tools/coverage*, scripts/coverage/**, .github/workflows/**
 
 jobs:
   changes:
@@ -62,6 +62,7 @@ jobs:
           filters: |
             everything: &everything
               - 'contracts/**'
+              - 'spec/**'
               - 'tools/coverage*'
               - 'scripts/coverage/**'
               - '.github/workflows/**'

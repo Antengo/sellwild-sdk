@@ -56,8 +56,20 @@ internal abstract class FeedStepsRig {
     /** The fetches not answered yet, by URL, oldest first. */
     protected val waiting = mutableListOf<Pair<String, CompletableDeferred<SellwildFetch>>>()
 
-    /** The wait before the retry, held too. */
-    protected var retryWait = CompletableDeferred<Unit>()
+    /** The load's waits not over yet, by their length: the clock moves when the test says so ([pass]). */
+    private val clocks = mutableListOf<Pair<Long, CompletableDeferred<Unit>>>()
+
+    /** Every wait of [ms] that is running ends. */
+    protected fun pass(ms: Long) {
+        val over = clocks.filter { it.first == ms }
+        clocks.removeAll(over)
+        over.forEach { it.second.complete(Unit) }
+        idle()
+        idleFor(50)
+    }
+
+    /** The wait before the retry is over. */
+    protected fun passRetryWait() = pass(SellwildAPIClient.RETRY_DELAY_MS)
 
     @Before
     fun setUp() {
@@ -67,7 +79,7 @@ internal abstract class FeedStepsRig {
         SellwildGeoStore.current = SellwildGeo(state = "TX")
         SellwildFeedView.apiClient = { ctx ->
             SellwildAPIClient(ctx, Dispatchers.Unconfined) { }.apply {
-                delayMs = { retryWait.await() }
+                delayMs = { ms -> CompletableDeferred<Unit>().also { clocks += ms to it }.await() }
                 fetcher = SellwildFetcher { url, _, _ ->
                     CompletableDeferred<SellwildFetch>().also { waiting += url to it }.await()
                 }

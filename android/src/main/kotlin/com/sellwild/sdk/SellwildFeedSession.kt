@@ -21,38 +21,21 @@ internal class SellwildFeedSession(
     private val sink: SellwildEventSink?,
     private val uid: String?,
 ) {
-    /** The load as it is on screen: its first draw, then with the local files in ([mixIn]). */
+    /** The load as it is on screen: its first cards, then with the local files among them ([mixIn]). */
     var load: SellwildFeedLoad = load
         private set
 
-    /** The tag of the load's first draw: its feed-file cards keep it. */
-    private val firstTag = load.tag
+    private val partnerCode = config.feedPartnerCode
 
-    val exposure = SellwildFeedExposure(load.tag, load.feedUrl).also { it.noteReads(load) }
+    val exposure = SellwildFeedExposure(load.tag, load.feedUrl, load.sliceReads)
 
     /** The app config's link rules (spec 5): read once per load. */
     val linkRules = SellwildLinkRules.of(config.remoteJson)
     private var feedViewSent = false
 
-    /**
-     * The same load with its slices, sports and cars in (spec 8.3). What was counted so far
-     * stays, so the load still has one feedView. A slice is credited from its first card the
-     * reader sees or taps ([tagFor]): it may have none on screen, or none at all.
-     */
+    /** The same load with its sports and cars in (spec 8.3). What was counted so far stays: it has one feedView. */
     fun mixIn(whole: SellwildFeedLoad) {
         load = whole
-        exposure.noteReads(whole)
-    }
-
-    /**
-     * The feed [listing]'s card belongs to, which its click and link name (iOS `tag(of:)`): a
-     * slice's card the slices, a feed-file card the first draw. A local card has no feed of its
-     * own: the one seen so far.
-     */
-    private fun tagFor(listing: SellwildListing): SellwildFeedTag? = when {
-        load.localTagOf(listing) != null -> exposure.tag
-        load.sliceOf(listing) != null -> load.tag
-        else -> firstTag
     }
 
     /** A card drew [listing]: its local file is counted. */
@@ -62,12 +45,13 @@ internal class SellwildFeedSession(
 
     /**
      * A card of [listing] became viewable: the feed is seen, a local card counts, and its
-     * slice moves the reader on.
+     * slice moves the reader on. A house card's listing ([inHouseCard]) is not one of pf_ids.
      */
-    fun cardViewable(listing: SellwildListing) {
+    fun cardViewable(listing: SellwildListing, inHouseCard: Boolean = false) {
         // In-memory counts; the step store reports its own storage failures.
+        cardDrawn(listing)
         exposure.noteFeedSeen()
-        if (load.sliceOf(listing) != null) exposure.tag = tagFor(listing)
+        if (!inHouseCard) exposure.noteListingSeen(listing.id)
         load.localTagOf(listing)?.let { exposure.noteLocalSeen(it.kind, it.file, listing.id) }
         load.stepFileOf(listing)?.let { steps.noteSeen(it) }
     }
@@ -78,8 +62,8 @@ internal class SellwildFeedSession(
     private fun resolve(listing: SellwildListing): SellwildListingLinks.Resolved {
         val r = SellwildListingLinks.listingUrl(
             SellwildListingLinks.inputOf(listing),
-            tagFor(listing),
-            config.partnerCode,
+            load.tag,
+            partnerCode,
             config.bhTag,
             linkRules,
         )
@@ -87,21 +71,20 @@ internal class SellwildFeedSession(
     }
 
     /**
-     * A tap on [listing]: reports a refused link, counts the click (a local
-     * card's for its file, any other for the feed) and sends `click` or the
-     * dealer rule's click event. Returns the URL to open.
+     * A tap on [listing], whoever handles it: reports a refused link, counts the click (a
+     * local card's for its file, any other for the feed) and sends `click` or the dealer
+     * rule's click event. Returns the URL to open, or null for a listing with nothing to open.
      */
-    fun tap(listing: SellwildListing): String {
+    fun tap(listing: SellwildListing): String? {
         // Pure string work over parsed values: it does not throw.
         val r = resolve(listing)
-        val tag = tagFor(listing)
-        if (load.sliceOf(listing) != null) exposure.tag = tag
+        cardDrawn(listing)
         for ((code, msg) in r.failures) logFeedWarning(code, SellwildFailureComponent.LISTINGS, msg)
         val offsite = SellwildListingLinks.isOffsite(r.url)
         val local = load.localTagOf(listing)
         if (local != null) exposure.noteLocalClick(local.kind, local.file, offsite) else exposure.noteFeedClick(offsite)
-        sink?.send(SellwildFeedEvents.click(listing, config.slug, config.partnerCode, tag, linkRules))
-        return r.url
+        sink?.send(SellwildFeedEvents.click(listing, config.slug, partnerCode, load.tag, linkRules))
+        return r.url.takeIf { listing.canOpen(linkRules) }
     }
 
     /**
@@ -116,7 +99,7 @@ internal class SellwildFeedSession(
     /** The load is over (a new one replaces it, or the feed is destroyed): sends its `feedView`, once. */
     @Synchronized fun finish() {
         if (feedViewSent) return
-        val feedView = SellwildFeedEvents.feedView(exposure, config.partnerCode) ?: return
+        val feedView = SellwildFeedEvents.feedView(exposure, partnerCode) ?: return
         feedViewSent = true
         sink?.send(feedView)
     }
@@ -128,10 +111,6 @@ internal class SellwildFeedSession(
         val carLook = car || (load.hasCarLanes && load.sliceOf(listing) != null)
         return SellwildCardLook(carLook, if (carLook) place else null)
     }
-}
-
-private fun SellwildFeedExposure.noteReads(load: SellwildFeedLoad) {
-    for ((kind, why) in load.sliceReads) noteSliceRead(kind, why)
 }
 
 // The sink is the SDK's events queue, which only enqueues: nothing here throws

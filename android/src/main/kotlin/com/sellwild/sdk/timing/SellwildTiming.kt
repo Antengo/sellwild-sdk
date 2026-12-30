@@ -75,7 +75,8 @@ internal object SellwildTiming {
                         else -> SellwildFailureComponent.BANNER
                     },
                     severity = SellwildFailureSeverity.WARN,
-                    message = "$step took $ms ms",
+                    // No ms in the text: failures are told apart by it, and the ms are in ctx.
+                    message = "$step was over its budget",
                     zoneId = zoneId,
                     context = mapOf("ms" to ms, "budgetMs" to budget),
                 )

@@ -110,7 +110,8 @@ final class SellwildSliceSteps {
         guard let readerId, !readerId.isEmpty else {
             return 1 + SellwildFeedSlices.sliceStart(count: files, readerId: nil, rng: rng)
         }
-        let n = 1 + (SellwildFeedSlices.sliceStart(count: files, readerId: readerId, rng: rng) + read(key)) % files
+        let start = SellwildFeedSlices.sliceStart(count: files, readerId: readerId, rng: rng)
+        let n = 1 + (start % files + read(key) % files) % files
         if let id = fileId(n), picked[id] == nil { picked[id] = key }
         return n
     }

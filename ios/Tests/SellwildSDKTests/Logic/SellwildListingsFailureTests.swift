@@ -59,9 +59,9 @@ final class SellwildListingsFailureTests: FailureCapturingTestCase {
 
     /// Answers with no body and no error, which URLSession never does.
     private func answerWithoutBody(status: Int = 200) {
-        client.load = { request, completion in
-            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)
-            completion(nil, response, nil)
+        client.load = {
+            $1(nil, HTTPURLResponse(url: $0.url!, statusCode: status, httpVersion: nil, headerFields: nil), nil)
+            return SellwildCancel {}
         }
     }
 

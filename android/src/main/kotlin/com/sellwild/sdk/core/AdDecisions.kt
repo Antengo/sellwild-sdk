@@ -17,6 +17,7 @@ internal object AdDecisions {
      * (a seconds value read as milliseconds).
      */
     const val MIN_REFRESH_INTERVAL_MS = 10_000L
+    private const val MAX_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000L
 
     /** The cold-start wait for Prebid init: up to 8 tries, 150 ms apart (about 1.2 s). */
     const val MAX_PREBID_WAIT_ATTEMPTS = 8
@@ -41,8 +42,9 @@ internal object AdDecisions {
      */
     fun refreshMax(mobileMax: Int, sharedMax: Int): Int = if (mobileMax > 0) mobileMax else sharedMax
 
-    /** The refresh interval, floored at [MIN_REFRESH_INTERVAL_MS]. */
-    fun refreshIntervalMs(configuredMs: Long): Long = configuredMs.coerceAtLeast(MIN_REFRESH_INTERVAL_MS)
+    /** The refresh interval, from [MIN_REFRESH_INTERVAL_MS] to a day (a timer adds it to the clock). */
+    fun refreshIntervalMs(configuredMs: Long): Long =
+        configuredMs.coerceIn(MIN_REFRESH_INTERVAL_MS, MAX_REFRESH_INTERVAL_MS)
 
     /** The Prebid rendering banner's own auto-refresh delay, in whole seconds. */
     fun autoRefreshDelaySeconds(configuredMs: Long): Int = (refreshIntervalMs(configuredMs) / 1000L).toInt()

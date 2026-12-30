@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, vi } from 'vitest'
 import { eventQueue } from '../src/event-queue'
+import { resetAppRollForTests } from '../src/feed/slices'
 import { resetFailures, takeRecordedFailures } from './support/failures'
 import { resetTiming } from './support/timing'
 
@@ -129,8 +130,8 @@ beforeEach(() => {
 // After every test: real timers, mocks reset to their original
 // implementations, spies and stubbed globals and env restored, blockers back.
 // So set fake timers, stubs and spies up in beforeEach or the test itself,
-// not in beforeAll. configure() sets the shared queue's kill switch and
-// partner code, so those go back to their defaults too.
+// not in beforeAll. configure() sets the shared queue's remote switch
+// and partner code, so those go back to their defaults too.
 afterEach(() => {
   vi.useRealTimers()
   vi.resetAllMocks()
@@ -139,6 +140,8 @@ afterEach(() => {
   vi.unstubAllEnvs()
   installNetworkBlock()
   eventQueue.setEnabled(true)
+  eventQueue.setRemoteEnabled(true)
+  resetAppRollForTests()
   eventQueue.setPartnerCode('')
   failOnLeftovers('this test')
 })

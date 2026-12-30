@@ -97,7 +97,7 @@ final class SellwildFeedEdgeTests: XCTestCase {
                                     feedUrl: "https://cache.sellwild.com/listings-img-data-sm-avif-examplepub",
                                     origins: [:], sliceReads: [:],
                                     steps: SellwildSliceSteps(store: MemoryStore(), reporter: nil))
-        let exposure = SellwildFeedExposure(load: load)
+        let exposure = SellwildFeedExposure(load: load, config: makeConfig())
         XCTAssertEqual(exposure.feedFields, [
             "pf_fx": SellwildFeedSlices.baseExperiment, "pf_fr": SellwildFeedSlices.controlArm, "pf_fv": "",
             "pf_fc": SellwildFeedSlices.feedCode(load.feedUrl)
@@ -132,13 +132,24 @@ final class SellwildFeedEdgeTests: XCTestCase {
         defer { StubURLProtocol.reset() }
         let fetcher = SellwildURLSessionFetcher(session: StubURLProtocol.makeSession())
         let done = expectation(description: "fetched")
-        fetcher.fetchJSON(try XCTUnwrap(URL(string: "https://cache.sellwild.com/f.json")), timeout: 2,
+        _ = fetcher.fetchJSON(try XCTUnwrap(URL(string: "https://cache.sellwild.com/f.json")), timeout: 2,
                           fresh: true) { _, _ in done.fulfill() }
         wait(for: [done], timeout: 5)
         XCTAssertEqual(policy, .reloadIgnoringLocalCacheData)
     }
 
     // MARK: Loader
+
+    /// Only what is mapped wrong here shows: the feed file's own photos stay.
+    func testLightPhotosAreRewrittenBeforeTheListingIsDecoded() throws {
+        let file: [String: Any] = ["rs": [
+            ["id": "1", "title": "a", "photos": [["url": "x"], ["url": 5], "odd"]],
+            ["id": "2", "title": "b"], ["id": "3", "title": "c", "photos": [["url": "x"], ["url": "y"]]]
+        ]]
+        let listings = try XCTUnwrap(SellwildAPIClient.feedFileListings(file, photoUrl: { "https://a.example/" + $0 }))
+        XCTAssertEqual(listings.last?.photos?.map(\.url), ["https://a.example/x", "https://a.example/y"])
+        XCTAssertNil(listings.first { $0.id == "2" }?.photos)
+    }
 
     func testTheLoadersDefaultRandomIsAUnitFraction() {
         let loader = SellwildFeedLoader(fetcher: StubFetcher(), store: MemoryStore(), reporter: nil, uid: nil)

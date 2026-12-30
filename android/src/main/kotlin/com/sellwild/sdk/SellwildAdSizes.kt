@@ -22,6 +22,8 @@
 
 package com.sellwild.sdk
 
+import com.google.android.gms.ads.admanager.AdManagerAdView
+import com.sellwild.prebid.BannerAdUnit
 import com.sellwild.sdk.core.Issue
 import com.sellwild.sdk.core.RemoteValues
 import com.sellwild.sdk.core.Resolved
@@ -32,9 +34,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import com.google.android.gms.ads.AdSize as GmaAdSize
-import com.google.android.gms.ads.admanager.AdManagerAdView
 import com.sellwild.prebid.AdSize as PrebidAdSize
-import com.sellwild.prebid.BannerAdUnit
 import com.sellwild.prebid.api.rendering.BannerView as PrebidBannerView
 
 @Suppress("TooManyFunctions") // one small pure helper per size rule, tested one by one
@@ -167,16 +167,22 @@ object SellwildAdSizes {
 
     private fun parseOne(e: Any?): Size? = when (e) {
         is String -> {
-            val parts = e.lowercase().split("x").mapNotNull { it.trim().toDoubleOrNull()?.toInt() }
-            if (parts.size == 2) Size(parts[0], parts[1]) else null
+            val parts = e.lowercase().split("x").mapNotNull { RemoteValues.number(it.trim()) }
+            if (parts.size == 2) size(parts[0], parts[1]) else null
         }
         is JSONArray -> {
-            if (e.length() == 2) {
-                val w = e.optDouble(0, 0.0).toInt()
-                val h = e.optDouble(1, 0.0).toInt()
-                if (w > 0 && h > 0) Size(w, h) else null
-            } else null
+            if (e.length() == 2) size(e.optDouble(0, 0.0), e.optDouble(1, 0.0)) else null
         }
         else -> null
     }
+
+    private fun size(width: Double, height: Double): Size? {
+        val w = width.toInt()
+        val h = height.toInt()
+        return if (w in SIDE_DP && h in SIDE_DP) Size(w, h) else null
+    }
+
+    /** A side no screen has is a typo; as pixels it would not fit an Int. */
+    @Suppress("MagicNumber") // the constant itself
+    private val SIDE_DP = 1..10_000
 }

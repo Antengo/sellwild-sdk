@@ -1,6 +1,7 @@
 package com.sellwild.sdk
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -52,8 +53,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.net.URL
 
@@ -219,15 +222,11 @@ open class SellwildFeedView @JvmOverloads constructor(
     private var ticking = false
     private val visibleRect = Rect()
 
-    /** The extra car files for house cards: loaded once per load, on the first house card. */
-    private var extraCars: List<SellwildListing>? = null
-    private var extraCarsLoading = false
+    /** The house cards of the load on screen; null until a load succeeds. */
+    private var houseCards: SellwildHouseCards? = null
 
-    /** Where the last load ran its fetches; the house cards' extra cars load there too. */
-    @Suppress("InjectDispatcher") // until the first load sets the listings client's own
-    private var feedDispatcher: CoroutineDispatcher = Dispatchers.IO
-    private val extraCarsWaiters = mutableListOf<() -> Unit>()
-    private val houseShownIds = HashSet<String>()
+    /** The feed was attached while the app was in the background: its load starts when the reader is back. */
+    private var loadsWhenVisible = false
 
     private val refreshLayout: SwipeRefreshLayout
     private val recycler: RecyclerView
@@ -352,9 +351,10 @@ open class SellwildFeedView @JvmOverloads constructor(
 
     /**
      * Fetch listings and render the feed, in steps, so that no slow host holds the ads back
-     * (spec/FEED-PARITY.md 8.3): the listing cards and ad rows as soon as the main feed
-     * answers, its local files (slices, sports, cars) mixed in below what the reader has seen
-     * when they answer, and the schedule's ad rows alone when the main feed's first try misses.
+     * (spec/FEED-PARITY.md 8.3): the listing cards (the reader's slices, or the listings feed)
+     * and the ad rows as soon as the cards are in, the local files (sports, cars) mixed in once
+     * below what the reader has seen, 2 s later at most, and the schedule's ad rows alone when
+     * the first cards miss or take over 1.5 s.
      *
      * If the fetch fails before any load has succeeded, [Listener.onError] fires and those ad
      * rows stay (no listings); a later [load] / [refresh] that succeeds adds the listing cards.
@@ -379,18 +379,18 @@ open class SellwildFeedView @JvmOverloads constructor(
         if (firstListingTimer == null) firstListingTimer = SellwildTiming.start("feed.firstListing")
         loadJob = scope.launch {
             refreshLayout.isRefreshing = true
+            val startedAt = SystemClock.elapsedRealtime()
             val client = apiClient(context)
+            // A feed-only app may never build an ad view: attach logFailure here. Not part of the
+            // load, which does not wait for the storage this reads.
+            scope.launch(client.dispatcher) { client.attachFailures(cfg) }
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val drawn = LoadOnScreen(cfg, SellwildSliceSteps(SellwildPrefsStore(prefs)))
-            feedDispatcher = client.dispatcher
+            val drawn = LoadOnScreen(cfg, client.dispatcher, storedReaderId(client), prefs, startedAt)
             val result = withContext(client.dispatcher) {
-                // A feed-only app may never build an ad view: attach logFailure here.
-                client.attachFailures(cfg)
                 val loader = SellwildFeedLoader(
                     fetcher = client.fetcher,
                     steps = drawn.steps,
-                    // Reading the reader id reads SharedPreferences: off the main thread.
-                    readerId = drawn.queue.storedUid,
+                    readerId = drawn.readerId,
                     geoState = { SellwildGeoStore.current?.state },
                     delayMs = client.delayMs,
                     onPrimaryHeaders = client::seedGeo,
@@ -401,13 +401,47 @@ open class SellwildFeedView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * The reader id storage keeps, read off the main thread and waited for 1 s at most (spec
+     * 8.3.1). Null when there is none, or it is late: this load then goes on without one.
+     */
+    private suspend fun storedReaderId(client: SellwildAPIClient): String? {
+        val queue = SellwildEventQueue.shared(context)
+        // A read that blocks cannot be cancelled: it runs on, out of the load's way.
+        val read = scope.async(client.dispatcher) { queue.storedUid }
+        val late = scope.async { client.delayMs(STORAGE_WAIT_MS) }
+        try {
+            return select {
+                read.onAwait { it }
+                late.onAwait {
+                    // Not on this thread: a failure is sent under the id that is still being read.
+                    scope.launch(client.dispatcher) {
+                        logFeedWarning(
+                            SellwildFailureCode.STORAGE_READ_EXCEPTION,
+                            SellwildFailureComponent.STORAGE,
+                            "storage did not give the reader id in time; this load goes on without one",
+                            mapOf("op" to "uid"),
+                        )
+                    }
+                    null
+                }
+            }
+        } finally {
+            late.cancel()
+        }
+    }
+
     /** One load as it goes on screen, step by step. */
     private inner class LoadOnScreen(
         private val cfg: SellwildConfig,
-        val steps: SellwildSliceSteps,
+        private val io: CoroutineDispatcher,
+        /** Null for a reader storage holds no id for: they keep no place in the slices. */
+        val readerId: String?,
+        prefs: SharedPreferences,
+        private val startedAt: Long,
     ) : SellwildFeedDraws {
-        val queue = SellwildEventQueue.shared(context)
-        private val startedAt = SystemClock.elapsedRealtime()
+        val steps = SellwildSliceSteps(SellwildPrefsStore(prefs))
+        private val queue = SellwildEventQueue.shared(context)
 
         /** Set when this load's first cards go up. */
         private var session: SellwildFeedSession? = null
@@ -424,20 +458,11 @@ open class SellwildFeedView @JvmOverloads constructor(
             awaitingLocalFiles = true
         }
 
-        /** All of the load is in. */
+        /** All of the load is in: the cards of [feed], with the local listings that came in time. */
         fun whole(feed: SellwildFeedLoad) {
             awaitingLocalFiles = false
             val shown = session
-            if (shown == null) first(feed) else mixIn(shown, feed)
-            if (listings.isEmpty()) {
-                SellwildFailures.log(
-                    code = SellwildFailureCode.LISTINGS_RESULT_MISSING,
-                    component = SellwildFailureComponent.FEED,
-                    severity = SellwildFailureSeverity.WARN,
-                    message = "the feed got no listings",
-                    url = cfg.effectiveListingsUrl,
-                )
-            }
+            if (feed.isMixed && shown != null) mixIn(shown, feed)
         }
 
         private fun first(feed: SellwildFeedLoad) {
@@ -446,9 +471,11 @@ open class SellwildFeedView @JvmOverloads constructor(
             val sink = SellwildEventSink { e, a, l, attrs ->
                 queue.track(e, action = a, label = l, attributes = attrs.filterValues { it.isNotEmpty() })
             }
-            session = SellwildFeedSession(feed, cfg, steps, sink, queue.storedUid)
+            session = SellwildFeedSession(feed, cfg, steps, sink, readerId)
             this@SellwildFeedView.session = session
-            resetLoadState()
+            houseCards = SellwildHouseCards(scope, io, feed.moreCars, page)
+            viewability.reset()
+            lastRowSeen = -1
             listings = feed.listings
             refreshLayout.isRefreshing = false
             queue.trackDetail {
@@ -467,18 +494,23 @@ open class SellwildFeedView @JvmOverloads constructor(
             listener?.onLoad()
             // Reliable "listings bound" signal (count == 0 ⇒ empty/header-only).
             listener?.onFeedReady(listings.size)
+            if (listings.isEmpty()) {
+                SellwildFailures.log(
+                    code = SellwildFailureCode.LISTINGS_RESULT_MISSING,
+                    component = SellwildFailureComponent.FEED,
+                    severity = SellwildFailureSeverity.WARN,
+                    message = "the feed got no listings",
+                    url = cfg.effectiveListingsUrl,
+                )
+            }
         }
 
-        /** The local files answered after the first cards: everything the reader has seen stays. */
+        /** The local files answered after the first cards: everything the reader has seen stays (spec 8.3.5). */
         private fun mixIn(shown: SellwildFeedSession, feed: SellwildFeedLoad) {
             noteRowsOnScreen()
-            val kept = adapter.currentRows().take(lastRowSeen + 1)
             val old = adapter.currentRows()
-            val inRows = old.filterIsInstance<FeedRow.Listing>().mapTo(HashSet()) { it.listing.id }
-            val whole = feed.keeping(
-                kept.filterIsInstance<FeedRow.Listing>().map { it.listing },
-                rowAds.houseListings().filter { it.id !in inRows },
-            )
+            val kept = old.take(lastRowSeen + 1)
+            val whole = feed.keeping(kept.count { it is FeedRow.Listing })
             shown.mixIn(whole)
             listings = whole.listings
             val next = buildRows(kept)
@@ -552,16 +584,6 @@ open class SellwildFeedView @JvmOverloads constructor(
         if (SellwildTiming.claimOnce("feed.firstListing")) timer()
     }
 
-    /** A new feed load: every card may count again, and the extra cars are its own. */
-    private fun resetLoadState() {
-        viewability.reset()
-        extraCars = null
-        extraCarsLoading = false
-        extraCarsWaiters.clear()
-        houseShownIds.clear()
-        lastRowSeen = -1
-    }
-
     /** Force a re-fetch. Wired to SwipeRefreshLayout. */
     fun refresh() = load()
 
@@ -574,11 +596,14 @@ open class SellwildFeedView @JvmOverloads constructor(
         // scroll" race: if we have a config but no successful load yet (and none
         // in flight), (re)start the load on re-attach. Deduped by load()'s own
         // loadJob cancel, so a normal setup()+load() isn't double-fetched.
-        if (config != null && !loadSucceeded && loadJob?.isActive != true) {
-            load()
-        }
+        if (windowVisibility == VISIBLE) loadIfMissing() else loadsWhenVisible = true
         startTicking()
         viewTreeObserver.addOnPreDrawListener(seenRows)
+    }
+
+    private fun loadIfMissing() {
+        loadsWhenVisible = false
+        if (config != null && !loadSucceeded && loadJob?.isActive != true) load()
     }
 
     /**
@@ -587,7 +612,13 @@ open class SellwildFeedView @JvmOverloads constructor(
      */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) startTicking() else session?.leave()
+        if (visibility == VISIBLE) {
+            if (loadsWhenVisible) loadIfMissing()
+            startTicking()
+        } else {
+            stopTicking()
+            session?.leave()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -644,7 +675,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     }
 
     private fun startTicking() {
-        if (ticking || session == null || !isAttachedToWindow) return
+        val onScreen = isAttachedToWindow && windowVisibility == VISIBLE
+        if (ticking || session == null || !onScreen) return
         ticking = true
         postDelayed(tick, TICK_MS)
     }
@@ -652,6 +684,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     private fun stopTicking() {
         ticking = false
         removeCallbacks(tick)
+        // A card's second in view starts over when the reader is back.
+        viewability.pause()
     }
 
     /**
@@ -661,21 +695,25 @@ open class SellwildFeedView @JvmOverloads constructor(
     private fun checkViewable() {
         val s = session ?: return
         val visible = HashMap<String, Double>()
-        val byKey = HashMap<String, SellwildListing>()
+        val byKey = HashMap<String, DrawnCard>()
         for (i in 0 until recycler.childCount) {
             val card = drawnCard(recycler.getChildAt(i)) ?: continue
             visible[card.key] = card.share
-            byKey[card.key] = card.listing
+            byKey[card.key] = card
         }
-        val foreground = windowVisibility == VISIBLE
-        for (key in viewability.update(SystemClock.uptimeMillis(), visible, foreground)) {
+        for (key in viewability.update(SystemClock.uptimeMillis(), visible, foreground = true)) {
             // update() returns only keys of [visible], which byKey holds too.
-            s.cardViewable(byKey.getValue(key))
+            byKey.getValue(key).let { s.cardViewable(it.listing, it.inHouseCard) }
         }
     }
 
     /** One row's card on screen: its key (L: listing row, H: house card), listing and visible share. */
-    private class DrawnCard(val key: String, val listing: SellwildListing, val share: Double)
+    private class DrawnCard(
+        val key: String,
+        val listing: SellwildListing,
+        val inHouseCard: Boolean,
+        val share: Double,
+    )
 
     /** [child]'s card, or null for a row with no listing card (header, ad, not bound). */
     private fun drawnCard(child: View): DrawnCard? {
@@ -691,7 +729,7 @@ open class SellwildFeedView @JvmOverloads constructor(
         } else {
             0.0
         }
-        return DrawnCard(key, listing, share)
+        return DrawnCard(key, listing, child is AdRowView, share)
     }
 
     /** A card drew [listing]: count its file. */
@@ -704,62 +742,11 @@ open class SellwildFeedView @JvmOverloads constructor(
         return if (s != null) s.look(listing) else PLAIN_LOOK
     }
 
-    // ── House cards from the extra car files (spec section 3.4) ───────────────
-
-    /**
-     * The listing an empty ad slot shows as a house card: with a car lane on,
-     * a car from the lane's extra files (fetched on the first house card,
-     * waited for at most 1.5 s), else the feed's own pick. That one is made when the card goes
-     * up, from the rows of that moment: the local files can change them after the slot was
-     * bound (spec 8.3). Null while there are no listings.
-     */
-    @Suppress("ReturnCount") // no car lane or no listings, cars already here, a fetch already running
-    private fun resolveHouseListing(position: Int, done: (SellwildListing?) -> Unit) {
-        val fallback = { FeedSchedule.houseListing(listings, adapter.currentRows(), position) }
-        val more = session?.let { it.load.moreCars }
-        if (more == null || listings.isEmpty()) {
-            done(fallback())
-            return
-        }
-        val io = feedDispatcher
-        extraCars?.let { cars ->
-            done(pickExtraCar(cars, position) ?: fallback())
-            return
-        }
-        var settled = false
-        val finish = {
-            if (!settled) {
-                settled = true
-                done(pickExtraCar(extraCars.orEmpty(), position) ?: fallback())
-            }
-        }
-        extraCarsWaiters += finish
-        postDelayed({ finish() }, SellwildLocalFeeds.EXTRA_CARS_WAIT_MS)
-        if (extraCarsLoading) return
-        extraCarsLoading = true
-        val forSession = session
-        scope.launch {
-            // more() never throws: a file that cannot be read is left out and reported.
-            val cars = withContext(io) { more() }
-            if (session !== forSession) return@launch
-            extraCars = cars
-            val waiting = extraCarsWaiters.toList()
-            extraCarsWaiters.clear()
-            waiting.forEach { it() }
-        }
-    }
-
-    /** An extra car no card shows, unlike the cards beside the slot; null for the feed's own pick. */
-    private fun pickExtraCar(cars: List<SellwildListing>, position: Int): SellwildListing? {
-        if (cars.isEmpty()) return null
-        val rows = adapter.currentRows()
-        val shown = rows.mapNotNull { (it as? FeedRow.Listing)?.listing }
-        val ids = shown.mapTo(HashSet()) { it.id }.apply { addAll(houseShownIds) }
-        val titles = shown.mapTo(HashSet()) { SellwildLocalFeeds.titleKey(it.title) }
-        val kinds = shown.mapTo(HashSet()) { SellwildLocalFeeds.carKind(it.title) }
-        val beside = listOf(position - 1, position + 1).mapNotNull { (rows.getOrNull(it) as? FeedRow.Listing)?.listing }
-            .mapTo(HashSet()) { SellwildLocalFeeds.carKind(it.title) }
-        return SellwildLocalFeeds.pickExtraCar(cars, SellwildLocalFeeds.PageCars(ids, titles, kinds, beside))
+    /** The feed as its house slots see it when they pick. */
+    private val page = object : SellwildFeedPage {
+        override val listings get() = this@SellwildFeedView.listings
+        override val rows get() = adapter.currentRows()
+        override val rowKeys get() = adapter.currentKeys()
     }
 
     // Hosts change the background after setup() too, so recolor the header each
@@ -914,6 +901,8 @@ open class SellwildFeedView @JvmOverloads constructor(
 
         fun currentRows(): List<FeedRow> = rows
 
+        fun currentKeys(): List<String> = keys
+
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val cfg = config ?: return
             bindRow(holder, rows[position], position, cfg)
@@ -944,7 +933,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                         row = position,
                         bannerPos = SellwildAdRules.bannerPosition(sendsBannerPos, position),
                         priceColor = colors.price,
-                        pickHouse = if (row is FeedRow.Banner) null else houseResolverFor(position),
+                        takesHouseCard = row !is FeedRow.Banner,
                     ),
                 )
             }
@@ -977,8 +966,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     private fun handleFeedListingTap(listing: SellwildListing) {
         // Every card is bound by a load, which made the session; a destroyed feed has none.
         val s = session ?: return
-        // A listing with nothing to open: the host still hears the tap, and nothing opens.
-        val url = if (listing.canOpen(s.linkRules)) s.tap(listing) else null
+        // Null for a listing with nothing to open: the host still hears the tap, and nothing opens.
+        val url = s.tap(listing)
         val handled = listener?.onListingTap(listing) ?: false
         if (!handled) openUrl(url)
     }
@@ -988,24 +977,20 @@ open class SellwildFeedView @JvmOverloads constructor(
         fun onTap(listing: SellwildListing)
         fun onDrawn(listing: SellwildListing)
         fun look(listing: SellwildListing): SellwildCardLook
-        fun onHouseShown(listing: SellwildListing)
     }
 
     private val cardHooks = object : CardHooks {
         override fun onTap(listing: SellwildListing) = handleFeedListingTap(listing)
         override fun onDrawn(listing: SellwildListing) = onCardDrawn(listing)
         override fun look(listing: SellwildListing): SellwildCardLook = lookOf(listing)
-        override fun onHouseShown(listing: SellwildListing) {
-            if (listing.id.length > 0) houseShownIds += listing.id
-        }
     }
 
-    private fun houseResolverFor(position: Int): ((SellwildListing?) -> Unit) -> Unit =
-        { done -> resolveHouseListing(position, done) }
-
-    /** What an ad row asks of the feed: its ad callbacks, its house card's hooks, its resize. */
+    /** What an ad row asks of the feed: its ad callbacks, its house card and that one's hooks, its resize. */
+    @Suppress("LongParameterList") // a plain holder, one field per thing the row asks
     private class RowHooks(
         val card: CardHooks,
+        /** The house cards of the load on screen; null before there is one. */
+        val houseCards: () -> SellwildHouseCards?,
         val onImpression: (String) -> Unit,
         val onHouseImpression: (String) -> Unit,
         val onClick: (String) -> Unit,
@@ -1015,6 +1000,7 @@ open class SellwildFeedView @JvmOverloads constructor(
 
     private val rowHooks = RowHooks(
         card = cardHooks,
+        houseCards = { houseCards },
         onImpression = ::onAdImpression,
         onHouseImpression = ::onHouseAdImpression,
         onClick = ::onAdClick,
@@ -1288,8 +1274,8 @@ open class SellwildFeedView @JvmOverloads constructor(
         /** The listing the house card shows now, or null while the ad slot shows. */
         var shownHouse: SellwildListing? = null
 
-        /** The last answer was a no-fill and no house card has gone up for it. */
-        var needsHouse = false
+        /** The last answer was a no-fill: the slot shows a house card, or waits for one. */
+        var unfilled = false
 
         /**
          * Bumped when the slot moves on (a fill, another no-fill, another row view), so a house
@@ -1340,9 +1326,6 @@ open class SellwildFeedView @JvmOverloads constructor(
             if (own != null && own !== current) view.adopt(own)
         }
 
-        /** The listings the house cards show. */
-        fun houseListings(): List<SellwildListing> = all.mapNotNull { it.shownHouse }
-
         /** Without destroy() its refresh keeps auctioning on a detached view (a leak + invalid traffic). */
         fun destroy(ad: RowAd) {
             all -= ad
@@ -1376,11 +1359,8 @@ open class SellwildFeedView @JvmOverloads constructor(
             /** `banner.pos` for this row, or null to send none (MOBILE_BANNER_POS). */
             val bannerPos: Int?,
             val priceColor: Int,
-            /**
-             * Picks the house card's listing, an extra car or one of the feed's (null: there is
-             * none yet). Null for a banner, which is too small for a card.
-             */
-            val pickHouse: (((SellwildListing?) -> Unit) -> Unit)?,
+            /** Whether an empty slot shows a listing card: a banner is too small for one. */
+            val takesHouseCard: Boolean,
         )
 
         /** The ad in this row view. */
@@ -1442,8 +1422,8 @@ open class SellwildFeedView @JvmOverloads constructor(
         /**
          * Reused for the same zone: keep the ad view (and its refresh cadence). For another row
          * of that zone, the row gets its own refresh cap and GPID; the same row again (a rebind)
-         * changes nothing. Its house card is redrawn, or goes up now if there was no listing for
-         * it before.
+         * changes nothing. A slot with no ad shows its own row's house card, of the load on
+         * screen: redrawn, or up now if there was no listing for it before.
          */
         private fun rebind(current: RowAd) {
             current.key = binding.key
@@ -1455,12 +1435,7 @@ open class SellwildFeedView @JvmOverloads constructor(
             } else {
                 current.view.gpidOverride = binding.gpid
             }
-            val shown = current.shownHouse
-            if (shown != null) {
-                fallbackCard.bind(shown, binding.priceColor, hooks.card)
-            } else if (current.needsHouse) {
-                onNoFill(current)
-            }
+            if (current.unfilled) onNoFill(current, isNew = false)
         }
 
         /** Takes [next] in, out of the row view it is in. The next [bind] is for its row. */
@@ -1510,20 +1485,31 @@ open class SellwildFeedView @JvmOverloads constructor(
             return rowAd
         }
 
-        /** No-fill. A CMS house image (if any) renders in-slot via the ad view; else a listing card. */
-        private fun onNoFill(ad: RowAd) {
-            val pick = binding.pickHouse
-            if (hasHouseImage || pick == null) {
-                ad.needsHouse = false
-                showAdSlot(ad)
+        /**
+         * No-fill. A CMS house image (if any) renders in-slot via the ad view; else a listing
+         * card. [isNew]: the ad answered just now; else the row is drawn again.
+         */
+        private fun onNoFill(ad: RowAd, isNew: Boolean) {
+            val cards = hooks.houseCards()
+            if (hasHouseImage || !binding.takesHouseCard || cards == null) {
+                if (isNew) showAdSlot(ad)
                 return
             }
             val token = ++ad.houseToken
-            pick { chosen ->
+            var answered = false
+            cards.resolve(ad.key) { chosen ->
+                answered = true
                 if (token == ad.houseToken) {
-                    if (chosen == null) showAdSlot(ad) else showFallbackCard(ad, chosen)
+                    if (chosen == null) {
+                        showAdSlot(ad)
+                    } else {
+                        val isFirst = cards.noteShown(ad.key)
+                        showFallbackCard(ad, chosen, counts = isFirst || isNew)
+                    }
                 }
             }
+            // The card still up is another row's, or another load's.
+            if (!answered && ad.shownHouse != null) showAdSlot(ad)
         }
 
         /** The slot as [ad] has it: the fixed slot, or the full-width card the ad makes way for. */
@@ -1545,15 +1531,15 @@ open class SellwildFeedView @JvmOverloads constructor(
             layOut(ad)
         }
 
-        /** Swap to the full-width listing fallback and grow the row to fit it. */
-        private fun showFallbackCard(ad: RowAd, listing: SellwildListing) {
+        /** Swap to the full-width listing fallback and grow the row to fit it. A redraw does not count ([counts]). */
+        private fun showFallbackCard(ad: RowAd, listing: SellwildListing, counts: Boolean) {
             ad.shownHouse = listing
-            ad.needsHouse = false
             fallbackCard.bind(listing, binding.priceColor, hooks.card)
-            hooks.card.onHouseShown(listing)
-            hooks.onHouseImpression(ad.zoneId)
-            SellwildEventQueue.shared(context).trackDetail {
-                hooks.surfaceGuard.houseAdImpression(binding.row, ad.zoneId, size.width, size.height, listing.id)
+            if (counts) {
+                hooks.onHouseImpression(ad.zoneId)
+                SellwildEventQueue.shared(context).trackDetail {
+                    hooks.surfaceGuard.houseAdImpression(binding.row, ad.zoneId, size.width, size.height, listing.id)
+                }
             }
             layOut(ad)
         }
@@ -1566,7 +1552,7 @@ open class SellwildFeedView @JvmOverloads constructor(
                     // back if a fallback card had grown it). A render retry can fill
                     // while a house pick is still waiting: that pick is dropped.
                     ad.houseToken++
-                    ad.needsHouse = false
+                    ad.unfilled = false
                     ad.shownHouse = null
                     ad.host?.showAdSlot(ad)
                 }
@@ -1588,9 +1574,9 @@ open class SellwildFeedView @JvmOverloads constructor(
                     hooks.onClick(ad.zoneId)
                 }
                 override fun onAdFailed(adView: SellwildAdView, message: String) {
-                    ad.needsHouse = true
+                    ad.unfilled = true
                     // Off screen, in no row view: the house card goes up when its row is back.
-                    ad.host?.onNoFill(ad)
+                    ad.host?.onNoFill(ad, isNew = true)
                 }
             }
         }
@@ -1615,6 +1601,9 @@ open class SellwildFeedView @JvmOverloads constructor(
 
         /** The SDK's SharedPreferences (the events queue's too): the step store lives here. */
         private const val PREFS_NAME = "sellwild_sdk"
+
+        /** How long a load waits for storage to give the reader id. */
+        private const val STORAGE_WAIT_MS = 1000L
 
         /** How often the viewable check runs while a feed is on screen. */
         private const val TICK_MS = 250L
@@ -1680,6 +1669,9 @@ internal object FeedImages {
             Base64.decode(base64, Base64.DEFAULT)
         } catch (e: IllegalArgumentException) {
             return invalid("data URI is not base64", error = e)
+        } catch (e: Throwable) {
+            // Text too big for memory (OutOfMemoryError).
+            return invalid(NOT_DECODED, error = e)
         }
         if (bytes.size > SellwildSafeUrl.MAX_IMAGE_BYTES) return invalid("image over 8 MiB")
         val bitmap = try {

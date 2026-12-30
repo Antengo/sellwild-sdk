@@ -31,6 +31,9 @@ internal class SellwildHouseAdView(context: Context) : FrameLayout(context) {
     /** Invoked when the house ad is tapped; the owner routes it to the URL. */
     var onTap: (() -> Unit)? = null
 
+    /** The slot this fills: its photo is decoded at that size. */
+    var slotSize: AdSize = AdSize.MREC_300x250
+
     private val imageView: ImageView
     private val textArea: LinearLayout
     private val titleView: TextView
@@ -123,7 +126,7 @@ internal class SellwildHouseAdView(context: Context) : FrameLayout(context) {
         pendingImageUrl = url
         imageView.setImageDrawable(null)
         if (url.isNullOrEmpty()) return
-        SellwildHouseAd.loadImage(context, url) { bmp ->
+        SellwildHouseAd.loadImage(context, url, dp(slotSize.width), dp(slotSize.height)) { bmp ->
             if (pendingImageUrl == url) bmp?.let { imageView.setImageBitmap(it) }
         }
     }

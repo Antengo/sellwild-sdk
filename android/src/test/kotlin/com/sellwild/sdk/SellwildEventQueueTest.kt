@@ -1,5 +1,6 @@
 package com.sellwild.sdk
 
+import android.content.SharedPreferences
 import com.sellwild.sdk.factories.ClientFailureEventFactory
 import com.sellwild.sdk.factories.EventsBatchFactory
 import com.sellwild.sdk.failures.FailuresRule
@@ -182,6 +183,27 @@ class SellwildEventQueueTest {
         queue.track(SellwildEvent(event = "clientFailure", uid = "u", createdTime = now))
         runBlocking { queue.flush() }
 
+        assertTrue(sender.posts.isEmpty())
+    }
+
+    @Test
+    fun `an app that turned events off stays off when the remote config arrives`() {
+        val on = SellwildConfig(partnerCode = "acme", remoteJson = """{"EVENTS_ENABLED":true}""")
+        val off = SellwildConfig(partnerCode = "acme", remoteJson = """{"EVENTS_ENABLED":false}""")
+        queue.enabled = false
+
+        queue.applySettings(on)
+        queue.track("click")
+        assertFalse(queue.enabled)
+
+        queue.enabled = true
+        queue.applySettings(off)
+        queue.track("click")
+        assertFalse("the remote switch is off", queue.enabled)
+
+        queue.applySettings(on)
+        assertTrue("both are on", queue.enabled)
+        runBlocking { queue.flush() }
         assertTrue(sender.posts.isEmpty())
     }
 
@@ -417,5 +439,39 @@ class SellwildEventQueueTest {
             listOf(false, false, true, true, true, false, false, true),
             listOf(200, 299, 199, 408, 429, 400, 499, 500).map(SellwildEventQueue::isRetryableStatus),
         )
+    }
+
+    // ── The reader id is storage, and storage can be slow ─────────────────────
+
+    /** Storage that counts its reads. */
+    private class CountedPrefs(map: MutableMap<String, String?>) {
+        var reads = 0
+        private val inner = FakePrefs(map).prefs
+        val prefs: SharedPreferences = object : SharedPreferences by inner {
+            override fun getString(key: String?, defValue: String?): String? {
+                reads++
+                return inner.getString(key, defValue)
+            }
+        }
+    }
+
+    @Test
+    fun `tracking never reads storage in place, and the event has its id when it is sent`() {
+        val id = "2d0f7a0a-9d1f-4c35-9d8b-0a1f2f9a8c11"
+        val storage = CountedPrefs(hashMapOf("_sw_uid" to id))
+        val held = HeldDispatcher()
+        val queue = SellwildEventQueue(PrefsUid(storage.prefs), sender, { now }, held).apply { partnerCode = "acme" }
+
+        queue.track("view", label = "1")
+        queue.push("view", label = "2")
+        queue.flushNow()
+        assertEquals("not on the caller's thread", 0, storage.reads)
+
+        held.runAll()
+        val batches = sender.posts.indices.map(sender::batch)
+        val sent = batches.flatMap { b -> (0 until b.length()).map(b::getJSONObject) }
+        assertEquals(listOf("1", "2"), sent.map { it.getString("label") })
+        assertEquals(listOf(id, id), sent.map { it.getString("uid") })
+        assertEquals("read once", 1, storage.reads)
     }
 }

@@ -49,6 +49,10 @@ export const TIMING_UNITS = {
     ['config.fetch', { TIMING_BUDGET_CONFIG_MS: '1500' }], ['config.fetch', { TIMING_BUDGET_CONFIG_MS: 0 }],
     ['config.fetch', { TIMING_BUDGET_CONFIG_MS: '1.5s' }], ['config.fetch', { TIMING_BUDGET_CONFIG_MS: 2500.9 }],
     ['listings.decode', { TIMING_BUDGET_LISTINGS_MS: 10 }], ['feed.firstListing', null],
+    ['config.fetch', { TIMING_BUDGET_CONFIG_MS: 600000 }], ['config.fetch', { TIMING_BUDGET_CONFIG_MS: 600001 }],
+    ['config.fetch', { TIMING_BUDGET_CONFIG_MS: 1e19 }], ['listings.fetch', { TIMING_BUDGET_LISTINGS_MS: 1e30 }],
+    ['ad.firstLoad', { TIMING_BUDGET_AD_MS: '99999999999999999999' }], ['ad.firstLoad', { TIMING_BUDGET_AD_MS: -1e30 }],
+    ['config.fetch', { TIMING_BUDGET_CONFIG_MS: 1e-18 }],
   ],
   isSlow: [
     ['config.fetch', 3000, null], ['config.fetch', 3000.5, null], ['listings.fetch', 4001, {}],

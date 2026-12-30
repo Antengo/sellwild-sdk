@@ -137,6 +137,9 @@ public enum SellwildSDK {
             $0.slug = slug
         }
         environment.events.partnerCode = partnerCode
+        if let saved = applySavedSwitches(partnerCode: partnerCode, slug: slug, loader: environment.loader) {
+            environment.events.eventsEnabled = SellwildEvents.isEnabled(remoteValues: saved)
+        }
 
         // The config of the last 5 minutes, else a download, else the saved
         // one, else defaults (see the type documentation).
@@ -267,6 +270,20 @@ extension SellwildSDK {
         }
     }
 
+    /// Until this run's config is in, the last run's switches hold: without
+    /// them a failure of the download would ignore a kill switch the app
+    /// already knew. Returns the saved values, or nil when this run has
+    /// switches already or nothing is saved.
+    @discardableResult
+    private static func applySavedSwitches(partnerCode: String, slug: String,
+                                           loader: SellwildConfigLoader) -> [String: Any]? {
+        let now = SellwildFailures.context
+        guard now.eventsEnabled == nil, now.failuresEnabled == nil, now.failuresSampleRate == nil,
+              let saved = loader.savedValues(partnerCode: partnerCode, slug: slug) else { return nil }
+        applyFailureFlags(saved)
+        return saved
+    }
+
     /// Records how long this config's download took (`config.fetch`), under its
     /// own TIMING_* values. Once per download: a reused config records nothing.
     private static func recordDownloadTime(
@@ -308,6 +325,7 @@ extension SellwildSDK {
             $0.slug = slug
         }
         let loader = environment.loader
+        applySavedSwitches(partnerCode: partnerCode, slug: slug, loader: loader)
         let config = await loader.load(
             partnerCode: partnerCode,
             slug: slug,

@@ -28,25 +28,36 @@ class ExitReasonsTest {
     private fun record(reason: Int, at: Long, description: String? = null, trace: String? = null) =
         ExitRecord(reason, at, description, trace)
 
+    private fun decide(records: List<ExitRecord>, lastSeen: Long?, now: Long = 1_000, sdkInt: Int = 34) =
+        ExitReasons.decide(records, lastSeen, now, sdkInt)
+
     @Test
-    fun `the first launch with the SDK reports nothing and remembers the newest exit`() {
-        val decision = ExitReasons.decide(
-            listOf(record(ExitReasons.REASON_CRASH, 10), record(ExitReasons.REASON_ANR, 20, trace = anr)),
-            null
+    fun `with no last exit kept, those of the last 24 hours are reported`() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 10 * day
+
+        val decision = decide(
+            listOf(
+                record(ExitReasons.REASON_ANR, now - day, "a day ago", anr),
+                record(ExitReasons.REASON_ANR, now - day + 1, "just inside", anr),
+                record(ExitReasons.REASON_ANR, now - 1, "now", anr),
+            ),
+            lastSeen = null,
+            now = now,
         )
 
-        assertEquals(emptyList<ExitReport>(), decision.reports)
-        assertEquals(20L, decision.lastSeen)
-        assertEquals(ExitReasons.Decision(emptyList(), null), ExitReasons.decide(emptyList(), null))
+        assertEquals(listOf("ANR: just inside", "ANR: now"), decision.reports.map { it.message })
+        assertEquals(now - 1, decision.lastSeen)
+        assertEquals(ExitReasons.Decision(emptyList(), null), decide(emptyList(), null))
     }
 
     @Test
     fun `only exits newer than the last one seen are reported, oldest first`() {
-        val decision = ExitReasons.decide(
+        val decision = decide(
             listOf(
                 record(ExitReasons.REASON_ANR, 300, "user request after error: Input dispatching timed out", anr),
-                record(ExitReasons.REASON_CRASH, 200, "at com.sellwild.sdk.SellwildAdView.load"),
-                record(ExitReasons.REASON_CRASH, 100, "at com.sellwild.sdk.SellwildAdView.load"),
+                record(ExitReasons.REASON_CRASH_NATIVE, 200, "signal 11", "libart.so com.sellwild.sdk.SellwildAdView"),
+                record(ExitReasons.REASON_CRASH_NATIVE, 150, "signal 6", "libart.so com.sellwild.sdk.SellwildAdView"),
             ),
             lastSeen = 150,
         )
@@ -54,6 +65,10 @@ class ExitReasonsTest {
         val codes = decision.reports.map { it.code }
         assertEquals(listOf(SellwildFailureCode.SDK_CRASH_EXCEPTION, SellwildFailureCode.SDK_HANG_TIMEOUT), codes)
         assertEquals(300L, decision.lastSeen)
+        val crash = decision.reports[0]
+        assertEquals("fatal", crash.severity)
+        assertEquals("native crash: signal 11", crash.message)
+        assertNull("a native trace has no Java frames to send", crash.stack)
         val hang = decision.reports[1]
         assertEquals("error", hang.severity)
         assertEquals("ANR: user request after error: Input dispatching timed out", hang.message)
@@ -66,61 +81,70 @@ class ExitReasonsTest {
     }
 
     @Test
-    fun `an app ended to free memory is a normal exit, whatever it names, and only moves the last one seen`() {
-        val decision = ExitReasons.decide(
+    fun `an exit that is not ours to report only moves the last one seen`() {
+        val named = "com.sellwild.sdk.SellwildAdView"
+        val decision = decide(
             listOf(
                 record(ApplicationExitInfo.REASON_LOW_MEMORY, 200),
-                record(ApplicationExitInfo.REASON_LOW_MEMORY, 300, "com.sellwild.sdk", anr),
+                record(ApplicationExitInfo.REASON_LOW_MEMORY, 300, named, anr),
+                // Android keeps no trace of a Java crash, and its description names nobody for sure.
+                record(ApplicationExitInfo.REASON_CRASH, 400, "crash at $named", anr),
+                record(13, 500, named, anr),
             ),
             lastSeen = 150,
         )
 
-        assertEquals(ExitReasons.Decision(emptyList(), 300L), decision)
+        assertEquals(ExitReasons.Decision(emptyList(), 500L), decision)
     }
 
     @Test
-    fun `crashes and ANRs count only when they mention Sellwild`() {
-        val decision = ExitReasons.decide(
-            listOf(
-                record(
-                    ExitReasons.REASON_CRASH,
-                    2,
-                    "java.lang.IllegalStateException at com.sellwild.sdk.SellwildAdView.load"
-                ),
-                record(ExitReasons.REASON_CRASH, 3, "java.lang.NullPointerException in com.example.Main"),
-                record(ExitReasons.REASON_CRASH_NATIVE, 4, "signal 11 in libsellwild? no: com.sellwild.prebid"),
-                record(ExitReasons.REASON_ANR, 5, "ANR", "\"main\" prio=5\n  at com.example.Main.run(Main.kt:1)"),
-                record(ExitReasons.REASON_CRASH, 6, " "),
-                record(13, 7, "com.sellwild user requested"),
-            ),
+    fun `a native crash counts when its trace names Sellwild, on Android 12 and up`() {
+        val ours = record(ExitReasons.REASON_CRASH_NATIVE, 2, " ", "\u0001\u0002 com.sellwild.prebid.mobile")
+        val theirs = record(ExitReasons.REASON_CRASH_NATIVE, 3, "signal 11 in com.sellwild.sdk", "libother.so")
+        val noTrace = record(ExitReasons.REASON_CRASH_NATIVE, 4, "signal 11 in com.sellwild.sdk")
+
+        val exits = listOf(ours, theirs, noTrace)
+        assertEquals(listOf("native crash"), decide(exits, 1, sdkInt = 31).reports.map { it.message })
+        assertEquals(ExitReasons.Decision(emptyList(), 4L), decide(exits, 1, sdkInt = 30))
+    }
+
+    @Test
+    fun `an ANR counts only when the main thread holds a Sellwild frame`() {
+        val asleep = """
+            DALVIK THREADS (2):
+            "main" prio=5 tid=1 Native
+              at com.example.Main.run(Main.kt:1)
+
+            "sellwild-guards" prio=5 tid=12 Waiting
+              at com.sellwild.sdk.SellwildEventQueue.run(SellwildEventQueue.kt:9)
+        """.trimIndent()
+        val mentioned = "\"main\" prio=5 tid=1 Blocked\n" +
+            "  - waiting to lock <0x1> (a com.sellwild.sdk.SellwildFeedView)\n  at com.example.Main.run(Main.kt:1)"
+        val otherMain = "\"main-pool\" tid=2\n  at com.sellwild.sdk.F.f(F.kt:1)"
+
+        val decision = decide(
+            listOf(asleep, mentioned, otherMain).mapIndexed { i, t ->
+                record(ExitReasons.REASON_ANR, i + 2L, "in com.sellwild.sdk.F", t)
+            } + record(ExitReasons.REASON_ANR, 9, "com.sellwild.sdk.F and no trace"),
             lastSeen = 1,
         )
 
-        assertEquals(
-            listOf(
-                Triple(
-                    SellwildFailureCode.SDK_CRASH_EXCEPTION,
-                    "fatal",
-                    "crash: java.lang.IllegalStateException at com.sellwild.sdk.SellwildAdView.load"
-                ),
-                Triple(
-                    SellwildFailureCode.SDK_CRASH_EXCEPTION,
-                    "fatal",
-                    "native crash: signal 11 in libsellwild? no: com.sellwild.prebid"
-                ),
-            ),
-            decision.reports.map { Triple(it.code, it.severity, it.message) },
-        )
-        assertNull("a crash has no trace text", decision.reports[0].stack)
-        assertEquals(7L, decision.lastSeen)
+        assertEquals(ExitReasons.Decision(emptyList(), 9L), decision)
     }
 
     @Test
-    fun `sdkFrames takes the first thread with a Sellwild frame, at most 30 frames`() {
-        assertNull(ExitReasons.sdkFrames(null))
-        assertNull(ExitReasons.sdkFrames("\"main\"\n  at com.example.A.b(A.kt:1)"))
-        assertNull("a Sellwild mention with no frames", ExitReasons.sdkFrames("com.sellwild only"))
+    fun `mainFrames reads the main thread wherever it stands, at most 30 frames`() {
+        assertNull(ExitReasons.mainFrames(null))
+        assertNull(ExitReasons.mainFrames("com.sellwild only"))
+        assertNull(ExitReasons.mainFrames("\"main\"\n  at com.example.A.b(A.kt:1)"))
+        val listed = "\"other\"\n  at com.example.A.b(A.kt:1)\n\nDALVIK THREADS (2):\n\"main\" tid=1\r\n" +
+            "  at com.sellwild.sdk.F.f(F.kt:1)\r\n\r\n\"last\"\n  at com.example.C.d(C.kt:1)"
+        assertEquals("com.sellwild.sdk.F.f(F.kt:1)", ExitReasons.mainFrames(listed))
         val deep = "\"main\"\n" + (1..40).joinToString("\n") { "  at com.sellwild.sdk.F.f$it(F.kt:$it)" }
-        assertEquals(30, checkNotNull(ExitReasons.sdkFrames(deep)).lines().size)
+        assertEquals(30, checkNotNull(ExitReasons.mainFrames(deep)).lines().size)
+        val late = "\"main\"\n" + (1..40).joinToString("\n") { "  at com.example.F.f$it(F.kt:$it)" } +
+            "\n  at com.sellwild.sdk.F.f(F.kt:1)"
+        val sent = checkNotNull(ExitReasons.mainFrames(late))
+        assertEquals("ours is past the 30 sent, and still at fault", 30, sent.lines().size)
     }
 }

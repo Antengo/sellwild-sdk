@@ -149,9 +149,6 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         let feed = (1...8).map(String.init)
         let out = SellwildStateSlices.insertEveryNth(feed, ["a", "a", "3", "b"], everyN: 3, id: { $0 })
         XCTAssertEqual(out, ["1", "2", "a", "3", "4", "b", "5", "6", "7", "8"])
-        XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1", "2", "3", "4"], ["a", "b"], everyN: 2, kept: 2,
-                                                          id: { $0 }),
-                       ["1", "2", "3", "a", "4"], "the first 2 places stay as they are")
         XCTAssertEqual(SellwildStateSlices.insertEveryNth([String](), ["a"], everyN: 1, id: { $0 }), [])
         XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1"], [String](), everyN: 1, id: { $0 }), ["1"])
         // A secondary item with no id is left out.
@@ -197,11 +194,41 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         if case .timeout = fetcher.outcome(data: nil, response: nil, error: timedOut) {} else { XCTFail("timeout") }
     }
 
+    func testABodyShorterThanItsContentLengthWasCutOff() throws {
+        let url = try XCTUnwrap(URL(string: "https://cache.example/x"))
+        func outcome(_ body: String?, _ headers: [String: String]) -> SellwildFetchOutcome {
+            SellwildURLSessionFetcher.outcome(
+                data: body.map { Data($0.utf8) },
+                response: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers),
+                error: nil)
+        }
+        XCTAssertTrue(outcome("{\"a\":", ["Content-Length": "9"]).isUnanswered)
+        XCTAssertTrue(outcome("", ["Content-Length": "9"]).isUnanswered)
+        XCTAssertTrue(outcome(nil, ["Content-Length": "9", "Content-Encoding": "identity"]).isUnanswered)
+        XCTAssertNotNil(outcome("{\"a\": 1}", ["Content-Length": "8"]).json)
+        XCTAssertNotNil(outcome("{}", ["Content-Length": "900", "Content-Encoding": "gzip"]).json,
+                        "a compressed body's own length")
+        XCTAssertNotNil(outcome("{}", ["Content-Length": "x"]).json)
+        if case .bad = outcome("{\"a\":", [:]) {} else { XCTFail("not JSON, and nothing says it was cut off") }
+    }
+
+    func testRequestsAreCancelledTogetherAndALateOneAtOnce() {
+        var cancelled: [String] = []
+        let requests = SellwildRequests()
+        requests.add(SellwildCancel { cancelled.append("a") })
+        requests.add(SellwildCancel { cancelled.append("b") })
+        XCTAssertFalse(requests.isCancelled)
+        requests.cancel()
+        requests.cancel()
+        XCTAssertEqual(cancelled, ["a", "b"], "each once")
+        requests.add(SellwildCancel { cancelled.append("late") })
+        XCTAssertEqual(cancelled, ["a", "b", "late"])
+        XCTAssertTrue(requests.isCancelled)
+    }
+
     func testOnceClaimsOnce() {
         let once = SellwildOnce()
-        XCTAssertTrue(once.isOpen)
         XCTAssertTrue(once.claim())
         XCTAssertFalse(once.claim())
-        XCTAssertFalse(once.isOpen)
     }
 }

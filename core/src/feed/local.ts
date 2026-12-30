@@ -28,6 +28,10 @@ export const LOCAL_CARS_SLICES = 80
 export const LOCAL_CARS_DEFAULT_PERCENT = 10
 /** The extra car slices a load picks for house-ad cards. */
 export const EXTRA_CAR_SLICES = 2
+/** A slice of more cars than this is read from its light file (carSliceLightUrl). */
+export const WHOLE_FILE_CARS = 3
+/** The one wait for all local files, from when the cards came. */
+export const LOCAL_WAIT_MS = 2000
 /** Numbered sports files per state. */
 export const SPORTS_ROTATION_FILES = 100
 export const SPORTS_LANE = 'sports'
@@ -37,6 +41,8 @@ export const SPORTS_TEMPLATE = 'sports-img-data-sm-{state}.json'
 export const MAX_EXTRA_LOCAL_FILES = 4
 
 const HOUR_MS = 3_600_000
+/** The bucket's own address, as the light files name their photos. */
+const PHOTO_BUCKET = 'https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/'
 export const LOCAL_CAR_LANE = /^[a-z0-9][a-z0-9-]{0,24}$/
 const SLICE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
 const LOCAL_FILE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -131,6 +137,30 @@ export function carManifestUrl (lane: string, state: string): string | null {
 
 export function carSliceUrl (lane: string, id: string): string | null {
   return LOCAL_CAR_LANE.test(lane) && SLICE_ID.test(id) ? `${LOCAL_CARS_BASE_URL}vehicles/${lane}/s/${id}.json` : null
+}
+
+/** The same cars with photo addresses, not the photos inside: about a hundredth of the size. */
+export function carSliceLightUrl (lane: string, id: string): string | null {
+  const url = carSliceUrl(lane, id)
+  return url && url.replace(/\.json$/, '-webp.json')
+}
+
+/** Whether a manifest's slices hold more cars than a phone should download with their photos. */
+export function bigSlices (manifest: unknown): boolean {
+  const n = manifest && typeof manifest === 'object' ? (manifest as { perSlice?: unknown }).perSlice : null
+  return typeof n === 'number' && n > WHOLE_FILE_CARS
+}
+
+/** A light file's photo address, read through the CDN and not from the bucket itself. */
+export function photoOnCdn (url: string): string {
+  return url.indexOf(PHOTO_BUCKET) === 0 ? LOCAL_CARS_BASE_URL + url.slice(PHOTO_BUCKET.length) : url
+}
+
+/** The listings with their photos' addresses through photoOnCdn; a photo with no address is kept as it is. */
+export function photosOnCdn (listings: readonly SellwildListing[]): SellwildListing[] {
+  return listings.map((l) => (Array.isArray(l.photos)
+    ? { ...l, photos: l.photos.map((p) => (p && typeof p.url === 'string' ? { ...p, url: photoOnCdn(p.url) } : p)) }
+    : l))
 }
 
 /** The step store key of a lane's (or the sports') slices in a state. */

@@ -122,23 +122,17 @@ object SellwildSDK {
         overrides: ((SellwildConfig) -> SellwildConfig)? = null,
     ): SellwildConfig = withContext(Dispatchers.IO) {
         // Partner first, before any fetch, so a config failure carries it. The remote flags
-        // are unset until this call's config is known (FAILURES.md 3.2.4), so a second
-        // configure() is not gated by the last config's kill switch or sample rate.
-        SellwildFailures.setContext {
-            it.copy(
-                partnerCode = partnerCode,
-                slug = slug,
-                eventsEnabled = null,
-                failuresEnabled = null,
-                failuresSampleRate = null
-            )
-        }
+        // are those saved for this partner and slug until this call's config is known
+        // (FAILURES.md 3.2.4), so a second configure() is not gated by another config's.
+        SellwildFailures.setContext { it.copy(partnerCode = partnerCode, slug = slug) }
+        val cacheDir = configCacheDir()
+        applyFailureFlags(savedFlags(partnerCode, slug, cacheDir))
         val loaded = loader.load(
             partnerCode,
             slug,
             timeoutMs,
             useCachedConfigFirst,
-            configCacheDir(),
+            cacheDir,
             "android",
         )
         val config = overrides?.invoke(loaded) ?: loaded
@@ -198,12 +192,14 @@ object SellwildSDK {
     ) {
         SellwildFailures.setContext { it.copy(partnerCode = partnerCode, slug = slug) }
         bridgeScope.launch {
+            val cacheDir = configCacheDir()
+            applyFailureFlags(savedFlags(partnerCode, slug, cacheDir))
             val config = loader.load(
                 partnerCode,
                 slug,
                 timeoutMs,
                 useCachedConfigFirst,
-                configCacheDir(),
+                cacheDir,
                 "react-native",
             )
             // The JavaScript core cannot see the download, so its time is recorded here.
@@ -395,7 +391,14 @@ object SellwildSDK {
         recordFetchTime(flags, fetchMs)
     }
 
-    /** The remote config's own switches and sample rate for failure reports. */
+    /**
+     * The values of the config the last good download saved, or null without one. A kill
+     * switch in it holds before this run's config is in: the download can fail first.
+     */
+    private fun savedFlags(partnerCode: String, slug: String, cacheDir: File?): JSONObject? =
+        cacheDir?.let { SellwildConfigCache.read(it, partnerCode, slug) }?.let { RemoteValues.parse(it).value }
+
+    /** A config's own switches and sample rate for failure reports; the app's own override stays. */
     private fun applyFailureFlags(flags: JSONObject?) = SellwildFailures.setContext {
         it.copy(
             eventsEnabled = flags?.remoteValue("EVENTS_ENABLED"),
@@ -557,11 +560,12 @@ private fun JSONObject.optStringOrNull(key: String): String? {
     return optString(key)
 }
 
-private fun JSONObject.optIntOrNull(key: String): Int? =
-    if (has(key) && !isNull(key)) optInt(key) else null
-
+/** The number at [key], 0 when it is not one ([ConfigFields] reports that), or null when it is absent. */
 private fun JSONObject.optDoubleOrNull(key: String): Double? =
-    if (has(key) && !isNull(key)) optDouble(key) else null
+    if (has(key) && !isNull(key)) RemoteValues.number(opt(key)) ?: 0.0 else null
+
+/** [optDoubleOrNull] as an Int; one too big is the biggest Int (optInt would keep its low bits). */
+private fun JSONObject.optIntOrNull(key: String): Int? = optDoubleOrNull(key)?.toInt()
 
 private fun JSONObject.optBooleanOrNull(key: String): Boolean? =
     if (has(key) && !isNull(key)) optBoolean(key) else null

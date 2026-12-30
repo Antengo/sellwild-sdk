@@ -64,15 +64,13 @@ class SellwildFeedHashTest {
     }
 
     @Test
-    fun `flag reads every on and off word, numbers and booleans`() {
-        for (on in listOf("1", "true", "yes", "on", " ON ")) assertTrue(on, SellwildJs.flag(on, false))
-        for (off in listOf("0", "false", "no", "off", "Off")) assertFalse(off, SellwildJs.flag(off, true))
-        assertTrue(SellwildJs.flag(true, false))
-        assertFalse(SellwildJs.flag(false, true))
-        assertTrue(SellwildJs.flag(2, false))
-        assertTrue(SellwildJs.flag(null, true))
-        assertFalse(SellwildJs.flag(JSONObject.NULL, false))
-        assertFalse(SellwildJs.flag("nah", false))
+    fun `a switch is on for anything but the off words, nothing and zero`() {
+        for (on in listOf<Any>(true, 1, -1, 0.5, "true", "enabled", "on", " ON ", "nah", " ", JSONObject())) {
+            assertTrue("$on", SellwildJs.envFlag(on))
+        }
+        for (off in listOf(null, JSONObject.NULL, false, 0, 0.0, Double.NaN, "", "false", "0", " No ", "OFF")) {
+            assertFalse("$off", SellwildJs.envFlag(off))
+        }
     }
 
     @Test
@@ -87,7 +85,7 @@ class SellwildFeedHashTest {
     }
 
     @Test
-    fun `number, numeric, flag and remoteValue past the common values`() {
+    fun `number, numeric and remoteValue past the common values`() {
         assertEquals(1.0, SellwildJs.number(true), 0.0)
         assertTrue(SellwildJs.number(listOf(1)).isNaN())
         assertTrue(SellwildJs.number("x").isNaN())
@@ -95,7 +93,6 @@ class SellwildFeedHashTest {
         assertNull(SellwildJs.numeric(Double.POSITIVE_INFINITY))
         assertNull(SellwildJs.numeric("1e999"))
         assertNull(SellwildJs.numeric(true))
-        assertTrue(SellwildJs.flag("", true))
         assertNull(SellwildJs.remoteValue("""{"A":null}""", "A"))
         assertEquals(1, SellwildJs.remoteValue("""{"A":1}""", "A"))
     }

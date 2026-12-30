@@ -9,6 +9,8 @@ class FeedViewTestCase: ViewTestCase {
 
     var adViews: [SellwildAdView] = []
     var presented: [URL] = []
+    /// The feed loads' clock: it stands still unless a test moves it.
+    var clock = VirtualScheduler()
     var listingsAnswer: () throws -> StubURLProtocol.Response = { .init(status: 503) }
     var localizedAnswer: () throws -> StubURLProtocol.Response = { .init(status: 404) }
 
@@ -16,6 +18,7 @@ class FeedViewTestCase: ViewTestCase {
         super.setUp()
         adViews = []
         presented = []
+        clock = VirtualScheduler()
         SellwildListingCardView.cache.removeAllObjects()
         SellwildFeedView.environment = SellwildFeedView.Environment(
             makeAPIClient: { SellwildAPIClient(session: StubURLProtocol.makeSession()) },
@@ -26,7 +29,8 @@ class FeedViewTestCase: ViewTestCase {
             },
             present: { [weak self] url, _ in self?.presented.append(url) },
             imageSession: StubURLProtocol.makeSession(),
-            makeFeedFetcher: { SellwildURLSessionFetcher(session: StubURLProtocol.makeSession()) }
+            makeFeedFetcher: { SellwildURLSessionFetcher(session: StubURLProtocol.makeSession()) },
+            scheduler: clock
         )
         StubURLProtocol.handler = { [weak self] request in
             guard let self else { return .init(status: 500) }
@@ -77,10 +81,11 @@ class FeedViewTestCase: ViewTestCase {
     static var delegateKey: UInt8 = 0
 
     /// `loadedFeed` for a feed with a car lane, once its cars have answered
-    /// and are mixed in (they come after `ready`, spec section 8.3).
+    /// and are mixed in (they come after `ready`, spec section 8.3): the load
+    /// has nothing left to wait for.
     func loadedCarFeed(_ config: SellwildConfig) -> (SellwildFeedView, FeedDelegateRecorder) {
         let (feed, delegate) = loadedFeed(config)
-        spin { feed.hasHouseCars }
+        spin { self.clock.pending.isEmpty }
         return (feed, delegate)
     }
 
@@ -138,6 +143,16 @@ final class SellwildFeedViewMoreTests: FeedViewTestCase {
         let second = try cardView(["photos": [["url": url]]])
         XCTAssertNotNil(second.photoView.image, "a memory hit shows at once")
         XCTAssertEqual(StubURLProtocol.requests.filter { $0.url?.absoluteString == url }.count, 1)
+    }
+
+    /// The light car files' photos are WebP, by address (spec section 3.4).
+    func testAWebPPhotoIsShownByItsAddress() throws {
+        let webP = try XCTUnwrap(Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"))
+        StubURLProtocol.handler = { _ in .init(status: 200, headers: ["Content-Type": "image/webp"], body: webP) }
+        let card = try cardView(["photos": [["url": "https://cdn.example/car.webp"]]])
+        spin { card.photoView.image != nil }
+        XCTAssertEqual(card.photoView.image?.size.width, 1)
+        capture.none()
     }
 
     func testADataURIPhotoIsDecoded() throws {

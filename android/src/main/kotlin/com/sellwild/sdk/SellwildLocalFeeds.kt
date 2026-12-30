@@ -38,6 +38,15 @@ internal object SellwildLocalFeeds {
     /** How long a state manifest, and then its slice file, may take. */
     const val FETCH_MS = 1000L
 
+    /** The one wait for all local files, from when the cards came. */
+    const val LOCAL_WAIT_MS = 2000L
+
+    /** A slice of more cars than this is read from its light file ([carSliceLightUrl]). */
+    private const val WHOLE_FILE_CARS = 3
+
+    /** The bucket's own address, as the light files name their photos. */
+    private const val PHOTO_BUCKET = "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/"
+
     const val CARS_BASE_URL = "https://cache.sellwild.com/"
 
     /** Numbered car files per lane and state. */
@@ -142,6 +151,28 @@ internal object SellwildLocalFeeds {
 
     /** [carSliceUrl] for a lane that has a manifest URL and an id from [manifestSlices]: both already checked. */
     fun carSlicePath(lane: String, id: String): String = "${CARS_BASE_URL}vehicles/$lane/s/$id.json"
+
+    /** The same slice with photo addresses in place of the photos: about 1 KB against 114 KB. */
+    fun carSliceLightUrl(lane: String, id: String): String? =
+        if (CAR_LANE.matches(lane) && SLICE_ID.matches(id)) carSliceLightPath(lane, id) else null
+
+    /** [carSliceLightUrl] for a lane and an id already checked, as [carSlicePath]. */
+    fun carSliceLightPath(lane: String, id: String): String = "${CARS_BASE_URL}vehicles/$lane/s/$id-webp.json"
+
+    /** Whether a manifest's slices hold more cars than a phone should download with their photos. */
+    fun bigSlices(manifest: Any?): Boolean {
+        val n = (manifest as? JSONObject)?.opt("perSlice") as? Number ?: return false
+        return n.toDouble() > WHOLE_FILE_CARS
+    }
+
+    /** A light file's photo address, read through the CDN and not from the bucket itself. */
+    fun photoOnCdn(url: String): String =
+        if (url.startsWith(PHOTO_BUCKET)) CARS_BASE_URL + url.substring(PHOTO_BUCKET.length) else url
+
+    /** [listings] with their photos' addresses through [photoOnCdn]. */
+    fun photosOnCdn(listings: List<SellwildListing>): List<SellwildListing> = listings.map { l ->
+        l.copy(photos = l.photos.map { it.copy(url = photoOnCdn(it.url), thumbUrl = photoOnCdn(it.thumbUrl)) })
+    }
 
     /** The step store key of a lane's (or the sports') slices in a state. */
     fun stepKey(lane: String, state: String): String = "$lane:${state.lowercase()}"
@@ -271,16 +302,9 @@ internal object SellwildLocalFeeds {
     /**
      * Put each of [secondary] (in its order, each once, none already in
      * [primary]) at every [everyN]th place, keeping every listing of
-     * [primary] in order: the list grows. None goes in before or between the
-     * first [kept], which the reader has already seen; they count as places.
+     * [primary] in order: the list grows.
      */
-    fun <L> insertEveryNth(
-        primary: List<L>,
-        secondary: List<L>,
-        everyN: Int,
-        kept: Int = 0,
-        idOf: (L) -> String?,
-    ): List<L> {
+    fun <L> insertEveryNth(primary: List<L>, secondary: List<L>, everyN: Int, idOf: (L) -> String?): List<L> {
         if (everyN <= 0 || secondary.isEmpty() || primary.isEmpty()) return primary
         val ids = primary.mapNotNullTo(HashSet()) { idOf(it) }
         val pool = secondary.filter { l ->
@@ -288,8 +312,7 @@ internal object SellwildLocalFeeds {
             id != null && ids.add(id)
         }
         val out = ArrayList<L>(primary.size + pool.size)
-        out.addAll(primary.subList(0, kept))
-        var p = kept
+        var p = 0
         var s = 0
         while (p < primary.size) {
             if ((out.size + 1) % everyN == 0 && s < pool.size) out.add(pool[s++]) else out.add(primary[p++])
@@ -308,6 +331,16 @@ internal object SellwildLocalFeeds {
         }
         return a
     }
+
+    /** [insertEveryNth] with [secondary] shuffled first. */
+    fun <L> insertShuffled(
+        primary: List<L>,
+        secondary: List<L>,
+        everyN: Int,
+        rng: () -> Double,
+        idOf: (L) -> String?,
+    ): List<L> =
+        insertEveryNth(primary, shuffle(secondary, rng), everyN, idOf)
 
     // ── House cards from the extra car files ─────────────────────────────────
 

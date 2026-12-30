@@ -112,7 +112,7 @@ internal object ConfigFields {
         if (v == null || v == "") return false
         return when (kind) {
             Kind.TEXT -> v is JSONArray || v is JSONObject
-            Kind.NUMBER -> v !is Number && (v !is String || v.toDoubleOrNull() == null)
+            Kind.NUMBER -> RemoteValues.number(v) == null
             Kind.BOOL -> v !is Boolean && (v !is String || !(v.equals("true", true) || v.equals("false", true)))
             Kind.TEXT_LIST -> v !is JSONArray
             Kind.TEXT_LIST_OR_TEXT -> v !is JSONArray && v !is String

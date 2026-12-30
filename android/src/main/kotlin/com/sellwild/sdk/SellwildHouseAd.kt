@@ -132,11 +132,24 @@ internal object SellwildHouseAd {
 
     // ── Local image cache (memory + disk) ────────────────────────────────────
 
-    private val memory = LruCache<String, Bitmap>(8)
+    /** A photo as it is drawn: one per size, as it is decoded for its size. */
+    private data class Drawn(val url: String, val widthPx: Int, val heightPx: Int)
+
+    private val memory = LruCache<Drawn, Bitmap>(8)
+
+    /** The [bytes] of a photo and the size it is drawn at, in pixels. */
+    internal class Photo(val bytes: ByteArray, val widthPx: Int, val heightPx: Int)
 
     private val newThread: (Runnable) -> Unit = { Thread(it).start() }
     private val openStream: (URL) -> ByteArray = { url -> url.openStream().use { it.readBytes() } }
-    private val bitmapFactory: (ByteArray) -> Bitmap? = { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    private val bitmapFactory: (Photo) -> Bitmap? = { photo ->
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(photo.bytes, 0, photo.bytes.size, options)
+        options.inSampleSize =
+            HouseImages.sampleSize(options.outWidth, options.outHeight, photo.widthPx, photo.heightPx)
+        options.inJustDecodeBounds = false
+        BitmapFactory.decodeByteArray(photo.bytes, 0, photo.bytes.size, options)
+    }
 
     /** Runs each image load off the main thread. Tests run it inline. */
     @Volatile
@@ -148,7 +161,7 @@ internal object SellwildHouseAd {
 
     /** Decodes image bytes; null when they are not an image. Tests replace it. */
     @Volatile
-    internal var decode: (ByteArray) -> Bitmap? = bitmapFactory
+    internal var decode: (Photo) -> Bitmap? = bitmapFactory
 
     /** Restores the seams above and empties the memory cache. Tests only. */
     internal fun resetForTests() {
@@ -165,47 +178,65 @@ internal object SellwildHouseAd {
     }
 
     /**
-     * Load a house image: memory cache → disk cache → network (populating both).
-     * [callback] is always invoked on the main thread; null on failure, which is
-     * reported once (house.image.invalid, house.image.network, storage.write.exception).
+     * Load a house image: memory cache → disk cache → network (populating both), decoded
+     * at the size it is drawn ([widthPx] by [heightPx]). [callback] is always invoked on the
+     * main thread; null on failure, which is reported once (house.image.invalid,
+     * house.image.network, storage.write.exception).
      */
-    fun loadImage(context: Context, url: String, callback: (Bitmap?) -> Unit) {
-        memory.get(url)?.let { callback(it); return }
+    fun loadImage(context: Context, url: String, widthPx: Int, heightPx: Int, callback: (Bitmap?) -> Unit) {
+        val key = Drawn(url, widthPx, heightPx)
+        memory.get(key)?.let { callback(it); return }
         val cacheDir = context.applicationContext.cacheDir
         val main = Handler(Looper.getMainLooper())
-        runner(
-            Runnable {
-                val bitmap = load(cacheDir, url)
-                if (bitmap != null) memory.put(url, bitmap)
-                main.post { callback(bitmap) }
-            },
-        )
+        // Memory can run out anywhere here, starting the thread included: on that thread it
+        // would crash the host.
+        runCatching {
+            runner(
+                Runnable {
+                    val bitmap = runCatching { load(cacheDir, url, widthPx, heightPx) }
+                        .getOrElse { e -> invalid(NOT_LOADED, error = e) }
+                    if (bitmap != null) memory.put(key, bitmap)
+                    main.post { callback(bitmap) }
+                },
+            )
+        }.onFailure { e ->
+            invalid(NOT_LOADED, error = e)
+            main.post { callback(null) }
+        }
     }
 
     /** One image by [HouseImages.source]; null (and reported) when it cannot be had. */
-    internal fun load(cacheDir: File, url: String): Bitmap? = when (val source = HouseImages.source(url)) {
-        is HouseImages.Source.Refused -> invalid(source.reason, url = source.url)
-        // data: URI — listing photos from the static cache can be inline base64 (the
-        // feed's own cell decodes these too). Decoded inline, size-capped; memory-cache
-        // only, no disk churn.
-        is HouseImages.Source.Inline -> decodeInline(source.base64)
-        is HouseImages.Source.Remote -> loadRemote(diskFile(cacheDir, url), url, source.url)
+    @Suppress("ReturnCount") // one return per reason
+    private fun load(cacheDir: File, url: String, widthPx: Int, heightPx: Int): Bitmap? {
+        val bytes = when (val source = HouseImages.source(url)) {
+            is HouseImages.Source.Refused -> return invalid(source.reason, url = source.url)
+            // data: URI — listing photos from the static cache can be inline base64 (the
+            // feed's own cell decodes these too). Decoded inline, size-capped; memory-cache
+            // only, no disk churn.
+            is HouseImages.Source.Inline -> inlineBytes(source.base64)
+            is HouseImages.Source.Remote -> remoteBytes(diskFile(cacheDir, url), url, source.url)
+        } ?: return null
+        // A data: URI has no host to report.
+        val reported = url.takeUnless { it.startsWith("data:") }
+        return runCatching { decode(Photo(bytes, widthPx, heightPx)) }
+            .getOrElse { e -> return invalid(NOT_DECODED, url = reported, error = e) }
+            ?: invalid(NOT_DECODED, url = reported)
     }
 
-    private fun decodeInline(base64: String): Bitmap? {
-        val bytes = try {
-            Base64.decode(base64, Base64.DEFAULT)
-        } catch (e: IllegalArgumentException) {
-            return invalid("data URI is not base64", error = e)
-        }
-        if (bytes.size > SellwildSafeUrl.MAX_IMAGE_BYTES) return invalid(TOO_LARGE)
-        return decodeOrReport(bytes, url = null)
+    private fun inlineBytes(base64: String): ByteArray? {
+        val bytes = runCatching { Base64.decode(base64, Base64.DEFAULT) }
+            .getOrElse { e ->
+                val why = if (e is IllegalArgumentException) NOT_BASE64 else NOT_DECODED
+                return invalid(why, error = e)
+            }
+        return if (bytes.size > SellwildSafeUrl.MAX_IMAGE_BYTES) invalid(TOO_LARGE) else bytes
     }
 
-    private fun loadRemote(disk: File, key: String, url: URL): Bitmap? {
+    @Suppress("ReturnCount") // one return per reason
+    private fun remoteBytes(disk: File, key: String, url: URL): ByteArray? {
         if (disk.exists()) {
-            val cached = runCatching { disk.readBytes() }.getOrElse { e -> return invalid("cached image could not be read", error = e) }
-            return decodeOrReport(cached, url = key)
+            return runCatching { disk.readBytes() }
+                .getOrElse { e -> invalid("cached image could not be read", error = e) }
         }
         val bytes = runCatching { download(url) }.getOrElse { e ->
             SellwildFailures.log(
@@ -229,16 +260,11 @@ internal object SellwildHouseAd {
             )
             return null
         }
-        return decodeOrReport(bytes, url = key)
-    }
-
-    private fun decodeOrReport(bytes: ByteArray, url: String?): Bitmap? {
-        val bitmap = runCatching { decode(bytes) }.getOrElse { e -> return invalid(NOT_DECODED, url = url, error = e) }
-        return bitmap ?: invalid(NOT_DECODED, url = url)
+        return bytes
     }
 
     // Reports house.image.invalid and gives the load's null result.
-    private fun invalid(message: String, url: String? = null, error: Throwable? = null): Bitmap? {
+    private fun invalid(message: String, url: String? = null, error: Throwable? = null): Nothing? {
         SellwildFailures.log(
             code = SellwildFailureCode.HOUSE_IMAGE_INVALID,
             component = SellwildFailureComponent.HOUSE,
@@ -251,7 +277,9 @@ internal object SellwildHouseAd {
     }
 
     private const val TOO_LARGE = "image over 8 MiB"
+    private const val NOT_BASE64 = "data URI is not base64"
     private const val NOT_DECODED = "image could not be decoded"
+    private const val NOT_LOADED = "image could not be loaded"
 
     // ── Listing fallback selection ───────────────────────────────────────────
 

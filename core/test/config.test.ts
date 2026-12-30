@@ -123,6 +123,32 @@ describe('configure', () => {
     expect(takeFailureEvents()).toEqual([])
   })
 
+  // Before, configure() set the one switch the app had set itself, so a reader
+  // who had said no was tracked again after every config fetch.
+  it('leaves the app\'s own events opt-out in place; turning it back on is the app\'s to do', async () => {
+    const net = stubNetwork(appConfig({ EVENTS_ENABLED: true }))
+    eventQueue.setEnabled(false)
+
+    await configure('acme', 'acme-acme')
+    await buildConfigWithRemote({ partnerCode: 'acme' }, 'acme-acme')
+    eventQueue.pushNow({ event: 'click' })
+    expect(net.events).toEqual([])
+
+    eventQueue.setEnabled(true)
+    eventQueue.pushNow({ event: 'click' })
+    expect(net.events).toHaveLength(1)
+  })
+
+  it('keeps events off after a remote EVENTS_ENABLED false when the app turns its own switch on', async () => {
+    const net = stubNetwork(appConfig({ EVENTS_ENABLED: false }))
+
+    await configure('acme', 'acme-acme')
+    eventQueue.setEnabled(true)
+    eventQueue.pushNow({ event: 'click' })
+
+    expect(net.events).toEqual([])
+  })
+
   it('applies FAILURES_ENABLED and FAILURES_SAMPLE_RATE to the failure gate only', async () => {
     const net = stubNetwork(appConfig({ FAILURES_ENABLED: 'off' }))
     await configure('acme', 'acme-acme')

@@ -157,12 +157,19 @@ class SellwildLocalFeedsTest {
     }
 
     @Test
-    fun `insertEveryNth keeps the first listings and goes on counting places after them`() {
-        val feed = listOf("1", "2", "3", "4", "5")
-        fun mixed(kept: Int) = feeds.insertEveryNth(feed, listOf("a", "2", "b", "c"), 2, kept) { it }
-        assertEquals(listOf("1", "a", "2", "b", "3", "c", "4", "5"), mixed(0))
-        assertEquals(listOf("1", "2", "3", "a", "4", "b", "5"), mixed(3))
-        assertEquals(feed, mixed(5))
+    fun `insertShuffled shuffles, then inserts`() {
+        val out = feeds.insertShuffled(listOf("1", "2", "3"), listOf("a", "b", "c"), 2, { 0.0 }) { it }
+        assertEquals(listOf("1", "b", "2", "c", "3"), out)
+    }
+
+    @Test
+    fun `a light slice URL has the same guards as the slice's`() {
+        assertEquals(
+            "https://cache.sellwild.com/vehicles/examplecars/s/s-1-webp.json",
+            feeds.carSliceLightUrl("examplecars", "s-1"),
+        )
+        assertNull(feeds.carSliceLightUrl("Bad", "s-1"))
+        assertNull(feeds.carSliceLightUrl("examplecars", "../x"))
     }
 
     @Test

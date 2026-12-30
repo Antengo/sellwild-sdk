@@ -19,7 +19,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,6 +48,9 @@ class SellwildFeedViewSessionTest {
     @get:Rule
     val ads = AdNetworkRule()
 
+    /** The client's requests: in place, unless a test holds them. */
+    private val io = HeldDispatcher(holds = false)
+
     private lateinit var events: CapturedEvents
     private lateinit var activity: Activity
     private val calls = SellwildFeedViewTest.FeedEvents()
@@ -62,7 +64,7 @@ class SellwildFeedViewSessionTest {
         activity = newActivity()
         Locale.setDefault(Locale.US)
         SellwildFeedView.apiClient = { ctx ->
-            SellwildAPIClient(ctx, Dispatchers.Unconfined) { }.apply { delayMs = {} }
+            SellwildAPIClient(ctx, io) { }.apply { delayMs = noRetryWait }
         }
         FeedImages.io = Dispatchers.Unconfined
         FeedImages.fetch = { pixel() }
@@ -133,15 +135,6 @@ class SellwildFeedViewSessionTest {
 
     private fun SellwildFeedView.adRows(): List<Pair<ViewGroup, SellwildAdView>> =
         rows().mapNotNull { row -> row.adViews().singleOrNull()?.let { (row as ViewGroup) to it } }
-
-    /**
-     * Robolectric leaves a test activity's window GONE; a real one in front is VISIBLE.
-     * The viewable rule counts only while it is (spec section 6).
-     */
-    private fun foreground(view: View) {
-        val info = org.robolectric.util.ReflectionHelpers.getField<Any>(view, "mAttachInfo")
-        org.robolectric.util.ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE)
-    }
 
     private fun noFill(ad: SellwildAdView) = checkNotNull(ad.listener).onAdFailed(ad, "No fill.")
 
@@ -265,6 +258,8 @@ class SellwildFeedViewSessionTest {
         }
     }
 
+    private fun isCar(title: String): Boolean = title.startsWith("2019 Sedan") || title.startsWith("2018 Truck")
+
     private fun carFeed(vararg overrides: Pair<String, Any?>): SellwildFeedView {
         SellwildGeoStore.current = SellwildGeo(state = "TX")
         return feed(
@@ -280,11 +275,10 @@ class SellwildFeedViewSessionTest {
     @Test
     fun `house cards take an extra car no card shows, fetched once and shared by every empty slot`() {
         val feed = carFeed()
-        carStub(body(*(1..6).map { listing("l$it") }.toTypedArray())).use {
+        carStub(body(*(1..6).map { listing("l$it") }.toTypedArray())).use { stub ->
             feed.load()
             idle()
             show(feed)
-            foreground(feed)
             // The local cars draw their place on the price line, and no seller.
             val carRow = feed.rows().first { row -> row.texts().any { t -> t.startsWith("2019 Sedan") } }
             assertTrue(carRow.texts().toString(), carRow.texts().any { t -> t.contains("Austin, TX") })
@@ -292,33 +286,43 @@ class SellwildFeedViewSessionTest {
             val (firstRow, firstAd) = feed.adRows()[0]
             val (secondRow, secondAd) = feed.adRows()[1]
             // Two slots empty before the extra files are in: one fetch, both wait for it.
+            io.holds = true
             noFill(firstAd)
             noFill(secondAd)
             idle()
-            val first = firstRow.texts()
-            val second = secondRow.texts()
-            assertTrue(first.toString(), first.any { t -> t.startsWith("2019 Sedan") || t.startsWith("2018 Truck") })
-            assertTrue(second.toString(), second.any { t -> t.startsWith("2019 Sedan") || t.startsWith("2018 Truck") })
-            assertFalse("$first $second", first.first() == second.first())
+            assertEquals(listOf(View.VISIBLE, View.VISIBLE), listOf(firstAd.visibility, secondAd.visibility))
+            io.holds = false
+            val asked = stub.requests.size
+            io.runAll()
+            idle()
+            assertEquals("the two extra files, once each", 2, stub.requests.size - asked)
+            val first = firstRow.texts().first()
+            val second = secondRow.texts().first()
+            assertTrue("$first, $second", listOf(first, second).all(::isCar))
+            assertNotEquals(first, second)
 
             // The extra files are in: a third empty slot takes a car at once.
             val (thirdRow, thirdAd) = feed.adRows()[2]
             noFill(thirdAd)
             val third = thirdRow.texts().first()
-            assertTrue(third, third.startsWith("2019 Sedan") || third.startsWith("2018 Truck"))
-            // Each new empty slot takes a car no card shows, until none is left: then the feed's own pick.
+            assertTrue(third, isCar(third) && third != first && third != second)
+            // It has picked: an empty answer later shows the same car.
             noFill(thirdAd)
-            noFill(thirdAd)
-            assertTrue(thirdRow.texts().toString(), thirdRow.texts().first().startsWith("Item l"))
+            assertEquals(third, thirdRow.texts().first())
             // The 1.5 s wait ends with every slot settled already.
             idleFor(2_000)
             assertEquals(View.GONE, firstAd.visibility)
+            assertEquals("the extras are asked for once", 2, stub.requests.size - asked)
 
-            // A reload rebinds the rows: a house card keeps its car.
+            // A reload is a new load: its slots are empty still, and pick again.
             feed.load()
             idle()
             idleFor(50)
-            assertEquals(first.first(), firstRow.texts().first())
+            val shown = feed.adRows().map { (row, ad) ->
+                assertEquals(View.GONE, ad.visibility)
+                row.texts().first()
+            }
+            assertEquals("no two alike", 3, shown.toSet().size)
             feed.dispatchWindowVisibilityChanged(View.GONE)
         }
         // The first load's cars and its house cards were seen.
@@ -335,9 +339,11 @@ class SellwildFeedViewSessionTest {
             idle()
             show(feed)
             val (_, ad) = feed.adRows()[0]
+            io.holds = true
             noFill(ad)
             // The render retry fills before the extra cars are in.
             checkNotNull(ad.listener).onAdLoaded(ad)
+            io.runAll()
             idle()
             idleFor(2_000)
             assertEquals(View.VISIBLE, ad.visibility)
@@ -353,8 +359,10 @@ class SellwildFeedViewSessionTest {
             idle()
             show(feed)
             val (_, ad) = feed.adRows()[0]
+            io.holds = true
             noFill(ad)
             noFill(ad)
+            io.runAll()
             idle()
             idleFor(2_000)
             assertEquals(View.GONE, ad.visibility)

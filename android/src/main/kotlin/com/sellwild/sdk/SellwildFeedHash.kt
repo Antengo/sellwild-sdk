@@ -119,17 +119,18 @@ internal object SellwildJs {
         else -> null
     }
 
-    /** On/off settings: booleans, numbers, or text such as `on` / `off`. Anything else is [default]. */
-    @Suppress("ReturnCount") // one return per JSON type, as the web reads
-    fun flag(raw: Any?, default: Boolean): Boolean {
-        if (isNull(raw) || raw == "") return default
-        if (raw is Boolean) return raw
-        if (raw is Number) return raw.toDouble() != 0.0
-        return when (raw.toString().trim().lowercase()) {
-            "0", "false", "no", "off" -> false
-            "1", "true", "yes", "on" -> true
-            else -> default
-        }
+    private val OFF_WORDS = setOf("false", "0", "no", "off")
+
+    /**
+     * A remote on/off value (a Switch, spec words 4): text is on unless it is empty or
+     * `false`, `0`, `no` or `off` (any case, trimmed); anything else is its truthiness.
+     */
+    fun envFlag(v: Any?): Boolean = when {
+        isNull(v) -> false
+        v is Boolean -> v
+        v is Number -> !v.toDouble().isNaN() && v.toDouble() != 0.0
+        v is String -> v.isNotEmpty() && v.trim().lowercase() !in OFF_WORDS
+        else -> true
     }
 
     /** A JSON value from text, or null when it is not JSON. */

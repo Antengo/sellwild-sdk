@@ -1,5 +1,5 @@
 {
-  "description": "Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body; when truncated is true the committed file has its base64 images cut to a 16-character stub; when redacted is true, names, ids, titles, sellers and links were replaced with made-up ones. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.",
+  "description": "Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body (a redacted sample has neither); when truncated is true the committed file has its base64 images cut to a 16-character stub; when redacted is true, names, ids, titles, sellers and links were replaced with made-up ones. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.",
   "samples": [
     {
       "file": "app-config/acme_acme-acme.json",
@@ -7,12 +7,10 @@
       "method": null,
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "d8f0130fbfdbdf895abfa9846081b326ce240736efd9163d72677729356fa85d",
-      "bytes": 3312,
       "truncated": false,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "app-config/antengo_antengo-sellwild-tv.json",
@@ -31,8 +29,6 @@
       "method": null,
       "status": 403,
       "fetchedAt": "2026-09-23",
-      "sha256": "cf00d48ba4c14836f712aaa4dbdbaf78340840ed4f4034ba163a1772f1fde068",
-      "bytes": 263,
       "truncated": false,
       "refreshable": false,
       "note": "Missing config: S3 answers 403 AccessDenied XML, not 404.",
@@ -44,8 +40,6 @@
       "method": null,
       "status": 403,
       "fetchedAt": "2026-09-23",
-      "sha256": "d65e3544d276bf0cc2acb07f73ad0f5021442441e97d5c4dfa5b03346d2113b0",
-      "bytes": 243,
       "truncated": false,
       "refreshable": false,
       "note": "Missing config: S3 answers 403 AccessDenied XML, not 404.",
@@ -57,8 +51,6 @@
       "method": null,
       "status": null,
       "fetchedAt": "2026-09-23",
-      "sha256": "cd2c9c5d3f996501373eb31bf43a4a4c24a11c5fa282dd358681ff0a1ac12a06",
-      "bytes": 3691,
       "truncated": false,
       "refreshable": false,
       "source": "sellwild-widget scripts/escompile.mjs buildApp() run in memory on one partner app config at HEAD",
@@ -84,12 +76,10 @@
       "method": "GET",
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "8808a7510642727b3659811cb7e208b2f3d63704409680374a84e7cdb5474d4e",
-      "bytes": 127336,
       "truncated": true,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/listings-img-data-sm.headers.txt",
@@ -109,12 +99,10 @@
       "method": null,
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "8357411a7aaf9162b71749e9fc6d31b8c39209c90aaaa351e73e282d53d33160",
-      "bytes": 83527,
       "truncated": true,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/listings-img-data-sm-avif-acme.headers.txt",
@@ -122,13 +110,11 @@
       "method": null,
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "2021052ddd50135c6f4cad48c5d5a4264608dc25bd566757354ee2b5f954f6da",
-      "bytes": 552,
       "truncated": false,
       "refreshable": false,
       "kind": "headers",
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/deals.json",
@@ -136,12 +122,10 @@
       "method": null,
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "4ba8d68bc3877919a6df4d991042de82ab007b48098e1cfe4c29cb8e9230e0cb",
-      "bytes": 2935,
       "truncated": false,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/listings-sm.json",
@@ -149,12 +133,10 @@
       "method": "GET",
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "e375b3596418a654f5e950ce52a5f23c935c2ea6b336b5acba5967bb26fced9c",
-      "bytes": 4072,
       "truncated": false,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "listings-response/s3-sellwild-cache-listings-sm.json",
@@ -162,11 +144,9 @@
       "method": "GET",
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "e375b3596418a654f5e950ce52a5f23c935c2ea6b336b5acba5967bb26fced9c",
-      "bytes": 4072,
       "truncated": false,
       "refreshable": false,
-      "note": "Legacy web-only S3 cache (host is outside the refresh allowlist). The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit.",
+      "note": "Legacy web-only S3 cache (host is outside the refresh allowlist). The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit.",
       "redacted": true
     },
     {
@@ -175,12 +155,10 @@
       "method": "GET",
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "a3c3813d8d4ddf73af4ffdbeca27b09b478744179db29c0cd3f4fbfde6970900",
-      "bytes": 7846,
       "truncated": false,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "localized-listings-response/sports-img-data-sm-webp-ga.json",
@@ -188,12 +166,10 @@
       "method": "GET",
       "status": 200,
       "fetchedAt": "2026-09-23",
-      "sha256": "268115ae09395d22b832f8263c34457d33f2d90da42d874fa048ed300745399a",
-      "bytes": 7080,
       "truncated": false,
       "refreshable": false,
       "redacted": true,
-      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit."
+      "note": "The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit."
     },
     {
       "file": "localized-listings-response/sports-img-data-sm-webp-zz.403.xml",

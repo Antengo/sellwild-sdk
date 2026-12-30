@@ -26,7 +26,7 @@ enum SellwildTiming {
             },
             now: { SellwildAPIClient.shared.eventClock.now() },
             uid: { SellwildSession.shared.uid },
-            monotonic: { ProcessInfo.processInfo.systemUptime }
+            monotonic: { SellwildClock.uptime() }
         )
     }
 
@@ -59,10 +59,10 @@ enum SellwildTiming {
         let (remote, deps) = locked { (remoteValues, dependencies) }
         if let budget = SellwildTimingCore.budgetFor(step, remote: remote), ms > Double(budget),
            let code = SellwildTimingCore.slowCodes[step].flatMap(SellwildFailureCode.init(rawValue:)) {
-            let rounded = Int(ms.rounded(.toNearestOrAwayFromZero))
+            // No number in the message: repeats of one step are one failure (FAILURES.md 18.1.4).
             SellwildFailures.log(code: code, component: component(of: step), severity: .warn,
-                                 message: "\(step) took \(rounded) ms", zoneId: zoneId,
-                                 context: ["ms": rounded, "budgetMs": budget])
+                                 message: "\(step) was over its budget", zoneId: zoneId,
+                                 context: ["ms": ms.rounded(.toNearestOrAwayFromZero), "budgetMs": budget])
         }
         let failures = SellwildFailures.context
         let context = SellwildTimingCore.Context(

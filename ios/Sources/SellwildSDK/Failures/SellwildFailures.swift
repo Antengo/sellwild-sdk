@@ -186,13 +186,12 @@ public enum SellwildFailures {
         zoneId: String? = nil,
         context callContext: [String: Any]? = nil
     ) {
-        let deps = locked { dependencies }
+        let symbols = locked { dependencies }.callStack
         record(SellwildFailuresCore.Input(
             code: code.rawValue, component: component.rawValue, severity: severity.rawValue,
             errName: error.map(errorName), errMessage: capInput(error?.localizedDescription),
-            message: capInput(message), stack: callerStack(deps.callStack()), httpStatus: httpStatus, url: url,
-            zoneId: zoneId, context: callContext
-        ))
+            message: capInput(message), httpStatus: httpStatus, url: url, zoneId: zoneId, context: callContext
+        ), stack: { callerStack(symbols()) })
     }
 
     /// `log` with a stack the SDK already has (from an OS report such as a
@@ -203,12 +202,13 @@ public enum SellwildFailures {
                           context callContext: [String: Any]? = nil) {
         record(SellwildFailuresCore.Input(
             code: code.rawValue, component: component.rawValue, severity: severity.rawValue,
-            message: capInput(message), stack: stack.map { SellwildFailuresCore.capInput($0, max: stackInputMax) },
-            context: callContext
-        ))
+            message: capInput(message), context: callContext
+        ), stack: { capInput(stack, max: stackInputMax) })
     }
 
-    private static func record(_ input: SellwildFailuresCore.Input) {
+    /// `stack` is asked for only when the failure is sent: reading one takes
+    /// milliseconds, and a failure in a loop is mostly dropped.
+    private static func record(_ input: SellwildFailuresCore.Input, stack: () -> String?) {
         // A nested call from inside log (a sink that fails and reports it)
         // returns at once instead of recursing.
         let thread = Thread.current.threadDictionary
@@ -220,13 +220,21 @@ public enum SellwildFailures {
         do {
             let uid = deps.uid()
             let now = deps.now()
-            let decision: SellwildFailuresCore.Decision = locked {
-                let decision = SellwildFailuresCore.decide(state: state, input: input, context: context.core, uid: uid, now: now)
+            let decide = { (state: SellwildFailuresCore.State, input: SellwildFailuresCore.Input) in
+                SellwildFailuresCore.decide(state: state, input: input, context: context.core, uid: uid, now: now)
+            }
+            let (before, decision) = locked { () -> (SellwildFailuresCore.State, SellwildFailuresCore.Decision) in
+                let before = state
+                let decision = decide(before, input)
                 state = decision.state
-                return decision
+                return (before, decision)
             }
             if context.debug { deps.echo(SellwildFailuresCore.echoLine(input: input, decision: decision)) }
-            if let event = decision.event {
+            if decision.event != nil {
+                // The same decision, now with its stack.
+                var whole = input
+                whole.stack = stack()
+                guard let event = decide(before, whole).event else { return }
                 try deps.push(event)
                 if decision.flushNow { try deps.flush() }
             }

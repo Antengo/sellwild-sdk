@@ -131,47 +131,48 @@ private fun AndroidMdMarketplaceScreen(config: SellwildConfig) {
 // android.md "Banners"
 private class AndroidMdArticleActivity : AppCompatActivity() {
 
-    private lateinit var adView: SellwildAdView
+    // Null until the config is here and setup() has run.
+    private var adView: SellwildAdView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = FrameLayout(this)
         setContentView(container)
 
-        adView = SellwildAdView(this)
-        adView.listener = object : SellwildAdView.Listener {
-            override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
-                Log.d("Sellwild", "Ad rendered in zone $zoneId")
-            }
-
-            override fun onAdFailed(adView: SellwildAdView, message: String) {
-                Log.d("Sellwild", "No ad: $message")
-            }
-        }
-        container.addView(adView)
-
         lifecycleScope.launch {
             val config = SellwildSDK.configure(
                 partnerCode = "YOUR_PARTNER_CODE",
                 slug = "YOUR_APP_SLUG",
             )
-            adView.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
-            adView.load()
+            val banner = SellwildAdView(this@AndroidMdArticleActivity)
+            banner.listener = object : SellwildAdView.Listener {
+                override fun onAdImpression(adView: SellwildAdView, zoneId: String) {
+                    Log.d("Sellwild", "Ad rendered in zone $zoneId")
+                }
+
+                override fun onAdFailed(adView: SellwildAdView, message: String) {
+                    Log.d("Sellwild", "No ad: $message")
+                }
+            }
+            container.addView(banner)
+            banner.setup(config, AdSize.MREC_300x250, zoneId = "YOUR_ZONE_ID")
+            banner.load()
+            adView = banner
         }
     }
 
     override fun onResume() {
         super.onResume()
-        adView.resume()
+        adView?.resume()
     }
 
     override fun onPause() {
-        adView.pause()
+        adView?.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        adView.destroy()
+        adView?.destroy()
         super.onDestroy()
     }
 }

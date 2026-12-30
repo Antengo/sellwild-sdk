@@ -92,6 +92,10 @@ class FeedScheduleTest {
 
         assertEquals("l2", FeedSchedule.houseListing(pool, rows, position = 2)?.id)
         assertEquals("l3", FeedSchedule.houseListing(pool, rows, position = 3)?.id)
+        fun beside(position: Int, vararg taken: String) =
+            FeedSchedule.houseListing(pool, rows, position, taken.toSet())?.id
+        assertEquals("not another house card's", "l3", beside(2, "l2"))
+        assertEquals("unless every one is", "l2", beside(4, "l2", "l3"))
         assertNull(FeedSchedule.houseListing(emptyList(), rows, position = 2))
     }
 

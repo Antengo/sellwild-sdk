@@ -67,7 +67,7 @@ class SellwildHouseAdImageTest {
     /** Loads [url] and delivers the main-thread callback. */
     private fun load(url: String): Bitmap? {
         results.clear()
-        SellwildHouseAd.loadImage(context, url) { results += it }
+        SellwildHouseAd.loadImage(context, url, 300, 250) { results += it }
         shadowOf(Looper.getMainLooper()).idle()
         return results.single()
     }
@@ -80,7 +80,7 @@ class SellwildHouseAdImageTest {
 
         assertNotNull(bitmap)
         SellwildHouseAd.runner = { throw AssertionError("a memory hit must not load") }
-        SellwildHouseAd.loadImage(context, dataPhoto) { results += it }
+        SellwildHouseAd.loadImage(context, dataPhoto, 300, 250) { results += it }
         assertSame("delivered at once from memory", bitmap, results.last())
         assertFalse(cacheDir.exists() && cacheDir.list()!!.isNotEmpty())
         assertEquals(emptyList<String>(), events.codes)
@@ -121,7 +121,10 @@ class SellwildHouseAdImageTest {
         val tail = listOf("", "AA==", "AAA=")[max % 3]
         val exact = dataPhoto.substringBefore(',') + "," + "A".repeat(max / 3 * 4) + tail
         val decoded = CopyOnWriteArrayList<Int>()
-        SellwildHouseAd.decode = { bytes -> decoded += bytes.size; Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
+        SellwildHouseAd.decode = { photo ->
+            decoded += photo.bytes.size
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
 
         assertNotNull(load(exact))
 
@@ -172,7 +175,10 @@ class SellwildHouseAdImageTest {
         val max = SellwildSafeUrl.MAX_IMAGE_BYTES
         val decoded = CopyOnWriteArrayList<Int>()
         SellwildHouseAd.download = { ByteArray(max) }
-        SellwildHouseAd.decode = { bytes -> decoded += bytes.size; Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
+        SellwildHouseAd.decode = { photo ->
+            decoded += photo.bytes.size
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
 
         assertNotNull(load(photoUrl))
 
@@ -240,6 +246,99 @@ class SellwildHouseAdImageTest {
     }
 
     @Test
+    fun `a photo too big for memory is house image invalid, and nothing is thrown`() {
+        SellwildHouseAd.decode = { throw OutOfMemoryError("Failed to allocate") }
+        SellwildHouseAd.download = { ByteArray(4) }
+
+        assertNull(load(photoUrl))
+
+        val attributes = events.attributes(SellwildFailureCode.HOUSE_IMAGE_INVALID)
+        assertEquals("OutOfMemoryError", attributes.getString("errName"))
+        assertEquals("antengo-listings.s3.us-west-2.amazonaws.com", attributes.getString("host"))
+    }
+
+    @Test
+    fun `an inline photo too big for memory is house image invalid, with no host`() {
+        SellwildHouseAd.decode = { throw OutOfMemoryError("Failed to allocate") }
+
+        assertNull(load(dataPhoto))
+
+        val attributes = events.attributes(SellwildFailureCode.HOUSE_IMAGE_INVALID)
+        assertEquals("OutOfMemoryError", attributes.getString("errName"))
+        assertFalse(attributes.has("host"))
+    }
+
+    @Test
+    fun `memory that runs out on the way to the decoder is house image invalid too`() {
+        io.mockk.mockkObject(HouseImages)
+        try {
+            io.mockk.every { HouseImages.source(any()) } throws OutOfMemoryError("Failed to allocate")
+
+            assertNull(load(photoUrl))
+        } finally {
+            io.mockk.unmockkObject(HouseImages)
+        }
+
+        val attributes = events.attributes(SellwildFailureCode.HOUSE_IMAGE_INVALID)
+        assertEquals("OutOfMemoryError", attributes.getString("errName"))
+    }
+
+    @Test
+    fun `base64 text too big for memory is house image invalid, not a crash of its thread`() {
+        io.mockk.mockkStatic(android.util.Base64::class)
+        try {
+            io.mockk.every { android.util.Base64.decode(any<String>(), any()) } throws OutOfMemoryError("too big")
+
+            assertNull(load(dataPhoto))
+        } finally {
+            io.mockk.unmockkStatic(android.util.Base64::class)
+        }
+
+        val attributes = events.attributes(SellwildFailureCode.HOUSE_IMAGE_INVALID)
+        assertEquals("OutOfMemoryError", attributes.getString("errName"))
+    }
+
+    @Test
+    fun `no thread to load on is house image invalid, and the caller hears of it`() {
+        SellwildHouseAd.runner = { throw OutOfMemoryError("unable to create new native thread") }
+
+        assertNull(load(photoUrl))
+
+        events.single(SellwildFailureCode.HOUSE_IMAGE_INVALID)
+    }
+
+    @Test
+    fun `a photo is decoded at the size it is drawn, and kept once per size`() {
+        val asked = mutableListOf<Pair<Int, Int>>()
+        SellwildHouseAd.decode = { photo ->
+            asked += photo.widthPx to photo.heightPx
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+        fun show(width: Int, height: Int) =
+            SellwildHouseAd.loadImage(context, dataPhoto, width, height) { results += it }
+
+        show(300, 250)
+        show(300, 250)
+        show(600, 500)
+
+        assertEquals(listOf(300 to 250, 600 to 500), asked)
+    }
+
+    @Test
+    fun `a big photo is read in a smaller size that still fills its slot`() {
+        val png = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(1200, 1000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        SellwildHouseAd.download = { png }
+
+        SellwildHouseAd.loadImage(context, photoUrl, 300, 250) { results += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        val bitmap = checkNotNull(results.single())
+
+        assertEquals(300 to 250, bitmap.width to bitmap.height)
+    }
+
+    @Test
     fun `a disk cache entry that cannot be read is house image invalid`() {
         assertTrue(diskFile(photoUrl).mkdirs())
 
@@ -256,7 +355,7 @@ class SellwildHouseAdImageTest {
         val mainThread = Looper.getMainLooper().thread
         val threads = CopyOnWriteArrayList<Thread>()
 
-        SellwildHouseAd.loadImage(context, dataPhoto) { results += it; threads += Thread.currentThread() }
+        SellwildHouseAd.loadImage(context, dataPhoto, 300, 250) { results += it; threads += Thread.currentThread() }
         val deadline = System.currentTimeMillis() + 10_000
         while (results.isEmpty() && System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()

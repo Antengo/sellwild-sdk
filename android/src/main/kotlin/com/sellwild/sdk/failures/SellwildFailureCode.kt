@@ -66,7 +66,7 @@ object SellwildFailureCode {
     /** The Prebid rendering banner failed to load an ad for a reason other than no-fill. */
     const val AD_PREBID_RENDER_EXCEPTION = "ad.prebid_render.exception"
 
-    /** The ad view was loaded or resumed before setup(). */
+    /** The ad view was loaded before setup(). */
     const val AD_SETUP_MISSING = "ad.setup.missing"
 
     /** An ad placement needs a zone id and none was given, so the auction is skipped. */

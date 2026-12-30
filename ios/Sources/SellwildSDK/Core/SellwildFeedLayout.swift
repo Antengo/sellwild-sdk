@@ -21,6 +21,11 @@ enum SellwildFeedLayout {
         case directAd(zoneId: String)
         case banner(zoneId: String)
 
+        var isListing: Bool {
+            if case .listing = self { return true }
+            return false
+        }
+
         /// The zone of an ad row; nil for any other row.
         var adZoneId: String? {
             switch self {
@@ -77,23 +82,34 @@ enum SellwildFeedLayout {
 
     /// The header, then one row per token while tokens last. `placeholders`:
     /// a stand-in for every listing card, whatever `listings` holds.
+    ///
+    /// `kept` are the first rows of this schedule as the reader has seen them,
+    /// header included: they come out the same, a listing slot that was empty
+    /// among them stays empty, and `listings` (which starts with their
+    /// listings) fills the slots below.
     static func build(schedule: String, listings: [SellwildListing], adZones: [String], bannerZone: String,
-                      placeholders: Bool = false) -> Layout {
+                      placeholders: Bool = false, kept: [Row] = []) -> Layout {
         var rows: [Row] = [.header]
         var skipped: [Skip] = []
+        var keptLeft = kept.dropFirst()
         let cards = placeholders
             ? AnyIterator((0...).lazy.map(Row.placeholder).makeIterator())
-            : AnyIterator(listings.lazy.map(Row.listing).makeIterator())
+            : AnyIterator(listings.dropFirst(kept.filter(\.isListing).count).lazy.map(Row.listing).makeIterator())
         var adIndex = 0
         for token in schedule.uppercased() {
             switch token {
             case "L":
-                if let card = cards.next() { rows.append(card) }
+                if let next = keptLeft.first {
+                    if next.isListing { rows.append(keptLeft.removeFirst()) }
+                } else if let card = cards.next() {
+                    rows.append(card)
+                }
             case "G", "D":
                 guard let zone = pickZone(adZones, index: adIndex) else {
                     skipped.append(.noAdZone)
                     continue
                 }
+                _ = keptLeft.popFirst()
                 rows.append(token == "G" ? .gamAd(zoneId: zone) : .directAd(zoneId: zone))
                 adIndex += 1
             case "B":
@@ -101,6 +117,7 @@ enum SellwildFeedLayout {
                     skipped.append(.noBannerZone)
                     continue
                 }
+                _ = keptLeft.popFirst()
                 rows.append(.banner(zoneId: bannerZone))
             default:
                 skipped.append(.unknownToken(token))

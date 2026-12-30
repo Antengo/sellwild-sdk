@@ -33,7 +33,9 @@ class SellwildFeedSessionTest {
         remote: String = ExampleLinkRules.remote(),
         reads: Map<SellwildLocalKind, String> =
             mapOf(SellwildLocalKind.CARS to "ok", SellwildLocalKind.LOCAL to "mto"),
+        code: String = "examplepub",
     ) {
+        val reads = SellwildSliceReads().also { for ((kind, why) in reads) it.note(kind, why) }
         val store = MapStore()
         val sink = ListSink()
         val steps = SellwildSliceSteps(store)
@@ -42,18 +44,17 @@ class SellwildFeedSessionTest {
             tag(listOf(sports1), SellwildLocalKind.LOCAL, "sports-tx-1")
         }
         val load = SellwildFeedLoad(
-            listings = listOf(feed1, slice1, car1, sports1),
+            cards = listOf(feed1, slice1, car1, sports1),
             feedUrl = feedUrl,
             tag = tag,
             localTags = tags,
             sliceOfListing = mapOf("10" to "s-a1"),
-            sliceReads = reads,
+            sliceReads = this.reads,
             hasCarLanes = hasCarLanes,
-            moreCars = null,
         )
         val config =
             SellwildConfig(
-                partnerCode = "examplepub",
+                partnerCode = code,
                 listingsUrl = feedUrl,
                 slug = "examplepub-app",
                 remoteJson = remote
@@ -135,7 +136,7 @@ class SellwildFeedSessionTest {
     @Test
     fun `a refused link is reported and opens the product page`() {
         val r = Rig()
-        val url = r.session.tap(listing("9", url = "javascript:alert(1)"))
+        val url = r.session.tap(listing("9", url = "javascript:alert(1)"))!!
         assertTrue(url.startsWith("https://sellwild.com/product/9?"))
         assertTrue(url.endsWith("&sw_wuid=$uid"))
         assertEquals(1, r.sink.failures(SellwildListingLinks.INVALID).size)
@@ -178,63 +179,74 @@ class SellwildFeedSessionTest {
 
     @Test
     fun `local files that answer later join the same load's counts`() {
-        val r = Rig(tag = SellwildFeedTag.fallback("examplepub"), reads = emptyMap())
+        val r = Rig(reads = emptyMap())
         r.session.cardViewable(feed1)
         r.session.tap(feed1)
-        assertEquals("fallback", r.sink.sent.single().attributes["swr"])
-        val whole = Rig()
+        val slices = r.session.exposure.attributes()
+        assertNull(slices["pf_cr"])
 
-        r.session.mixIn(whole.load)
-        r.session.cardDrawn(car1.also { whole.tags.tag(listOf(it), SellwildLocalKind.CARS, "examplecars-tx-a") })
+        // The loader notes why, tags the cars and mixes them in while the first cards are up.
+        r.reads.note(SellwildLocalKind.CARS, "ok")
+        r.session.mixIn(r.load.showing(listOf(feed1, car1, slice1)))
         r.session.cardViewable(car1)
-        r.session.cardViewable(slice1)
         r.session.finish()
 
         val sent = r.sink.sent.single { it.event == "feedView" }.attributes
-        assertEquals("s-a1", sent["pf_fr"])
+        assertEquals("the load has one tag", "s-a1", sent["pf_fr"])
         assertEquals("the tap before it still counts", "1", sent["pf_fk"])
         assertEquals("ok", sent["pf_cr"])
         assertEquals("examplecars-tx-a", sent["pf_cf"])
         assertEquals("1", sent["pf_cs"])
     }
 
-    /** A slices reader whose slices came after the first cards. */
-    private fun lateSlices(): Rig = Rig(tag = SellwildFeedTag.fallback("examplepub"), reads = emptyMap()).also {
-        it.session.mixIn(Rig(reads = emptyMap()).load)
+    @Test
+    fun `a reader who leaves before the mix still says why, as far as it is known`() {
+        val r = Rig(reads = emptyMap())
+        r.session.cardViewable(feed1)
+        r.reads.note(SellwildLocalKind.CARS, "mto")
+        r.session.leave()
+        assertEquals("mto", r.sink.sent.single().attributes["pf_cr"])
     }
 
     @Test
-    fun `slices that answer later are credited from their first card seen`() {
-        val r = lateSlices()
-        r.session.cardDrawn(slice1)
-        r.session.cardViewable(feed1)
-        r.session.tap(feed1)
-        assertEquals("drawn is not seen", "fallback", r.sink.sent.single().attributes["swr"])
-        assertEquals("fallback", r.session.exposure.attributes()["pf_fr"])
-
+    fun `pf_ids names the listings seen, in order, once each, without the house cards`() {
+        val r = Rig()
         r.session.cardViewable(slice1)
-
-        assertEquals("s-a1", r.session.exposure.attributes()["pf_fr"])
+        r.session.cardViewable(listing("77"), inHouseCard = true)
         r.session.cardViewable(feed1)
-        r.session.tap(feed1)
-        assertEquals("the feed file's own card", "fallback", r.sink.sent.last().attributes["swr"])
-        assertEquals("the slice was seen all the same", "s-a1", r.session.exposure.attributes()["pf_fr"])
-        r.session.tap(slice1)
-        assertEquals("s-a1", r.sink.sent.last().attributes["swr"])
+        r.session.cardViewable(slice1)
+        r.session.cardViewable(car1)
+        assertEquals("a car's id here is not a number", "10,1", r.session.exposure.attributes()["pf_ids"])
     }
 
     @Test
-    fun `a tap on a card of a late slice is the slice's, even before the card counts as seen`() {
-        val r = lateSlices()
-        val sliceTag = SellwildFeedHash.feedTag("slices", "s-a1", "r1")
-        assertTrue(r.session.urlFor(slice1).contains("&sw=$sliceTag&"))
-        assertFalse(r.session.urlFor(feed1).contains("&sw=$sliceTag&"))
+    fun `a listing with nothing to open counts its tap and opens nothing`() {
+        val r = Rig()
+        val bare = listing("")
+        assertNull(r.session.tap(bare))
+        r.session.cardViewable(feed1)
+        assertEquals("1", r.session.exposure.attributes()["pf_fk"])
+        assertTrue("no id, no click event", r.sink.sent.isEmpty())
+    }
 
-        val opened = r.session.tap(slice1)
+    @Test
+    fun `a tapped or viewable car counts for its file with no draw before it`() {
+        val r = Rig()
+        r.session.tap(car1)
+        r.session.cardViewable(sports1)
+        val a = r.session.exposure.attributes()
+        assertEquals("1", a["pf_ck"])
+        assertEquals("1", a["pf_ls"])
+    }
 
-        assertTrue(opened, opened.contains("&sw=$sliceTag&"))
-        assertEquals("s-a1", r.sink.sent.single().attributes["swr"])
-        assertEquals("s-a1", r.session.exposure.tag?.swr)
+    @Test
+    fun `clicks and links carry the partner code in lower case`() {
+        val r = Rig(code = " ExamplePub ")
+        assertTrue(
+            r.session.urlFor(feed1).startsWith("https://sellwild.com/product/1?p=examplepub&utm_source=examplepub&")
+        )
+        r.session.tap(feed1)
+        assertEquals("examplepub", r.sink.sent.single().attributes["code"])
     }
 
     @Test

@@ -8,9 +8,12 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.ProtocolException
+import java.net.SocketException
 import java.net.URL
 import java.net.URLConnection
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.function.Function
 
 /**
@@ -34,8 +37,12 @@ class HttpStub private constructor(private val respond: (URL) -> StubResponse?) 
     private val sent = CopyOnWriteArrayList<CapturedRequest>()
     private val drainedUrls = CopyOnWriteArrayList<URL>()
     private val opener = Function<URL, URLConnection?> { url ->
-        respond(url)?.let { StubConnection(url, it, sent::add, drainedUrls::add) }
+        respond(url)?.let { StubConnection(url, it, sent::add, drainedUrls::add, dropped::countDown) }
     }
+    private val dropped = CountDownLatch(1)
+
+    /** Waits until the code drops a connection (disconnect). False when it does not within 10 s. */
+    fun awaitDropped(): Boolean = dropped.await(10, TimeUnit.SECONDS)
 
     /** Requests sent so far, oldest first. A request is sent once it connects or its response is read. */
     val requests: List<CapturedRequest> get() = sent.toList()
@@ -63,6 +70,8 @@ data class StubResponse(
     val status: Int = 200,
     val body: String = "",
     val headers: Map<String, String> = emptyMap(),
+    /** The host hangs: the response is never there, and reading it ends when the connection is dropped. */
+    val hangs: Boolean = false,
 )
 
 /** One request an [HttpStub] answered. [headers] are the request properties the code set. */
@@ -87,7 +96,9 @@ private class StubConnection(
     private val response: StubResponse,
     private val onSend: (CapturedRequest) -> Unit,
     private val onDrained: (URL) -> Unit,
+    private val onDropped: () -> Unit,
 ) : HttpURLConnection(url) {
+    private val dropped = CountDownLatch(1)
     private val output = ByteArrayOutputStream()
     private val body = response.body.toByteArray(Charsets.UTF_8)
 
@@ -98,7 +109,10 @@ private class StubConnection(
         onSend(CapturedRequest(url, method, headers, output.toByteArray()))
     }
 
-    override fun disconnect() = Unit
+    override fun disconnect() {
+        dropped.countDown()
+        onDropped()
+    }
 
     override fun usingProxy(): Boolean = false
 
@@ -113,6 +127,10 @@ private class StubConnection(
 
     override fun getResponseCode(): Int {
         connect()
+        if (response.hangs) {
+            dropped.await(10, TimeUnit.SECONDS)
+            throw SocketException("Socket closed")
+        }
         return response.status
     }
 

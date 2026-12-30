@@ -10,7 +10,7 @@ This package provides the shared foundation used by [`@sellwild/react-native-sdk
 - **`configure()`** — Fetch the partner's remote config and build a full config (the 1.2.0+ entry point)
 - **`buildConfig()`** — Build a config from partial options with sensible defaults
 - **`fetchListings()`** — Fetch marketplace listings from the Sellwild API
-- **`loadSellwildFeed()`** — The listings feed as the web widget shows it (slices, local cars, sports listings from remote config), with a session for tap links (dealer and shop links follow the remote config's `linkRules`; with none they open as given), click / view / feedView events and the viewable rule (`spec/FEED-PARITY.md`)
+- **`loadSellwildFeed()`** — The listings feed as the web widget shows it (slices, local cars, sports listings from remote config). Draw `listings` at once, then the list `mixed` resolves to when it is not null: the same cards with the reader's local listings among them. It comes with a session for tap links (dealer and shop links follow the remote config's `linkRules`; with none they open as given), click / view / feedView events and the viewable rule (`spec/FEED-PARITY.md`)
 - **`fetchTagCacheListings()`** — Fetch listings by keyword tags
 - **`eventQueue`** / **`createEventQueue()`** — Analytics event batching and delivery
 - **`logFailure()`** / **`setFailureContext()`** — Failure reporting (see below)
@@ -22,7 +22,7 @@ This package provides the shared foundation used by [`@sellwild/react-native-sdk
 
 | Key | What it does | Default |
 |---|---|---|
-| `EVENTS_ENABLED` | Master switch for every event. `configure()` now passes it to `eventQueue.setEnabled()`, so `false` stops all event POSTs, failure reports included. | on |
+| `EVENTS_ENABLED` | Master switch for every event. `false` stops all event POSTs, failure reports included. An app's own `eventQueue.setEnabled(false)` is kept apart: events go out only when both are on, so no config turns them back on for a reader who opted out. | on |
 | `FAILURES_ENABLED` | Turns failure reports off without touching other events. A local `failuresEnabled` override wins. | on |
 | `FAILURES_SAMPLE_RATE` | Share of sessions that send failure reports, `0` to `1`. A number or decimal text; anything else counts as `1`. | `1` |
 

@@ -125,8 +125,7 @@ describe('useSellwildListings', () => {
     await flush()
 
     expect(probe.current()).toBe(before)
-    // Asking for the load sent the view. The late load's session is finished
-    // at once: no card was drawn, so nothing else.
+    // Asking for the load sent the view, and the load was dropped: nothing else.
     expect(sink.mock.calls.map(([e]) => (e as SdkEvent).event)).toEqual(['view'])
     expect(takeFailureEvents()).toEqual([])
   })
@@ -167,8 +166,8 @@ describe('useSellwildListings', () => {
     await flush()
     expect(probe.current()).toMatchObject({ loading: false, error: null })
     expect(probe.current().listings).toHaveLength(listingsResponse().result.rs.length)
-    // Core reports the old request's failure once; the hook adds nothing.
-    expect(takeFailureEvents().map((e) => e.action)).toEqual(['listings.fetch.http'])
+    // The old request was dropped, so its failure is nobody's news.
+    expect(takeFailureEvents()).toEqual([])
 
     act(() => probe.tree.unmount())
   })
@@ -577,6 +576,7 @@ describe('useSellwildListings: sessions, the background and later settings', () 
 
   it.each([
     ['slices', { SLICES: true }],
+    ['a share of the readers in the slices', { SLICES_SHARE: 50 }],
     ['sports', { LOCALIZED_LISTINGS: { baseUrl: 'https://cache.example.com/', urlTemplate: 'sports-img-data-sm-{state}.json', frequency: 10 } }],
     ['cars', { LOCAL_CAR_LANES: [{ lane: 'examplecars', percent: 10 }] }],
     ['link rules', { linkRules: appConfig({}, 'link-rules').linkRules }],
@@ -593,6 +593,44 @@ describe('useSellwildListings: sessions, the background and later settings', () 
     for (let i = 0; i < 3; i++) await probe.rerender(config(JSON.parse(JSON.stringify(remote)) as Record<string, unknown>))
     await flush()
     expect(net.calls()).toBe(2)
+    act(() => probe.tree.unmount())
+  })
+
+  it('a local localizedListings loads again when its content changes, and not for a copy', async () => {
+    const { probe, net } = await started()
+    const local = (frequency: number) => ({ ...config(), localizedListings: { baseUrl: 'https://cache.example.com/', urlTemplate: 'x-{state}.json', frequency } })
+    await probe.rerender(local(10))
+    await flush()
+    expect(net.calls()).toBe(2)
+    await probe.rerender(local(10))
+    await flush()
+    expect(net.calls()).toBe(2)
+    await probe.rerender(local(20))
+    await flush()
+    expect(net.calls()).toBe(3)
+    act(() => probe.tree.unmount())
+  })
+
+  it('a changed slug or bhTag is on the next link and click at once, with no new load, also when it changed while a load ran', async () => {
+    const sink = vi.fn<(e: SdkEvent) => void>()
+    const net = heldFetcher()
+    const shop: Loaded = { kind: 'body', text: JSON.stringify({ result: { rs: [{ id: '1', title: 'one', url: 'https://other.example/item/1' }] } }), headers: {} }
+    const withTag = (bhTag: string, slug: string, remote = {}) => ({ ...config(remote), bhTag, slug })
+    const probe = await mount(withTag('bh-1', 'app-1'), { sink, fetcher: net.fetcher })
+    await probe.rerender(withTag('bh-2', 'app-2'))
+    await net.answer(shop)
+    const [card] = probe.current().listings
+    expect(probe.current().urlFor(card)).toBe('https://other.example/item/1?tag=bh-2')
+
+    // A remote config that brought the tag is no reason to load either.
+    await probe.rerender(withTag('bh-3', 'app-3', { BH_TAG: 'bh-3' }))
+    await flush()
+    expect(probe.current().urlFor(card)).toBe('https://other.example/item/1?tag=bh-3')
+    expect(probe.current().session!.urlFor(card)).toBe('https://other.example/item/1?tag=bh-3')
+    probe.current().onListingTap(card)
+    const [click] = sink.mock.calls.map(([e]) => e).filter((e) => e.event === 'click')
+    expect(click.attributes?.widgetName).toBe('app-3')
+    expect(net.calls()).toBe(1)
     act(() => probe.tree.unmount())
   })
 
@@ -649,6 +687,156 @@ describe('useSellwildListings: sessions, the background and later settings', () 
     act(() => emitAppState('active'))
     expect(probe.current()).toMatchObject({ loading: true, session: null })
     act(() => probe.tree.unmount())
+  })
+
+  describe('the reader\'s local listings', () => {
+    const LANE = 'https://cache.sellwild.com/vehicles/examplecars'
+    const cars = { LOCAL_CAR_LANES: [{ lane: 'examplecars', percent: 50 }] }
+
+    /** A server whose answers wait for give(url); a request's abort is kept. */
+    function server() {
+      const waiting = new Map<string, (r: Loaded) => void>()
+      const aborted: string[] = []
+      const fetcher: core.FeedFetcher = (url, _ms, _noCache, signal) => {
+        signal?.addEventListener('abort', () => aborted.push(url))
+        return new Promise((resolve) => { waiting.set(url, resolve) })
+      }
+      const give = async (url: string, r: Loaded) => {
+        await act(() => Promise.resolve(waiting.get(url)!(r)))
+        await flush()
+      }
+      const giveCars = async (...ids: string[]) => {
+        await give(`${LANE}/states/tx.json`, { kind: 'body', text: JSON.stringify({ v: 1, lane: 'examplecars', state: 'tx', slices: ['car-a'] }), headers: {} })
+        await give(`${LANE}/s/car-a.json`, feed(...ids))
+      }
+      return { fetcher, give, giveCars, take: (url: string) => waiting.get(url)!, aborted }
+    }
+
+    async function withCars() {
+      const sink = vi.fn<(e: SdkEvent) => void>()
+      const net = server()
+      const probe = await mount({ ...config(cars), geo: { state: 'TX' } }, { sink, fetcher: net.fetcher })
+      const shown = () => probe.current().listings.map((l) => String(l.id))
+      const lists = () => new Set(probe.history.map((r) => r.listings)).size - 1
+      const feedViews = () => sink.mock.calls.map(([e]) => e).filter((e) => e.event === 'feedView')
+      return { probe, net, shown, lists, feedViews }
+    }
+
+    it('come in a second list, with every card the reader has seen in its place, and count once drawn', async () => {
+      fakeClock()
+      const { probe, net, shown, lists, feedViews } = await withCars()
+      await net.give(FEED, feed('1', '2', '3', '4'))
+      expect(probe.current().loading).toBe(false)
+      expect(shown()).toEqual(['1', '2', '3', '4'])
+      const list = flatList(probe)
+      list('1', '2')
+      await net.giveCars('c0', 'c1')
+      expect(shown()).toEqual(['1', '2', 'c0', 'c1', '3', '4'])
+      expect(lists()).toBe(2)
+      list('2', 'c0')
+      wait(1300)
+      expect(probe.current().session!.viewability.isViewable('c0')).toBe(true)
+      act(() => probe.tree.unmount())
+      expect(feedViews().map((e) => [e.attributes?.pf_cf, e.attributes?.pf_cs, e.attributes?.pf_ids])).toEqual([['car-a', '1', '2']])
+    })
+
+    it('are dropped with the list: after an unmount nothing is set, sent or still asked for', async () => {
+      const { probe, net, feedViews } = await withCars()
+      await net.give(FEED, feed('1', '2'))
+      const before = probe.current()
+      act(() => probe.tree.unmount())
+      expect(net.aborted).toEqual([`${LANE}/states/tx.json`])
+      net.take(`${LANE}/states/tx.json`)(gone)
+      await flush()
+      expect(probe.current()).toBe(before)
+      expect(feedViews()).toEqual([])
+    })
+
+    it('still come while a refresh runs, and never once the new load is shown', async () => {
+      const { probe, net, shown } = await withCars()
+      await net.give(FEED, feed('1', '2'))
+      await act(() => Promise.resolve(probe.current().refresh()))
+      await flush()
+      await net.giveCars('c0')
+      expect(shown()).toEqual(['1', 'c0', '2'])
+      expect(probe.current().loading).toBe(true)
+
+      await net.give(FEED, feed('7', '8'))
+      expect(shown()).toEqual(['7', '8'])
+      await act(() => Promise.resolve(probe.current().refresh()))
+      await flush()
+      const manifest = net.take(`${LANE}/states/tx.json`)
+      await net.give(FEED, feed('9'))
+      expect(net.aborted).toContain(`${LANE}/states/tx.json`)
+      manifest(gone)
+      await flush()
+      expect(shown()).toEqual(['9'])
+      act(() => probe.tree.unmount())
+    })
+  })
+
+  it('a load replaced before it was shown has its request dropped and sends no feedView', async () => {
+    const sink = vi.fn<(e: SdkEvent) => void>()
+    const signals: core.FeedSignal[] = []
+    const answers: Array<(r: Loaded) => void> = []
+    const fetcher: core.FeedFetcher = (_url, _ms, _noCache, signal) => {
+      signals.push(signal!)
+      return new Promise((resolve) => { answers.push(resolve) })
+    }
+    const probe = await mount({ ...config({ SLICES: true }) }, { sink, fetcher })
+    await act(() => Promise.resolve(probe.current().refresh()))
+    await flush()
+    expect(signals.map((s) => s.aborted)).toEqual([true, false])
+    await act(() => Promise.resolve(answers[0](gone)))
+    await flush()
+    expect(probe.current()).toMatchObject({ loading: true, error: null, session: null })
+    act(() => probe.tree.unmount())
+    expect(signals.map((s) => s.aborted)).toEqual([true, true])
+    await flush()
+    expect(sink.mock.calls.map(([e]) => e.event)).toEqual(['view'])
+    expect(takeFailureEvents()).toEqual([])
+  })
+
+  it('a refresh() from the app\'s own effect as the cards land keeps loading true', async () => {
+    const net = heldFetcher()
+    const history: UseSellwildListingsResult[] = []
+    function Host() {
+      const r = useSellwildListings(hostConfig, { fetcher: net.fetcher, sink: hostSink })
+      history.push(r)
+      const { listings, refresh } = r
+      React.useEffect(() => { if (listings.length === 1) refresh() }, [listings, refresh])
+      return null
+    }
+    const hostConfig = config()
+    const hostSink = vi.fn()
+    let tree: ReactTestRenderer | undefined
+    await act(() => Promise.resolve(void (tree = create(<Host />))))
+    await net.answer(feed('1'))
+    expect(net.calls()).toBe(2)
+    expect(history[history.length - 1].loading).toBe(true)
+    await net.answer(feed('1', '2'))
+    expect(history[history.length - 1]).toMatchObject({ loading: false })
+    act(() => tree!.unmount())
+  })
+
+  it('two lists mounted together have one reader id, kept in storage once', async () => {
+    const items = new Map<string, string>()
+    const setItem = vi.fn((key: string, value: string) => { items.set(key, value); return Promise.resolve() })
+    const storage = { getItem: (key: string) => Promise.resolve(items.get(key) ?? null), setItem }
+    const options = { storage, sink: vi.fn(), fetcher: () => Promise.resolve(feed('1')) }
+    const settings = config()
+    let uids: Array<string | null> = []
+    function TwoLists() {
+      uids = [useSellwildListings(settings, options).uid, useSellwildListings(settings, options).uid]
+      return null
+    }
+    let tree: ReactTestRenderer | undefined
+    await act(() => Promise.resolve(void (tree = create(<TwoLists />))))
+    await flush()
+    expect(uids[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(uids[1]).toBe(uids[0])
+    expect(setItem.mock.calls).toEqual([['_sw_uid', uids[0]]])
+    act(() => tree!.unmount())
   })
 
   describe('with the SDK\'s own events queue', () => {

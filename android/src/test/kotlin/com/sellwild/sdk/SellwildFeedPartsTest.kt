@@ -7,6 +7,7 @@ import com.sellwild.sdk.support.NetworkBlockRule
 import com.sellwild.sdk.support.StubResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -93,10 +94,6 @@ class SellwildFeedPartsTest {
             "https://x.example/",
             SellwildFeedTag.base(""),
             tags,
-            emptyMap(),
-            emptyMap(),
-            false,
-            null,
         )
         val config = SellwildConfig(partnerCode = "examplepub", remoteJson = ExampleLinkRules.remote())
         val session = SellwildFeedSession(load, config, SellwildSliceSteps(null), null, uid)
@@ -226,22 +223,21 @@ class SellwildFeedPartsTest {
         }
 
     @Test
-    fun `a fetch past its deadline is a timeout`() {
-        val stub = HttpStub.install {
-            Thread.sleep(300)
-            StubResponse(200, "{}")
+    fun `a fetch past its deadline is a timeout, and its connection is dropped`() {
+        HttpStub.install { StubResponse(hangs = true) }.use { stub ->
+            val fetcher = SellwildHttpFetcher.on(Dispatchers.IO)
+            val answer = runBlocking { fetcher.fetch("https://cache.example/slow.json", 20, false) }
+            assertEquals(SellwildFetch.Timeout, answer)
+            assertTrue(stub.awaitDropped())
         }
-        try {
-            val result = runBlocking {
-                SellwildHttpFetcher.on(
-                    Dispatchers.IO
-                ).fetch("https://cache.example/slow.json", 20, false)
-            }
-            assertEquals(SellwildFetch.Timeout, result)
-            // Let the abandoned call finish before the stub goes.
-            Thread.sleep(400)
-        } finally {
-            stub.close()
+    }
+
+    @Test
+    fun `a fetch nobody waits for any more drops its connection`() {
+        HttpStub.install { StubResponse(hangs = true) }.use { stub ->
+            val fetcher = SellwildHttpFetcher.on(Dispatchers.IO)
+            runBlocking { withTimeoutOrNull(20) { fetcher.fetch("https://cache.example/slow.json", 15_000, false) } }
+            assertTrue(stub.awaitDropped())
         }
     }
 }

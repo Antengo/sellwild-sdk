@@ -24,7 +24,6 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,7 +41,7 @@ class SellwildFeedLoaderTest {
             val load = rig.loader.load(config()).getOrThrow()
             assertEquals(listOf("1", "2"), ids(load))
             assertEquals(listOf(false, true), f.calls.map { it.noCache })
-            assertEquals(listOf(1000L), rig.delays)
+            assertEquals(1, rig.retries)
             assertEquals(SellwildFeedTag.base("d0"), load.tag)
         }
     }
@@ -54,7 +53,7 @@ class SellwildFeedLoaderTest {
             val rig = Rig(f)
             assertTrue(rig.loader.load(config()).isFailure)
             assertEquals(1, f.asked(feedUrl))
-            assertTrue(rig.delays.isEmpty())
+            assertEquals(0, rig.retries)
         }
     }
 
@@ -105,10 +104,11 @@ class SellwildFeedLoaderTest {
         )
         val rig = Rig(f, readerId = uid)
         val load = rig.loader.load(config(slicesOn("2"))).getOrThrow()
-        assertEquals(listOf("1", "2", "3"), ids(load))
+        assertEquals("one from each slice in turn", listOf("1", "2", "3"), ids(load))
         assertEquals(SellwildFeedTag("slices", "s-d4", "r9", "examplepub"), load.tag)
-        assertEquals(mapOf("1" to "s-d4", "2" to "s-d4", "3" to "s-e5"), load.sliceOfListing)
-        assertTrue(f.calls.filter { it.url != feedUrl }.all { it.timeoutMs == 1500L })
+        assertEquals(listOf("s-d4", "s-e5", "s-e5"), load.listings.map { load.sliceOf(it) })
+        assertTrue(f.calls.all { it.timeoutMs == 15_000L })
+        assertEquals("the listings feed is not asked for", 0, f.asked(feedUrl))
         // A seen card moves the reader past its slice.
         rig.steps.noteSeen(load.stepFileOf(load.listings[2])!!)
         assertEquals("1", rig.store.map["_sw_slice_step:slices:examplepub"])
@@ -150,8 +150,9 @@ class SellwildFeedLoaderTest {
         assertEquals(listOf("f1", "f2"), ids(load))
         assertEquals("fallback", load.tag.swr)
         assertEquals("slices", load.tag.swx)
-        assertEquals("", load.tag.swv)
-        return load to rig.sink.failures("feed.slice.missing").single()
+        val sent = rig.sink.failures("feed.slice.missing").single()
+        assertEquals("the tag says why", sent.attributes["ctx.reason"], load.tag.swv)
+        return load to sent
     }
 
     @Test
@@ -160,16 +161,17 @@ class SellwildFeedLoaderTest {
         assertEquals("manifest", reason(fallbackFor(manifest to 404).second))
         assertEquals("manifest", reason(fallbackFor(manifest to "nope").second))
         val timeout = fallbackFor(manifest to SellwildFetch.Timeout).second
-        assertEquals("timeout", reason(timeout))
+        assertEquals("manifest", reason(timeout))
         assertEquals("examplepub.json", timeout.attributes["ctx.file"])
         assertEquals("0", timeout.attributes["ctx.ms"])
+        assertEquals("manifest", reason(fallbackFor(manifest to "\"text\"").second))
         assertEquals("no-slices", reason(fallbackFor(manifest to """{"slices":["BAD"]}""").second))
         assertEquals("no-slices", reason(fallbackFor(manifest to "[1]").second))
         val sliceRoutes = arrayOf(manifest to """{"slices":["s-a1"]}""")
         assertEquals("fetch", reason(fallbackFor(*sliceRoutes, slice("s-a1") to 500).second))
         assertEquals("fetch", reason(fallbackFor(*sliceRoutes, slice("s-a1") to "nope").second))
         val sliceTimeout = fallbackFor(*sliceRoutes, slice("s-a1") to SellwildFetch.Timeout).second
-        assertEquals("timeout", reason(sliceTimeout))
+        assertEquals("fetch", reason(sliceTimeout))
         assertEquals("s-a1-avif", sliceTimeout.attributes["ctx.file"])
         assertEquals("empty", reason(fallbackFor(*sliceRoutes, slice("s-a1") to """{"result":{"rs":[]}}""").second))
         assertEquals("empty", reason(fallbackFor(*sliceRoutes, slice("s-a1") to """{"rs":[{"id":"1"}]}""").second))
@@ -206,7 +208,8 @@ class SellwildFeedLoaderTest {
         assertEquals(listOf("1", "a", "2", "3"), ids(load))
         assertEquals(SellwildLocalTag(SellwildLocalKind.LOCAL, "sports-tx-1"), load.localTagOf(load.listings[1]))
         assertNull(load.localTagOf(load.listings[0]))
-        assertEquals(mapOf(SellwildLocalKind.LOCAL to "ok"), load.sliceReads)
+        assertEquals("ok", load.sliceReads.of(SellwildLocalKind.LOCAL))
+        assertNull(load.sliceReads.of(SellwildLocalKind.CARS))
         assertTrue(f.calls.filter { it.url.contains("sports-slices") }.all { it.timeoutMs == 1000L })
         rig.steps.noteSeen(load.stepFileOf(load.listings[1])!!)
         assertEquals("1", rig.store.map["_sw_slice_step:sports:tx"])
@@ -221,7 +224,7 @@ class SellwildFeedLoaderTest {
         val load = rig.loader.load(config(sportsRemote())).getOrThrow()
         assertEquals(listOf("1", "n1", "2"), ids(load))
         assertEquals("tx-84", load.localTagOf(load.listings[1])?.file)
-        assertEquals("m404", load.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("m404", load.sliceReads.of(SellwildLocalKind.LOCAL))
         assertTrue(rig.sink.sent.isEmpty())
     }
 
@@ -277,7 +280,7 @@ class SellwildFeedLoaderTest {
         val load = Rig(f, readerId = uid, state = "TX").loader.load(config(sportsRemote())).getOrThrow()
         assertEquals(listOf("1", "s1", "2"), ids(load))
         assertEquals("tx", load.localTagOf(load.listings[1])?.file)
-        assertEquals("sempty", load.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("sempty", load.sliceReads.of(SellwildLocalKind.LOCAL))
     }
 
     @Test
@@ -285,7 +288,7 @@ class SellwildFeedLoaderTest {
         val f = FakeFetcher(feedUrl to feed("1"), sportsManifest to 500)
         val rig = Rig(f, readerId = uid, state = "TX")
         val load = rig.loader.load(config(sportsRemote())).getOrThrow()
-        assertEquals("m5xx", load.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("m5xx", load.sliceReads.of(SellwildLocalKind.LOCAL))
         val sent = rig.sink.failures("localized.slice.http").single()
         assertEquals("500", sent.attributes["httpStatus"])
         assertEquals("manifest", sent.attributes["ctx.stage"])
@@ -302,7 +305,7 @@ class SellwildFeedLoaderTest {
         val rig = Rig(f, readerId = uid, state = "TX")
         val load = rig.loader.load(config(sportsRemote())).getOrThrow()
         assertEquals(listOf("1", "s1", "2"), ids(load))
-        assertEquals("x", load.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("x", load.sliceReads.of(SellwildLocalKind.LOCAL))
         assertEquals(1, rig.sink.failures("localized.slice.exception").size)
     }
 
@@ -320,7 +323,7 @@ class SellwildFeedLoaderTest {
             state = "TX"
         ).loader.load(config(sportsRemote("other-{state}.json"))).getOrThrow()
         assertEquals(listOf("1", "o1", "2"), ids(plain))
-        assertTrue(plain.sliceReads.isEmpty())
+        assertNull(plain.sliceReads.of(SellwildLocalKind.LOCAL))
         val numbered = Rig(
             f,
             readerId = uid,
@@ -367,7 +370,7 @@ class SellwildFeedLoaderTest {
         assertEquals(listOf("1", "c1", "2", "c2", "3"), ids(load))
         assertEquals("Austin, TX", load.listings[1].locationText)
         assertEquals(SellwildLocalTag(SellwildLocalKind.CARS, "examplecars-tx-a"), load.localTagOf(load.listings[1]))
-        assertEquals("ok", load.sliceReads[SellwildLocalKind.CARS])
+        assertEquals("ok", load.sliceReads.of(SellwildLocalKind.CARS))
         assertTrue(load.hasCarLanes)
         // The extra files are fetched only when asked.
         assertEquals(0, f.asked(carSlice("examplecars-tx-b")))
@@ -385,7 +388,7 @@ class SellwildFeedLoaderTest {
         val load = rig.loader.load(config(lanes)).getOrThrow()
         assertEquals(listOf("1", "c1", "2"), ids(load))
         assertEquals("examplecars-tx-$n", load.localTagOf(load.listings[1])?.file)
-        assertEquals("m404", load.sliceReads[SellwildLocalKind.CARS])
+        assertEquals("m404", load.sliceReads.of(SellwildLocalKind.CARS))
         // The extras are the next numbered files.
         f.set(carFile(n % 80 + 1), feed("e1"))
         assertEquals(listOf("e1"), load.moreCars!!().map { it.id })
@@ -415,12 +418,12 @@ class SellwildFeedLoaderTest {
         val f = FakeFetcher(feedUrl to feed("1", "2"))
         val noState = Rig(f, readerId = uid, state = null).loader.load(config(lanes)).getOrThrow()
         assertEquals(listOf("1", "2"), ids(noState))
-        assertFalse(noState.sliceReads.containsKey(SellwildLocalKind.CARS))
+        assertNull(noState.sliceReads.of(SellwildLocalKind.CARS))
         val noLane = Rig(f, readerId = uid, state = "TX").loader.load(config()).getOrThrow()
         assertNull(noLane.moreCars)
         val dead = Rig(f, readerId = uid, state = "TX").loader.load(config(lanes)).getOrThrow()
         assertEquals(listOf("1", "2"), ids(dead))
-        assertEquals("m404", dead.sliceReads[SellwildLocalKind.CARS])
+        assertEquals("m404", dead.sliceReads.of(SellwildLocalKind.CARS))
     }
 
     @Test
@@ -431,7 +434,7 @@ class SellwildFeedLoaderTest {
         val rig = Rig(f, readerId = uid, state = "TX")
         val load = rig.loader.load(config(lanes)).getOrThrow()
         assertEquals(listOf("1", "c1", "2"), ids(load))
-        assertEquals("x", load.sliceReads[SellwildLocalKind.CARS])
+        assertEquals("x", load.sliceReads.of(SellwildLocalKind.CARS))
         assertEquals(1, rig.sink.failures("localized.slice.exception").size)
         // The extras swallow the throw too.
         assertEquals(emptyList<SellwildListing>(), load.moreCars!!())
@@ -470,9 +473,6 @@ class SellwildFeedLoaderTest {
             SellwildFeedTag.base(""),
             tags,
             mapOf("" to "s-a1"),
-            emptyMap(),
-            false,
-            null,
         )
         assertNull(load.sliceOf(l))
         assertNull(load.stepFileOf(l))
@@ -490,7 +490,7 @@ class SellwildFeedLoaderTest {
         val load = Rig(f, rng = 0.0).loader.load(config(slicesOn(2))).getOrThrow()
         assertEquals(listOf("", "1"), ids(load))
         assertEquals("r3", load.tag.swv)
-        assertEquals(mapOf("1" to "s-a1"), load.sliceOfListing)
+        assertEquals(listOf(null, "s-a1"), load.listings.map { load.sliceOf(it) })
     }
 
     @Test
@@ -501,33 +501,36 @@ class SellwildFeedLoaderTest {
             return rig.loader.load(config(sportsRemote())).getOrThrow() to rig.sink
         }
         val manifestOk = sportsManifest to """{"v":1,"lane":"sports","state":"tx","slices":["sports-tx-1"]}"""
-        assertEquals("mnone", read(sportsManifest to """{"v":2}""").first.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("mnone", read(sportsManifest to """{"v":2}""").first.sliceReads.of(SellwildLocalKind.LOCAL))
         assertEquals(
             "s404",
-            read(manifestOk, sportsSlice("sports-tx-1") to 404).first.sliceReads[SellwildLocalKind.LOCAL]
+            read(manifestOk, sportsSlice("sports-tx-1") to 404).first.sliceReads.of(SellwildLocalKind.LOCAL)
         )
         val (broken, sink) = read(manifestOk, sportsSlice("sports-tx-1") to 500)
-        assertEquals("s5xx", broken.sliceReads[SellwildLocalKind.LOCAL])
+        assertEquals("s5xx", broken.sliceReads.of(SellwildLocalKind.LOCAL))
         assertEquals("file", sink.failures("localized.slice.http").single().attributes["ctx.stage"])
         assertEquals(
             "sempty",
-            read(manifestOk, sportsSlice("sports-tx-1") to "{}").first.sliceReads[SellwildLocalKind.LOCAL]
+            read(manifestOk, sportsSlice("sports-tx-1") to "{}").first.sliceReads.of(SellwildLocalKind.LOCAL)
         )
         assertEquals(
             "sempty",
             read(
                 manifestOk,
                 sportsSlice("sports-tx-1") to """{"result":{}}"""
-            ).first.sliceReads[SellwildLocalKind.LOCAL],
+            ).first.sliceReads.of(SellwildLocalKind.LOCAL),
         )
         assertEquals(
             "sempty",
-            read(manifestOk, sportsSlice("sports-tx-1") to "[1]").first.sliceReads[SellwildLocalKind.LOCAL]
+            read(manifestOk, sportsSlice("sports-tx-1") to "[1]").first.sliceReads.of(SellwildLocalKind.LOCAL)
         )
         val (topLevel, quiet) = read(numbered to """{"rs":[{"id":"n1","title":"n"}]}""")
         assertEquals(listOf("1", "n1", "2"), ids(topLevel))
         assertTrue(quiet.failures("localized.parse.invalid").isEmpty())
     }
+
+    private fun sides(rig: Rig) =
+        SellwildLocalSides(rig.fetcher, rig.steps, rig.readerId, { 0.0 }, { 0L }, {}, SellwildSliceReads())
 
     @Test
     fun `a state with no manifest URL reads the numbered file`() = runTest {
@@ -540,7 +543,7 @@ class SellwildFeedLoaderTest {
         )
         val f = FakeFetcher(feedUrl to feed("1"), "${sportsBase}sports-img-data-sm-texas-84.json" to feed("n1"))
         val rig = Rig(f, readerId = uid, state = "TX")
-        val file = rig.loader.stateSide(integration, "texas")
+        val file = sides(rig).stateSide(integration, "texas")
         assertEquals(listOf("n1"), file.list?.map { it.id })
         assertTrue(f.calls.none { it.url.contains("sports-slices") })
     }
@@ -568,7 +571,7 @@ class SellwildFeedLoaderTest {
         f.hangFor = setOf(sportsManifest)
         val rig = Rig(f, readerId = uid, state = "TX")
         val job = launch { rig.loader.load(config(sportsRemote())) }
-        testScheduler.advanceUntilIdle()
+        testScheduler.runCurrent()
         job.cancel()
         job.join()
         assertTrue(job.isCancelled)
@@ -580,7 +583,7 @@ class SellwildFeedLoaderTest {
     fun `cars with one file have no numbered file to fall back to`() = runTest {
         val cars = SellwildLocalCars("examplecars", "https://cache.sellwild.com/", "x-{state}.json", 50.0, 1)
         val rig = Rig(FakeFetcher(feedUrl to feed("1")), readerId = uid, state = "TX")
-        val side = rig.loader.carSide(cars, "tx")
+        val side = sides(rig).carSide(cars, "tx")
         assertNull(side.first().list)
         assertEquals(emptyList<SellwildListing>(), side.more().flatMap { it.list.orEmpty() })
     }
@@ -630,11 +633,8 @@ class SellwildFeedLoaderTest {
             )
             val load = Rig(f, store = store, readerId = uid, state = "TX").loader.load(config(remote)).getOrThrow()
             assertEquals("$list after $step", "s-$want", load.tag.swr)
-            assertEquals(
-                "$list after $step",
-                mapOf(SellwildLocalKind.CARS to "ok", SellwildLocalKind.LOCAL to "ok"),
-                load.sliceReads
-            )
+            assertEquals("$list after $step", "ok", load.sliceReads.of(SellwildLocalKind.CARS))
+            assertEquals("$list after $step", "ok", load.sliceReads.of(SellwildLocalKind.LOCAL))
         }
     }
 }

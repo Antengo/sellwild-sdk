@@ -64,7 +64,7 @@ internal object RemoteValues {
      */
     fun isOn(v: Any?): Boolean = when (v) {
         is Boolean -> v
-        is Number -> v.toInt() != 0
+        is Number -> isNotZero(v)
         is String -> v.lowercase() in ON_WORDS
         else -> false
     }
@@ -75,17 +75,27 @@ internal object RemoteValues {
      */
     fun isNotOff(v: Any?): Boolean = when (v) {
         is Boolean -> v
-        is Number -> v.toInt() != 0
+        is Number -> isNotZero(v)
         is String -> v.lowercase() !in OFF_WORDS
         else -> true
     }
 
-    /** A number, or text that parses as one; else null. */
+    /**
+     * Whether a flag's number has an integer part other than 0. Through a double: the Int of
+     * a big Long is its low bits, which can be 0.
+     */
+    fun isNotZero(v: Number): Boolean = v.toDouble().toInt() != 0
+
+    /** A finite number, or text that parses as one; else null. */
     fun number(v: Any?): Double? = when (v) {
         is Number -> v.toDouble()
         is String -> v.toDoubleOrNull()
         else -> null
-    }
+    }?.takeIf { it.isFinite() }
+
+    /** [number] as a whole number in [range]; null when there is none, or it is below the range. */
+    fun wholeNumber(v: Any?, range: IntRange): Int? =
+        number(v)?.toInt()?.takeIf { it >= range.first }?.coerceAtMost(range.last)
 
     private val ON_WORDS = setOf("1", "true", "yes", "on")
     private val OFF_WORDS = setOf("0", "false", "no", "off")

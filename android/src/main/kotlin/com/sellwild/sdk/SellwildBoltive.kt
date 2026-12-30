@@ -32,6 +32,7 @@ import com.boltive.api.AdViewConfiguration
 import com.boltive.api.BoltiveConfiguration
 import com.boltive.api.BoltiveListener
 import com.boltive.api.BoltiveTagDetails
+import com.sellwild.sdk.core.RemoteValues
 import com.sellwild.sdk.failures.SellwildFailureCode
 import com.sellwild.sdk.failures.SellwildFailureComponent
 import com.sellwild.sdk.failures.SellwildFailureSeverity
@@ -86,12 +87,13 @@ internal object SellwildBoltive {
         if (!isEnabled(obj, zoneId)) return null
         val clientId = obj.optString("MOBILE_BOLTIVE_CLIENT_ID", "").trim()
         if (clientId.isEmpty()) return null
-        val rate = number(obj.opt("MOBILE_BOLTIVE_SAMPLE_RATE")) ?: 1.0
+        val rate = RemoteValues.number(obj.opt("MOBILE_BOLTIVE_SAMPLE_RATE")) ?: 1.0
         return Policy(
             clientId = clientId,
             sampleRate = rate.coerceIn(0.0, 1.0),
-            maxPerSession = (number(obj.opt("MOBILE_BOLTIVE_MAX_PER_SESSION")) ?: 0.0).toInt().coerceAtLeast(0),
-            maxPerSlot = (number(obj.opt("MOBILE_BOLTIVE_MAX_PER_SLOT")) ?: 0.0).toInt().coerceAtLeast(0),
+            maxPerSession = (RemoteValues.number(obj.opt("MOBILE_BOLTIVE_MAX_PER_SESSION")) ?: 0.0)
+                .toInt().coerceAtLeast(0),
+            maxPerSlot = (RemoteValues.number(obj.opt("MOBILE_BOLTIVE_MAX_PER_SLOT")) ?: 0.0).toInt().coerceAtLeast(0),
         )
     }
 
@@ -106,15 +108,9 @@ internal object SellwildBoltive {
 
     private fun truthy(v: Any?): Boolean = when (v) {
         is Boolean -> v
-        is Number -> v.toInt() != 0
+        is Number -> RemoteValues.isNotZero(v)
         is String -> v.lowercase() in setOf("1", "true", "yes", "on")
         else -> false
-    }
-
-    private fun number(v: Any?): Double? = when (v) {
-        is Number -> v.toDouble()
-        is String -> v.toDoubleOrNull()
-        else -> null
     }
 }
 

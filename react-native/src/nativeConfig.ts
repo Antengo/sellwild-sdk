@@ -94,7 +94,9 @@ export function toNativeFeedConfig(config: SellwildConfig): Record<string, unkno
     // `adRefreshIntervalMs`.
     adRefreshIntervalMs: config.adRefreshInterval,
     prebidServer: config.prebidServer,
-    // Local localized-listings overrides (remote LOCALIZED_LISTINGS rides `remote`).
+    // Local localized-listings overrides (remote LOCALIZED_LISTINGS rides
+    // `remote`). The native bridges read no `slices` here, only in the remote
+    // value: a local one works in useSellwildListings alone.
     localizedListings: config.localizedListings,
     // Local GrowthCode overrides (remote GROWTHCODE_* rides `remote`) — parity
     // with SellwildBanner so the feed's native auctions honor local overrides too.

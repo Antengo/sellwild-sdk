@@ -40,11 +40,14 @@ export interface LocalizedListingsIntegration {
   /** Forced state (2-letter upper), or undefined. */
   forceState?: string
   /**
-   * Numbered files per state to rotate through (2 or more), or undefined for
+   * Numbered files per state to rotate through (2 to 10000), or undefined for
    * the un-numbered file only (remote `slices`). Read by the feed loader.
    */
   slices?: number
 }
+
+/** A `slices` past this reads as this many: a remote number must fit every platform's own. */
+const MAX_NUMBERED_FILES = 10_000
 
 function nonEmpty(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined
@@ -138,7 +141,7 @@ export function resolveLocalizedListingsWithIssues(
   // Absent or null is an unset frequency (0), and so is '' (Number('') is 0).
   const frequency = numeric(raw.frequency)
   // More than one slice turns on the feed's sliced read (spec/FEED-PARITY.md).
-  const slices = Math.floor(numeric(raw.slices) ?? 0)
+  const slices = Math.min(MAX_NUMBERED_FILES, Math.floor(numeric(raw.slices) ?? 0))
   return {
     integration: {
       source: nonEmpty(raw.source),

@@ -52,7 +52,9 @@ const RATE_RE = /^\+?([0-9]+(\.[0-9]*)?|\.[0-9]+)$/
 
 /**
  * A positive whole number of ms from a remote value: a finite number >= 1, or
- * a string of digits. Anything else → null (the default applies).
+ * a string of digits, at most TIMING_LIMITS.maxMs (a number too big for a
+ * platform's whole numbers must not crash it). Anything else → null (the
+ * default applies).
  */
 export function parseBudgetMs(v) {
   let n = null
@@ -61,7 +63,7 @@ export function parseBudgetMs(v) {
     const t = trimAscii(v)
     if (MS_RE.test(t)) n = Number(t)
   }
-  return n !== null && n >= 1 ? n : null
+  return n !== null && n >= 1 ? Math.min(n, TIMING_LIMITS.maxMs) : null
 }
 
 /** The budget (ms) of `step`: the remote override, else the default; null for a step without one. */

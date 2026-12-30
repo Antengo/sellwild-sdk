@@ -38,6 +38,8 @@ class SellwildFeedVectorsTest {
         "manifestSliceIds", "manifestSlices", "sliceCountOf", "urls", "localCarLanes", "normState",
         "feedTag", "feedCode", "dealerTaggedUrl", "shopClickUrl", "withWidgetUid",
         "listingUrl", "insertEveryNth", "localCarsIntegration", "sliceStartNoId",
+        "envFlag", "slicesShareOf", "onSlicesSide", "joinSlices", "fallbackTag", "bigSlices", "photoOnCdn",
+        "sliceReadCode", "nextSlices", "insertShuffled", "titleKey", "carKind", "pickExtraCar",
     )
 
     @Test
@@ -142,6 +144,8 @@ class SellwildFeedVectorsTest {
         assertEquals(u.getString("sliceUrlWebp"), SellwildFeedSlices.sliceUrl(webpFeed, "s-a1"))
         assertEquals(u.getString("carManifestUrl"), SellwildLocalFeeds.carManifestUrl(lane, "TX"))
         assertEquals(u.getString("carSliceUrl"), SellwildLocalFeeds.carSliceUrl(lane, "$lane-tx-20261215-3"))
+        assertEquals(u.getString("carSliceLightUrl"), SellwildLocalFeeds.carSliceLightUrl(lane, "$lane-tx-20261215-3"))
+        assertEquals("a new URL needs a check here", 9, u.length())
         assertEquals(u.getString("carsFileId"), SellwildLocalFeeds.localCarsFileId(lane, "TX", 7))
         assertEquals(u.getString("localFileId"), SellwildLocalFeeds.localFileId("TX", 7))
     }
@@ -265,6 +269,131 @@ class SellwildFeedVectorsTest {
             ),
             out,
         )
+    }
+
+    @Test
+    fun envFlag() = FeedVectors.cases("envFlag").forEach {
+        assertEquals(it.toString(), it.getBoolean("out"), SellwildJs.envFlag(FeedVectors.valueOf(it, "in")))
+    }
+
+    @Test
+    fun slicesShareOf() = FeedVectors.cases("slicesShareOf").forEach {
+        assertEquals(it.toString(), it.getInt("out"), SellwildFeedSlices.slicesShareOf(FeedVectors.valueOf(it, "in")))
+    }
+
+    @Test
+    fun onSlicesSide() = FeedVectors.cases("onSlicesSide").forEach {
+        val uid = FeedVectors.valueOf(it, "uid") as String?
+        val out = SellwildFeedSlices.onSlicesSide(FeedVectors.valueOf(it, "share"), uid, it.getDouble("random"))
+        assertEquals(it.toString(), it.getBoolean("out"), out)
+    }
+
+    private fun tagOf(o: JSONObject) =
+        SellwildFeedTag(o.getString("swx"), o.getString("swr"), o.optString("swv"), o.optString("swc"))
+
+    @Test
+    fun joinSlices() = FeedVectors.cases("joinSlices").forEach {
+        val slices = it.getJSONArray("slices")
+        val files = (0 until slices.length()).map { i ->
+            val s = slices.getJSONObject(i)
+            val listings = FeedVectors.strings(s.getJSONArray("listings"))
+                .map { id -> SellwildListing(id = id, status = "1", title = "") }
+            SellwildSliceFile(s.getString("id"), listings, FeedVectors.valueOf(s, "rv") as String?)
+        }
+        val out = SellwildFeedSlices.joinSlices(files, it, "examplepub")
+        val want = it.getJSONObject("out")
+        assertEquals(it.toString(), FeedVectors.strings(want.getJSONArray("ids")), out.listings.map { l -> l.id })
+        assertEquals(
+            it.toString(),
+            FeedVectors.strings(want.getJSONArray("slices")),
+            out.listings.map { l -> out.sliceOf[l.id] },
+        )
+        assertEquals(it.toString(), tagOf(want.getJSONObject("tag")), out.tag)
+    }
+
+    @Test
+    fun fallbackTag() = FeedVectors.cases("fallbackTag").forEach {
+        val out = SellwildFeedTag.fallback(it.getString("code"), it.getString("reason"))
+        assertEquals(it.toString(), tagOf(it.getJSONObject("out")), out)
+    }
+
+    @Test
+    fun bigSlices() = FeedVectors.cases("bigSlices").forEach {
+        assertEquals(it.toString(), it.getBoolean("out"), SellwildLocalFeeds.bigSlices(FeedVectors.valueOf(it, "in")))
+    }
+
+    @Test
+    fun photoOnCdn() = FeedVectors.cases("photoOnCdn").forEach {
+        assertEquals(it.toString(), it.getString("out"), SellwildLocalFeeds.photoOnCdn(it.getString("in")))
+    }
+
+    @Test
+    fun sliceReadCode() = FeedVectors.cases("sliceReadCode").forEach {
+        val fetched = when (val answer = it.get("answer")) {
+            "network" -> SellwildFetch.Network()
+            200 -> SellwildFetch.Body(if (it.getBoolean("json")) "{}" else "nope{")
+            else -> SellwildFetch.Http(answer as Int)
+        }
+        val out = when (val read = SellwildLocalFeeds.sliceReadOf(fetched, it.getString("stage").single())) {
+            is SellwildLocalFeeds.SliceRead.Ok -> "ok"
+            is SellwildLocalFeeds.SliceRead.Miss -> read.why
+        }
+        assertEquals(it.toString(), it.getString("out"), out)
+    }
+
+    private fun nextSlicesOf(case: JSONObject): List<Int> = SellwildLocalFeeds.nextSlices(
+        FeedVectors.valueOf(case, "slice") as Int?,
+        case.getInt("slices"),
+        case.getInt("count"),
+    )
+
+    @Test
+    fun nextSlices() = FeedVectors.cases("nextSlices").forEach {
+        val out = it.getJSONArray("out")
+        assertEquals(
+            it.toString(),
+            (0 until out.length()).map(out::getInt),
+            nextSlicesOf(it),
+        )
+    }
+
+    @Test
+    fun insertShuffled() = FeedVectors.cases("insertShuffled").forEach {
+        val rng = it.getDouble("rng")
+        val out = SellwildLocalFeeds.insertShuffled(
+            FeedVectors.strings(it.getJSONArray("primary")),
+            FeedVectors.strings(it.getJSONArray("secondary")),
+            it.getInt("everyN"),
+            { rng },
+        ) { s -> s }
+        assertEquals(it.toString(), FeedVectors.strings(it.getJSONArray("out")), out)
+    }
+
+    @Test
+    fun titleKey() = FeedVectors.cases("titleKey").forEach {
+        val title = FeedVectors.valueOf(it, "in") as? String
+        assertEquals(it.toString(), it.getString("out"), SellwildLocalFeeds.titleKey(title))
+    }
+
+    @Test
+    fun carKind() = FeedVectors.cases("carKind").forEach {
+        val title = FeedVectors.valueOf(it, "in") as? String
+        assertEquals(it.toString(), it.getString("out"), SellwildLocalFeeds.carKind(title))
+    }
+
+    @Test
+    fun pickExtraCar() = FeedVectors.cases("pickExtraCar").forEach {
+        val cars = it.getJSONArray("cars").let { a -> (0 until a.length()).map(a::getJSONObject) }.map { c ->
+            val photo = SellwildPhoto("https://img.example/p.jpg", "").takeIf { _ -> c.getBoolean("photo") }
+            SellwildListing(c.getString("id"), "1", c.getString("title"), photos = listOfNotNull(photo))
+        }
+        val page = it.getJSONObject("page")
+        fun set(name: String) = FeedVectors.strings(page.getJSONArray(name)).toSet()
+        val out = SellwildLocalFeeds.pickExtraCar(
+            cars,
+            SellwildLocalFeeds.PageCars(set("ids"), set("titles"), set("kinds"), set("neighborKinds")),
+        )
+        assertEquals(it.toString(), FeedVectors.valueOf(it, "out"), out?.id)
     }
 
     @Test

@@ -2,37 +2,17 @@ import XCTest
 import UIKit
 @testable import SellwildSDK
 
-/// JSON files answered by hand: a fetch waits until the test answers its URL.
-final class HeldFetcher: SellwildJSONFetching {
-    private let lock = NSLock()
-    private var waiting: [(url: String, done: SellwildFetchDone)] = []
-
-    func fetchJSON(_ url: URL, timeout: TimeInterval, fresh: Bool, completion: @escaping SellwildFetchDone) {
-        lock.lock(); defer { lock.unlock() }
-        waiting.append((url.absoluteString, completion))
-    }
-
-    var urls: [String] { lock.lock(); defer { lock.unlock() }; return waiting.map(\.url) }
-
-    /// Answers the oldest fetch whose URL holds `part`.
-    func answer(_ part: String, _ outcome: SellwildFetchOutcome) -> Bool {
-        lock.lock()
-        let at = waiting.firstIndex { $0.url.contains(part) }
-        let held = at.map { waiting.remove(at: $0) }
-        lock.unlock()
-        held?.done(outcome, 5)
-        return held != nil
-    }
-}
-
 /// A feed on screen whose feed file and local files the tests answer by hand.
 class FeedStepsTestCase: FeedViewTestCase {
 
     typealias Answer = (Data?, URLResponse?, Error?) -> Void
 
-    private var files = HeldFetcher()
+    private(set) var files = HeldFetcher()
     /// The feed file's requests not answered yet, oldest first.
-    private var asks: [Answer] = []
+    private var asks: [(id: Int, done: Answer)] = []
+    private var askCount = 0
+    /// The feed whose listings `answerFeed` answers.
+    weak var loading: SellwildFeedView?
     private let askLock = NSLock()
     var host: Host!
 
@@ -40,6 +20,7 @@ class FeedStepsTestCase: FeedViewTestCase {
         super.setUp()
         files = HeldFetcher()
         asks = []
+        askCount = 0
         host = Host()
         SellwildFeedView.environment.makeFeedFetcher = { [unowned self] in self.files }
         SellwildFeedView.environment.makeAPIClient = { [unowned self] in
@@ -47,7 +28,14 @@ class FeedStepsTestCase: FeedViewTestCase {
             client.feedRetryDelay = 0.01
             client.load = { [unowned self] _, done in
                 self.askLock.lock(); defer { self.askLock.unlock() }
-                self.asks.append(done)
+                self.askCount += 1
+                let id = self.askCount
+                self.asks.append((id, done))
+                return SellwildCancel { [weak self] in
+                    guard let self else { return }
+                    self.askLock.lock(); defer { self.askLock.unlock() }
+                    self.asks.removeAll { $0.id == id }
+                }
             }
             return client
         }
@@ -61,17 +49,24 @@ class FeedStepsTestCase: FeedViewTestCase {
 
     // MARK: Answers
 
-    /// Waits for the feed file's next request and answers it.
+    /// The feed file's requests nobody has answered or called off.
+    var feedAsks: Int { askLock.lock(); defer { askLock.unlock() }; return asks.count }
+
+    /// Waits for the feed file's next request, answers it, and waits until
+    /// the feed has drawn the cards, or has asked again after a miss.
     func answerFeed(_ items: [[String: Any]]?) throws {
         spin { self.askLock.lock(); defer { self.askLock.unlock() }; return !self.asks.isEmpty }
         askLock.lock()
-        let ask = asks.isEmpty ? nil : asks.removeFirst()
+        let ask = asks.isEmpty ? nil : asks.removeFirst().done
         askLock.unlock()
         let answer = try XCTUnwrap(ask, "the feed file was not asked for")
         if let items {
+            let old = loading?.exposure
             answer(try ListingsResponseFactory.data(listings: items), nil, nil)
+            spin { self.loading == nil || self.loading?.exposure !== old }
         } else {
             answer(nil, nil, URLError(.timedOut))
+            spin(timeout: 0.5) { self.feedAsks > 0 }
         }
         drainMain()
     }
@@ -85,6 +80,12 @@ class FeedStepsTestCase: FeedViewTestCase {
 
     func file(_ ids: [String]) throws -> SellwildFetchOutcome {
         .json(["result": ["rs": try ids.map { try ListingFactory.make(["id": $0, "remote_url": Factory.remove]) }]])
+    }
+
+    /// Answers the pub's manifest and its one slice.
+    func answerSlices(_ ids: [String]) throws {
+        answerFile("/slices/pubs/", .json(["rv": "r1", "slices": ["s-a1"]]))
+        answerFile("/slices/s-a1", try file(ids))
     }
 
     /// Answers the car lane with these cars.
@@ -110,6 +111,7 @@ class FeedStepsTestCase: FeedViewTestCase {
         host.add(feed)
         feed.frame = host.controller.view.bounds
         feed.tableView.layoutIfNeeded()
+        loading = feed
         feed.load()
         return (feed, delegate)
     }
@@ -139,8 +141,9 @@ class FeedStepsTestCase: FeedViewTestCase {
     }
 }
 
-/// The feed file's first try misses (spec/FEED-PARITY.md section 8.3.3): the
-/// ads are drawn alone, and the listings join them.
+/// The feed file's first try misses, or 1500 ms go by without cards
+/// (spec/FEED-PARITY.md section 8.3.3): the ads are drawn alone, and the
+/// listings join them.
 final class SellwildFeedStepsTests: FeedStepsTestCase {
 
     func testTheAdsAreDrawnAfterTheFirstMissAndTheListingsJoinThem() throws {
@@ -167,6 +170,27 @@ final class SellwildFeedStepsTests: FeedStepsTestCase {
         XCTAssertEqual(count("view", in: sent), 1)
         XCTAssertEqual(count("listingsError", in: sent), 0, "the retry answered")
         capture.none()
+    }
+
+    func testTheAdsAreDrawnAloneOnceTheCardsAreLate() throws {
+        let (feed, delegate) = loadingFeed(try feedConfig(col1: "LGLLGLLG"))
+        clock.advance(to: 1.499)
+        XCTAssertEqual(feed.rowKeys, ["header"])
+        clock.advance(to: 1.5)
+        XCTAssertEqual(feed.rowKeys, ["header", "ad:0:G:43", "ad:1:G:43", "ad:2:G:43"])
+        feed.tableView.layoutIfNeeded()
+        let ads = adViews
+        XCTAssertEqual(ads.count, 3)
+        XCTAssertEqual(feedAsks, 1, "the one request is still awaited")
+
+        try answerFeed(listings(6))
+        feed.tableView.layoutIfNeeded()
+        XCTAssertEqual(listingIds(feed), ["1", "2", "3", "4", "5"])
+        XCTAssertTrue(adViews.elementsEqual(ads, by: ===), "no ad is asked for twice")
+        XCTAssertEqual(delegate.calls, ["load", "ready 6"])
+        clock.advance(to: 60)
+        XCTAssertEqual(delegate.calls, ["load", "ready 6"])
+        XCTAssertEqual(count("view", in: events()), 1)
     }
 
     func testTheAdsStayWhenTheRetryMissesToo() throws {
@@ -199,20 +223,92 @@ final class SellwildFeedStepsTests: FeedStepsTestCase {
         XCTAssertTrue(try shown(feed, 3) === first)
     }
 
-    func testAMissOfAnOlderLoadOrWithRowsOnScreenDrawsNothing() throws {
+    func testANewLoadCallsTheOlderOneOff() throws {
         let (feed, _) = loadingFeed(try feedConfig(col1: "LG"))
         feed.load()
-        try answerFeed(nil)
-        XCTAssertEqual(feed.rowKeys, ["header"], "the older load's miss")
+        spin { self.feedAsks == 1 }
+        XCTAssertEqual(feedAsks, 1, "the older load's request is gone")
+        clock.advance(to: 1.499)
+        XCTAssertEqual(feed.rowKeys, ["header"])
         try answerFeed(listings(1))
+        XCTAssertEqual(feed.rowKeys, ["header", "listing:1#1", "ad:0:G:43"])
+    }
+
+    /// A refresh that fails leaves the cards and their load alone: it can
+    /// still send its feedView, with its own counts.
+    func testARefreshThatMissesKeepsTheRowsAndTheirLoad() throws {
+        let (feed, delegate) = loadingFeed(try feedConfig(col1: "LGL"))
+        try answerFeed(listings(2))
+        feed.tableView.layoutIfNeeded()
         let rows = feed.rowKeys
-        XCTAssertEqual(rows, ["header", "listing:1#1", "ad:0:G:43"])
+        feed.exposure?.noteViewable("1")
+        _ = events()
+
         feed.apiClient.clearCache()
         feed.load()
-        // The older load's retry and the new load's first try.
+        XCTAssertEqual(count("feedView", in: events()), 0, "nothing has taken its place yet")
         try answerFeed(nil)
-        try answerFeed(nil)
+        clock.advance(by: 5)
         XCTAssertEqual(feed.rowKeys, rows, "a refresh keeps the rows it has")
+        try answerFeed(nil)
+        spin { delegate.calls.contains("fail") }
+        XCTAssertEqual(feed.rowKeys, rows)
+        feed.exposure?.noteViewable("2")
+        feed.handleListingTap(try makeListing("2"))
+        feed.removeFromSuperview()
+        let views = events().filter { $0["event"] as? String == "feedView" }
+        XCTAssertEqual(views.count, 1)
+        let fields = views.first?["attributes"] as? [String: String]
+        XCTAssertEqual(fields?["pf_ids"], "1,2")
+        XCTAssertEqual(fields?["pf_fk"], "1")
+    }
+
+    func testARefreshThatWorksEndsTheOldLoadsFeedView() throws {
+        let (feed, _) = loadingFeed(try feedConfig(col1: "LGL"))
+        try answerFeed(listings(2))
+        feed.exposure?.noteViewable("1")
+        feed.apiClient.clearCache()
+        feed.load()
+        _ = events()
+        try answerFeed(listings(1))
+        let views = events().filter { $0["event"] as? String == "feedView" }
+        XCTAssertEqual(views.map { ($0["attributes"] as? [String: String])?["pf_ids"] }, ["1"])
+        XCTAssertNil(feed.exposure?.takeFeedView(), "the new load has nothing to say yet")
+    }
+
+    /// A host that lets go of the feed ends its load too.
+    func testAFeedThatIsDeallocatedSendsItsFeedView() throws {
+        weak var gone: SellwildFeedView?
+        try autoreleasepool {
+            var feed: SellwildFeedView? = SellwildFeedView(config: try feedConfig(col1: "LL"))
+            loading = feed
+            feed?.load()
+            try answerFeed(listings(2))
+            feed?.exposure?.noteViewable("2")
+            _ = events()
+            gone = feed
+            feed = nil
+        }
+        spin { gone == nil }
+        XCTAssertNil(gone)
+        let views = events().filter { $0["event"] as? String == "feedView" }
+        XCTAssertEqual(views.map { ($0["attributes"] as? [String: String])?["pf_ids"] }, ["2"])
+    }
+
+    func testAFeedThatIsDeallocatedCallsItsLoadOff() throws {
+        weak var gone: SellwildFeedView?
+        try autoreleasepool {
+            let feed = SellwildFeedView(config: try carConfig(["SLICES": true], col1: "LL"))
+            feed.load()
+            spin { self.files.urls.count == 2 }
+            gone = feed
+        }
+        spin { gone == nil }
+        XCTAssertNil(gone)
+        XCTAssertEqual(files.urls, [], "\(files.cancelled)")
+        clock.advance(to: 10)
+        XCTAssertEqual(feedAsks, 0)
+        capture.none()
     }
 
     func testListingsJoiningAboveDoNotPushTheAdTheReaderLooksAt() throws {

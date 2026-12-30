@@ -138,13 +138,34 @@ describe('links', () => {
   it('listingUrl: with rules, the rules decide: only the dealer rule\'s data source opens its remote_url', () => {
     const car = { id: 3, dataSourceId: '31', remote_url: 'https://dealer.example/car' }
     const { dealer, shop } = exampleRules()
-    expect(sdk.listingUrl(car, null, 'examplepub', null, { dealer: null, shop }).url).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+    // No dealer rule: as before there were rules, a shop rule or not.
+    expect(sdk.listingUrl(car, null, 'examplepub', null, { dealer: null, shop }).url).toBe('https://dealer.example/car')
     expect(sdk.listingUrl(car, null, 'examplepub', null, { dealer: { ...dealer!, dataSource: '40' }, shop: null }).url).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+  })
+
+  it('listingUrl: a relative link has no page to be read against: refused like one that is not http(s), tagged or not', () => {
+    for (const url of ['/item/8', 'item/8', '//cdn.example/item/8', '?id=8', '#8', 'https:/item/8', 'https:item/8', 'http://', 'https:///item/8', 'www.example.com/item/8']) {
+      for (const bhTag of [undefined, 'bh-1']) {
+        const r = sdk.listingUrl({ id: 8, url }, null, 'examplepub', bhTag, exampleRules())
+        expect(r.url, url).toMatch(/^https:\/\/sellwild\.com\/product\/8\?p=examplepub&/)
+        expect(r.failures.map((f) => f.code), url).toEqual(['listings.item_url.invalid'])
+      }
+    }
+    expect(sdk.listingUrl({ id: 9, dataSourceId: '31', remote_url: '/car/9' }, null, 'examplepub')).toMatchObject({
+      url: expect.stringMatching(/^https:\/\/sellwild\.com\/product\/9\?/) as string,
+      failures: [{ code: 'listings.item_url.invalid' }],
+    })
+  })
+
+  it('isWebLink: absolute http(s) only, read as a URL parser reads it', () => {
+    for (const url of ['https://a.example/x', ' HTTP://a.example', 'ht\ttps://a.example/x', 'https://user@a.example:8080/x']) expect(sdk.isWebLink(url), url).toBe(true)
+    for (const url of ['', ' ', '/x', 'x', '//a.example/x', 'javascript:alert(1)', 'java\tscript:x', 'mailto:a@b.example', 'https:', 'https://', 'https://?x', 'https://#x', 'app://a.example']) expect(sdk.isWebLink(url), url).toBe(false)
   })
 
   it('listingUrl: a shop data source product page gets the product query; a dealer listing with no remote_url opens its product page', () => {
     expect(sdk.listingUrl({ id: 5, dataSourceId: 35 }, null, 'examplepub', null, exampleRules('&tda=9')).url).toMatch(/&sw=[0-9a-z]{6}&tda=9$/)
     expect(sdk.listingUrl({ id: 6, dataSourceId: '31', remote_url: '' }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/6\?/)
+    expect(sdk.listingUrl({ id: 6, dataSourceId: '31' }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/6\?/)
     expect(sdk.listingUrl({ id: 7, remote_url: 'https://dealer.example/car' }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/7\?/)
   })
 
@@ -289,9 +310,33 @@ describe('events', () => {
     expect(sdk.clickEvent({ id: 5, dataSourceId: 31 }, '', 'examplepub', null, null)?.event).toBe('click')
   })
 
-  it('exposure: local clicks on a file never drawn are not counted; on-site local clicks count as not off-site', () => {
+  it('exposure: a click or a view of a file not yet noted as drawn counts: it was on screen', () => {
+    const e = new sdk.FeedExposure(null, FEED)
+    e.noteLocalClick('cars', 'f0', true)
+    e.noteLocalDrawn('cars', 'f0')
+    e.noteLocalSeen('local', 'g0', '7')
+    expect(e.attributes()).toEqual({ pf_cf: 'f0', pf_cs: '0', pf_ck: '1', pf_co: '1', pf_lf: 'g0', pf_ls: '1', pf_lk: '0', pf_lo: '0' })
+  })
+
+  it('exposure: a file past the 5 of a kind has no counts', () => {
+    const e = new sdk.FeedExposure(null, FEED)
+    for (let i = 0; i < 6; i++) e.noteLocalClick('cars', `f${i}`, false)
+    expect(e.attributes()).toEqual({ pf_cf: 'f0', pf_cs: '0', pf_ck: '1', pf_co: '0', pf_cx: 'f1:0:1:0,f2:0:1:0,f3:0:1:0,f4:0:1:0' })
+  })
+
+  it('exposure: pf_ids are the listings seen, in order, once each: ids of 1 to 20 digits, at most 40', () => {
+    const e = new sdk.FeedExposure(null, FEED)
+    expect(e.attributes()).toEqual({})
+    for (const id of ['7', 'car-1', '', '12345678901234567890', '123456789012345678901', ' 9', '-3', '1.5', '7', '٣', '3']) e.noteListingSeen(id)
+    expect(e.attributes().pf_ids).toBe('7,12345678901234567890,3')
+    for (let i = 100; i < 200; i++) e.noteListingSeen(String(i))
+    const ids = e.attributes().pf_ids.split(',')
+    expect(ids).toHaveLength(40)
+    expect(ids.slice(0, 5)).toEqual(['7', '12345678901234567890', '3', '100', '101'])
+  })
+
+  it('exposure: on-site local clicks count as not off-site; a file drawn twice is one file', () => {
     const e = new sdk.FeedExposure({ swx: 'base', swr: 'control', swv: '', swc: '' }, 'https://cache.example/')
-    e.noteLocalClick('cars', 'never-drawn', true)
     e.noteLocalDrawn('cars', 'f0')
     e.noteLocalDrawn('cars', 'f0')
     e.noteLocalClick('cars', 'f0', false)
@@ -341,6 +386,7 @@ describe('viewable and steps', () => {
 function fakeLoad (fields: Partial<FeedLoad> = {}): FeedLoad {
   return {
     listings: [],
+    mixed: Promise.resolve(null),
     config: {},
     widgetCacheVersionId: '0',
     feedUrl: FEED,
@@ -375,6 +421,16 @@ describe('session edges', () => {
     expect(sink.named('click')[0].attributes?.widgetName).toBeUndefined()
     s.finish()
     expect(sink.named('feedView')[0].attributes).toEqual({ code: 'examplepub', release: sdk.SDK_VERSION, pf_lr: 'm404' })
+  })
+
+  it('a viewable card with no id counts for the feed, and adds nothing to pf_ids', () => {
+    const sink = eventList()
+    const s = new sdk.FeedSession({ load: fakeLoad({ listings: [listing({ title: 'no id' })] }), config: config(), steps: new sdk.SliceSteps(null), sink, uid: null })
+    s.cardViewable(listing({ title: 'no id' }))
+    s.finish()
+    const attributes = sink.named('feedView')[0].attributes || {}
+    expect(attributes.pf_fx).toBe('base')
+    expect('pf_ids' in attributes).toBe(false)
   })
 })
 

@@ -4,6 +4,7 @@ import com.sellwild.sdk.SellwildUser
 import com.sellwild.sdk.failures.SellwildFailureCode
 import com.sellwild.sdk.failures.SellwildFailureComponent
 import com.sellwild.sdk.failures.SellwildFailureSeverity
+import java.math.BigDecimal
 import java.util.Locale
 
 /** Pure text for listing cards and native ads. */
@@ -11,18 +12,20 @@ internal object Format {
 
     /**
      * A listing price: "$12" for a whole number, "$12.50" otherwise; € for EUR, £ for GBP, $ for
-     * anything else. Empty when [price] is not a number. Two decimals use [locale], as the views
+     * anything else. Empty when [price] is not a finite number. Two decimals use [locale], as the views
      * always did with the default locale. Locale.getDefault(Locale.Category) is API 24+, and
      * minSdk is 23, so this takes the plain default.
      */
     fun price(currency: String?, price: String?, locale: Locale = Locale.getDefault()): String {
-        val value = price?.toDoubleOrNull() ?: return ""
+        val value = price?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return ""
         val sym = when (currency?.uppercase()) {
             "EUR" -> "€"
             "GBP" -> "£"
             else -> "$"
         }
-        return if (value % 1.0 == 0.0) "$sym${value.toInt()}" else "$sym${String.format(locale, "%.2f", value)}"
+        // A big integer: an Int stops at 2147483647, and a double prints 1.0E10.
+        val isWhole = value % 1.0 == 0.0
+        return sym + if (isWhole) BigDecimal(value).toBigInteger() else String.format(locale, "%.2f", value)
     }
 
     /** The card's seller line: "JANE D.  |  sellwild.com", or just "sellwild.com" with no user. */

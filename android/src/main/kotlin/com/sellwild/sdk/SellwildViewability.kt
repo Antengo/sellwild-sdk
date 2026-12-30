@@ -17,11 +17,11 @@ internal class SellwildViewability(
     /**
      * The cards that became viewable at [nowMs]. [visible] maps each card on
      * screen to the share of it that is visible (0..1); a card missing from
-     * it is off screen. [foreground] false stops every timer.
+     * it is off screen. [foreground] false is a [pause].
      */
     fun update(nowMs: Long, visible: Map<String, Double>, foreground: Boolean): List<String> {
         if (!foreground) {
-            since.clear()
+            pause()
             return emptyList()
         }
         since.keys.retainAll { (visible[it] ?: 0.0) >= ratio }
@@ -37,6 +37,9 @@ internal class SellwildViewability(
         }
         return out
     }
+
+    /** Nobody looks for now (the app is in the background): no card's second goes on. */
+    fun pause() = since.clear()
 
     /** Whether any card is waiting out its second (the view keeps ticking while one is). */
     fun pending(): Boolean = since.isNotEmpty()

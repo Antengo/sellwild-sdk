@@ -78,7 +78,7 @@ final class SellwildFeedViewTests: FeedViewTestCase {
         localizedAnswer = { .init(status: 200, headers: ["Content-Type": "application/json"], body: data) }
         let config = try feedConfig(["LOCALIZED_LISTINGS": try LocalizedListingsFactory.config(["frequency": 50])], col1: "LLL")
         let (feed, delegate) = loadedFeed(config)
-        XCTAssertEqual(delegate.calls, ["load", "ready 3"], "drawn without waiting for it (spec section 8.3)")
+        XCTAssertEqual(delegate.calls.first, "load")
         spin { feed.listings.count == 4 }
         // It goes in at every 2nd slot; no feed listing is replaced (spec section 4).
         XCTAssertEqual(card(in: cell(feed, 2))?.titleLabel.text, "Local pick")

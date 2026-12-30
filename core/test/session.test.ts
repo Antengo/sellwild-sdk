@@ -37,7 +37,9 @@ async function loaded (remote: Record<string, unknown> = RULES, routes: Record<s
   const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2, 3], { rv: 'r1' }, { 2: { url: 'https://other.example/item/2' }, 3: { dataSourceId: '31', remote_url: 'https://www.dealer.example/?ad=3' } })), ...routes })
   const o = options(f, extra)
   o.storage.items.set('_sw_uid', UID)
-  const r = loadedOk(await sdk.loadSellwildFeed(config(remote, cfg), o))
+  const first = loadedOk(await sdk.loadSellwildFeed(config(remote, cfg), o))
+  // The list a host shows in the end: the local listings are in.
+  const r = { ...first, listings: (await first.mixed) ?? first.listings }
   return { r, o, s: r.session, sink: o.sink }
 }
 
@@ -79,6 +81,34 @@ describe('reader id', () => {
     const write = feedFailures('storage.write.exception')
     expect(write.length).toBe(1)
     expect(write[0].attributes.errName).toBe('RangeError')
+  })
+
+  it('uid: two lists that load together share one read and get one id', async () => {
+    for (const async of [false, true]) {
+      const storage = testStorage({}, { async })
+      const getItem = vi.spyOn(storage, 'getItem')
+      const [a, b] = await Promise.all([sdk.readReaderId(storage), sdk.readReaderId(storage)])
+      expect(a).toBe(b)
+      expect(getItem).toHaveBeenCalledTimes(1)
+      expect(storage.items.get('_sw_uid')).toBe(a)
+    }
+  })
+
+  it('uid: two storages have two ids', async () => {
+    const [a, b] = await Promise.all([sdk.readReaderId(testStorage()), sdk.readReaderId(testStorage())])
+    expect(a).not.toBe(b)
+  })
+
+  it('uid: a read that failed is tried again by the next load, and the stored id wins over the one made meanwhile', async () => {
+    const storage = testStorage({ _sw_uid: UID }, { async: true })
+    const real = storage.getItem.bind(storage)
+    vi.spyOn(storage, 'getItem').mockImplementationOnce(() => Promise.reject(new TypeError('not ready'))).mockImplementation(real)
+    const [a, b] = await Promise.all([sdk.readReaderId(storage), sdk.readReaderId(storage)])
+    expect(a).toBe(b)
+    expect(a).not.toBe(UID)
+    expect(storage.items.get('_sw_uid')).toBe(UID)
+    expect(await sdk.readReaderId(storage)).toBe(UID)
+    expect(feedFailures('storage.read.exception')).toHaveLength(1)
   })
 
   it('uid: no storage keeps one id for the run', async () => {
@@ -164,6 +194,28 @@ describe('taps and links', () => {
     expect(s.urlFor(r.listings[2])).toMatch(/^https:\/\/sellwild\.com\/product\/7\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}&tda=42&sw_wuid=/)
   })
 
+  it('tap: a slug and bhTag the app changed are on the next link and click, with no new load', async () => {
+    const { s, r, o } = await loaded({}, {}, {}, { bhTag: 'bh-1' })
+    expect(s.urlFor('2')).toBe('https://other.example/item/2?tag=bh-1')
+    s.update({ slug: 'other-app', bhTag: 'bh-2' })
+    expect(s.tap(r.listings[1])).toBe('https://other.example/item/2?tag=bh-2')
+    s.update({})
+    expect(s.tap(r.listings[1])).toBe('https://other.example/item/2')
+    expect(o.sink.named('click').map((e) => e.attributes?.widgetName)).toEqual(['other-app', undefined])
+    expect((o.fetcher as ReturnType<typeof scriptedFetcher>).calls).toHaveLength(1)
+  })
+
+  it('tap: a local card tapped before it was reported as drawn is counted as drawn and clicked', async () => {
+    const routes = {
+      [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: ['examplecars-tx-a'] }),
+      [`${BASE}/vehicles/${LANE}/s/examplecars-tx-a.json`]: body(feedFile(['c0'])),
+    }
+    const { s, sink } = await loaded({ LOCAL_CAR_LANES: [{ lane: LANE, percent: 50 }] }, routes, {}, { geo: { state: 'TX' } })
+    s.tap('c0')
+    s.finish()
+    expect(sink.named('feedView')[0].attributes).toMatchObject({ pf_cf: 'examplecars-tx-a', pf_cs: '0', pf_ck: '1', pf_co: '0' })
+  })
+
   it('tap: a link that is not http(s) is refused, opens the product page, and is reported', async () => {
     const routes = { [FEED]: body(feedFile([8], {}, { 8: { url: ' JavaScript:alert(1)' } })) }
     const { s, r } = await loaded({}, routes)
@@ -174,10 +226,10 @@ describe('taps and links', () => {
     expect(f.attributes.severity).toBe('warn')
   })
 
-  it('tap: a relative link with a bhTag stays as it is and is reported', async () => {
+  it('tap: a relative link opens the product page and is reported once', async () => {
     const routes = { [FEED]: body(feedFile([8], {}, { 8: { url: '/item/8' } })) }
     const { s, r } = await loaded({}, routes, {}, { bhTag: 'bh-1' })
-    expect(s.tap(r.listings[0])).toBe('/item/8')
+    expect(s.tap(r.listings[0])).toMatch(/^https:\/\/sellwild\.com\/product\/8\?p=examplepub&/)
     expect(feedFailures('listings.item_url.invalid').length).toBe(1)
   })
 
@@ -200,8 +252,6 @@ describe('taps and links', () => {
     expect(sdk.setSearchParam('relative/path', 'tag', 'x')).toBeNull()
     expect(sdk.removeSearchParams('https://a.example/p?a=1', () => false)).toBe('https://a.example/p?a=1')
     expect(sdk.removeSearchParams('https://a.example/p?utm_a=1', (k) => k.startsWith('utm_'))).toBe('https://a.example/p')
-    expect(sdk.isWebLink('java\tscript:x')).toBe(false)
-    expect(sdk.isWebLink('//cdn.example/x')).toBe(true)
     expect(feedFailures()).toEqual([])
   })
 })
@@ -248,6 +298,14 @@ describe('view and feedView', () => {
       eventQueue.setPartnerCode('')
       vi.unstubAllGlobals()
     }
+  })
+
+  it('view: the partner code is trimmed and lower-cased, as on the click and the feedView', async () => {
+    const { s, r, sink } = await loaded({}, {}, {}, { partnerCode: ' ExamplePub ' })
+    s.tap(r.listings[0])
+    s.cardViewable(r.listings[0])
+    s.finish()
+    expect(sink.events.map((e) => [e.event, e.attributes?.code])).toEqual([['view', 'examplepub'], ['click', 'examplepub'], ['feedView', 'examplepub']])
   })
 
   it('view: a feed with no partner code leaves it out, for the events queue to stamp', () => {
@@ -316,7 +374,21 @@ describe('view and feedView', () => {
     s.finish()
     const fv = sink.named('feedView')
     expect(fv.length).toBe(1)
-    expect(fv[0].attributes).toEqual({ code: 'examplepub', release: sdk.SDK_VERSION, pf_fx: 'base', pf_fr: 'control', pf_fv: 'r1', pf_fc: 'examplepub', pf_fk: '2', pf_fo: '1' })
+    expect(fv[0].attributes).toEqual({ code: 'examplepub', release: sdk.SDK_VERSION, pf_fx: 'base', pf_fr: 'control', pf_fv: 'r1', pf_fc: 'examplepub', pf_fk: '2', pf_fo: '1', pf_ids: '1' })
+  })
+
+  it('feedView: pf_ids are the viewable cards\' listings, not one only drawn, and not a house card\'s', async () => {
+    const { s, r, sink } = await loaded()
+    s.cardViewable(r.listings[2])
+    s.cardViewable(r.listings[0])
+    s.cardViewable(r.listings[2])
+    s.cardDrawn(r.listings[1])
+    const house = { id: '900', title: 'extra car' } as unknown as SellwildListing
+    s.remember(house)
+    s.cardViewable(house)
+    s.cardViewable('900')
+    s.finish()
+    expect(sink.named('feedView')[0].attributes?.pf_ids).toBe('3,1')
   })
 
   it('feedView: slice readers send their pub as pf_fc and no empty pf_fv', async () => {
@@ -495,6 +567,12 @@ describe('failures', () => {
     expect(failure.label).toBe('feed')
     expect(failure.attributes.severity).toBe('warn')
     expect(failure.attributes.errName).toBe('Error')
+  })
+
+  it('session: events off in config, also as text, send nothing on the default queue', async () => {
+    const push = vi.spyOn(eventQueue, 'push').mockImplementation(() => undefined)
+    await sdk.loadSellwildFeed(config({}, { eventsEnabled: 'off' }), { fetcher: scriptedFetcher({ [FEED]: body(feedFile([1])) }), storage: testStorage() })
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('session: events off in config send nothing on the default queue', async () => {

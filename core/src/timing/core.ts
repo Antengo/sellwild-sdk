@@ -86,7 +86,7 @@ function hasBudget(step: unknown): step is BudgetStep {
   return step === 'config.fetch' || step === 'listings.fetch' || step === 'ad.firstLoad'
 }
 
-/** A positive whole number of ms from a remote value, else null. */
+/** A positive whole number of ms from a remote value, at most TIMING_LIMITS.maxMs, else null. */
 export function parseBudgetMs(v: unknown): number | null {
   let n: number | null = null
   if (typeof v === 'number') n = Number.isFinite(v) ? Math.floor(v) : null
@@ -94,7 +94,7 @@ export function parseBudgetMs(v: unknown): number | null {
     const t = trimAscii(v)
     if (MS_RE.test(t)) n = Number(t)
   }
-  return n !== null && n >= 1 ? n : null
+  return n !== null && n >= 1 ? Math.min(n, TIMING_LIMITS.maxMs) : null
 }
 
 /** The budget (ms) of `step`: the remote override, else the default; null for a step without one. */

@@ -23,14 +23,37 @@ internal data class SellwildFeedTag(
         /** A feed with no test: base, control, the file's rv. */
         fun base(rv: String?): SellwildFeedTag = SellwildFeedTag(BASE, CONTROL, rv.orEmpty())
 
-        /** A slices reader who is shown the feed file: under the pub's code when it is one. */
-        fun fallback(pubCode: String): SellwildFeedTag = SellwildFeedTag(
+        /** A slices reader who is shown the feed file, and why ([SellwildSliceMiss]): under a valid code only. */
+        fun fallback(pubCode: String, reason: String): SellwildFeedTag = SellwildFeedTag(
             SellwildFeedSlices.EXPERIMENT,
             FALLBACK,
+            swv = reason,
             swc = if (SellwildFeedSlices.isPubCode(pubCode)) pubCode else "",
         )
     }
 }
+
+/** Why a reader on the slices side was shown the listings feed (spec 2.10). */
+internal object SellwildSliceMiss {
+    const val NO_CODE = "no-code"
+    const val MANIFEST = "manifest"
+    const val NO_SLICES = "no-slices"
+    const val FETCH = "fetch"
+    const val EMPTY = "empty"
+
+    /** Only slow: counted by its tag, never reported. */
+    const val TIMEOUT = "timeout"
+}
+
+/** One slice's listings, as its file gave them, and the file's own rv. */
+internal class SellwildSliceFile(val id: String, val listings: List<SellwildListing>, val rv: String?)
+
+/** Slices as one list, the slice each listing id counts for, and the tag they are counted under. */
+internal class SellwildJoinedSlices(
+    val listings: List<SellwildListing>,
+    val sliceOf: Map<String, String>,
+    val tag: SellwildFeedTag,
+)
 
 /**
  * The slice library (remote config `SLICES`): pure parts. Mirrors the web
@@ -42,12 +65,23 @@ internal object SellwildFeedSlices {
 
     const val EXPERIMENT = "slices"
 
-    /** How long the manifest, and then each slice file, may take. */
-    const val FETCH_MS = 1500L
+    /** How long the manifest, and then each slice file, may take. The two waits below decide long before. */
+    const val FETCH_MS = 15_000L
+
+    /** With no slice here this long after the load started, the listings feed is asked for too. */
+    const val BACKUP_MS = 1500L
+
+    /** How long after the load started the slices may still take the place of a listings feed that is in. */
+    const val WAIT_MS = 3000L
 
     /** SLICE_COUNT past this reads this many: each slice is a request. */
     const val MAX_SLICE_COUNT = 4
 
+    /** Appended to the reader id before hashing, so a reader's side says nothing about where their slices start. */
+    private const val SHARE_SALT = ":slices-share"
+    private const val ALL_PERCENT = 100
+
+    private val SHARE_TEXT = Regex("^\\s*[0-9]{1,3}\\s*$")
     private val SLICE_ID = Regex("^s-[a-z0-9]{1,12}$")
     private val PUB_CODE = Regex("^[A-Za-z0-9_-]{1,40}$")
     private val FEED_CODE = Regex("listings-img-data-sm(?:-(?:avif|rss))?(?:-([^/?#]+))?(?:[?#]|$)")
@@ -55,6 +89,60 @@ internal object SellwildFeedSlices {
     private const val MAX_FEED_CODE = 64
 
     fun isPubCode(code: String): Boolean = PUB_CODE.matches(code)
+
+    /** SLICES_SHARE as a percent of readers: a whole 0 to 100, as a number or 1 to 3 digits of text; else 100. */
+    fun slicesShareOf(share: Any?): Int {
+        val percent = when {
+            share is Number -> share.toDouble()
+            share is String && SHARE_TEXT.matches(share) -> share.trim().toDouble()
+            else -> Double.NaN
+        }
+        val whole = percent % 1.0 == 0.0
+        return if (whole && percent >= 0 && percent <= ALL_PERCENT) percent.toInt() else ALL_PERCENT
+    }
+
+    /** Whether a reader reads slices: their id decides, so they stay on one side; with none, [random] (0 to 1). */
+    fun onSlicesSide(share: Any?, readerId: String?, random: Double): Boolean {
+        val percent = slicesShareOf(share)
+        return when {
+            percent == ALL_PERCENT || percent == 0 -> percent == ALL_PERCENT
+            readerId.isNullOrEmpty() -> random * ALL_PERCENT < percent
+            else -> SellwildFeedHash.fnv1a32(readerId + SHARE_SALT) % ALL_PERCENT < percent
+        }
+    }
+
+    private var roll: Double? = null
+
+    /** One random number (0 to 1) per app run, so a reader with no id stays on one side of SLICES_SHARE. */
+    @Synchronized fun appRoll(rng: () -> Double): Double = roll ?: rng().also { roll = it }
+
+    /** Forgets the app run's random number. Tests only. */
+    @Synchronized internal fun resetForTests() {
+        roll = null
+    }
+
+    /**
+     * The slices as one list: one listing from each in turn, in pick order, for a slice is one
+     * kind of thing and would fill a phone's screen with it. An id already placed is dropped,
+     * and counts for the slice that placed it. The first of [files] is the slice the view is
+     * counted for.
+     */
+    fun joinSlices(files: List<SellwildSliceFile>, manifest: JSONObject, pubCode: String): SellwildJoinedSlices {
+        val listings = ArrayList<SellwildListing>()
+        val sliceOf = HashMap<String, String>()
+        for (i in 0 until files.maxOf { it.listings.size }) {
+            for (file in files) {
+                val listing = file.listings.getOrNull(i)
+                val id = listing?.let { SellwildFeedLoader.idOf(it) }
+                // One with no id has nothing to compare, so it is kept.
+                if (listing == null || id != null && id in sliceOf) continue
+                if (id != null) sliceOf[id] = file.id
+                listings.add(listing)
+            }
+        }
+        val rv = manifest.opt("rv") as? String ?: files[0].rv
+        return SellwildJoinedSlices(listings, sliceOf, SellwildFeedTag(EXPERIMENT, files[0].id, rv.orEmpty(), pubCode))
+    }
 
     /** Everything before the feed URL's file name: `https://cache.sellwild.com`. */
     fun cacheBase(feedUrl: String): String {

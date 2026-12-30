@@ -4,7 +4,8 @@
 // src/core/utils/stateSlices.ts, localizedListings.ts and localizedMix.ts.
 //
 //   cars:   https://cache.sellwild.com/vehicles/<lane>/states/<st>.json  { v: 1, lane, state, slices: [ids] }
-//           https://cache.sellwild.com/vehicles/<lane>/s/<id>.json
+//           https://cache.sellwild.com/vehicles/<lane>/s/<id>.json       the cars, their photos inside
+//           https://cache.sellwild.com/vehicles/<lane>/s/<id>-webp.json  the same cars, photo addresses only
 //   sports: <baseUrl>/sports-slices/states/<st>.json                     { v: 1, lane: "sports", state, slices }
 //           <baseUrl>/sports-slices/s/<id>.json
 
@@ -77,6 +78,11 @@ enum SellwildStateSlices {
         isLane(lane) && isSliceId(id) ? "\(carsBaseUrl)vehicles/\(lane)/s/\(id).json" : nil
     }
 
+    /// The slice's light file: about 1 KB, against 114 KB with the photos inside.
+    static func carSliceLightUrl(lane: String, id: String) -> String? {
+        isLane(lane) && isSliceId(id) ? "\(carsBaseUrl)vehicles/\(lane)/s/\(id)-webp.json" : nil
+    }
+
     static func hasSportsSlices(urlTemplate: String) -> Bool { urlTemplate == sportsTemplate }
 
     private static func under(_ baseUrl: String, _ key: String) -> String {
@@ -131,6 +137,24 @@ enum SellwildStateSlices {
         var ids: [String] = []
         for case let id as String in list where isSliceId(id) && !ids.contains(id) { ids.append(id) }
         return ids.isEmpty ? nil : ids
+    }
+
+    /// A slice of this many cars or fewer is read whole.
+    static let wholeFileCars = 3.0
+
+    /// Whether a manifest's slices hold more cars than a phone should download
+    /// with their photos inside: its `perSlice`, a number, not text.
+    static func bigSlices(_ json: Any?) -> Bool {
+        guard let n = (json as? [String: Any])?["perSlice"] as? NSNumber else { return false }
+        return !SellwildJSValue.isBool(n) && n.doubleValue > wholeFileCars
+    }
+
+    /// The bucket's own address, as the light files name their photos.
+    private static let photoBucket = "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/"
+
+    /// A photo's address with the bucket's own replaced by the CDN's.
+    static func photoOnCdn(_ url: String) -> String {
+        url.hasPrefix(photoBucket) ? carsBaseUrl + url.dropFirst(photoBucket.count) : url
     }
 
     // MARK: Car lanes
@@ -189,15 +213,14 @@ enum SellwildStateSlices {
     static func everyNth(_ percent: Double) -> Int {
         if !(percent > 0) { return 0 }
         if percent >= 100 { return 1 }
-        return max(1, Int((100 / percent).rounded()))
+        // A tiny percent: a place further down than any feed goes.
+        return max(1, SellwildNumber.clampedInt((100 / percent).rounded()) ?? .max)
     }
 
     /// Put each of `secondary` (in its order, once, none already in
     /// `primary`) at every Nth place, keeping every listing of `primary` in
-    /// order: the list grows. The first `kept` places stay as they are (rows
-    /// the reader has already seen, spec section 8.3).
-    static func insertEveryNth<T>(_ primary: [T], _ secondary: [T], everyN: Int, kept: Int = 0,
-                                  id: (T) -> String?) -> [T] {
+    /// order: the list grows.
+    static func insertEveryNth<T>(_ primary: [T], _ secondary: [T], everyN: Int, id: (T) -> String?) -> [T] {
         if everyN <= 0 || secondary.isEmpty || primary.isEmpty { return primary }
         var ids = Set(primary.compactMap(id))
         var pool: [T] = []
@@ -211,7 +234,7 @@ enum SellwildStateSlices {
         var p = 0
         var s = 0
         while p < primary.count {
-            if out.count >= kept && (out.count + 1) % everyN == 0 && s < pool.count {
+            if (out.count + 1) % everyN == 0 && s < pool.count {
                 out.append(pool[s]); s += 1
             } else {
                 out.append(primary[p]); p += 1
@@ -221,9 +244,9 @@ enum SellwildStateSlices {
     }
 
     /// Shuffle `secondary`, then `insertEveryNth`.
-    static func insertShuffled<T>(_ primary: [T], _ secondary: [T], everyN: Int, kept: Int = 0, rng: () -> Double,
+    static func insertShuffled<T>(_ primary: [T], _ secondary: [T], everyN: Int, rng: () -> Double,
                                   id: (T) -> String?) -> [T] {
-        insertEveryNth(primary, shuffle(secondary, rng: rng), everyN: everyN, kept: kept, id: id)
+        insertEveryNth(primary, shuffle(secondary, rng: rng), everyN: everyN, id: id)
     }
 
     /// Fisher-Yates with an injectable rng.
@@ -231,7 +254,7 @@ enum SellwildStateSlices {
         var a = arr
         var i = a.count - 1
         while i > 0 {
-            let j = min(i, Int((rng() * Double(i + 1)).rounded(.down)))
+            let j = min(i, SellwildNumber.clampedInt((rng() * Double(i + 1)).rounded(.down)) ?? 0)
             a.swapAt(i, max(0, j))
             i -= 1
         }

@@ -42,6 +42,9 @@ public enum SellwildLocalizedListings {
         var slices: Int?
     }
 
+    /// Numbered files past this many are not asked for (spec section 4.2).
+    static let maxSlices = 10_000
+
     /// Resolve the active integration: local `config.localizedListings` wins
     /// entirely, else the raw remote `LOCALIZED_LISTINGS` object (which may be a
     /// `[String: Any]` or a JSON `String`). Returns nil when disabled (explicit
@@ -77,7 +80,7 @@ public enum SellwildLocalizedListings {
         )
         // clampedInt for the same reason as frequency.
         let slices = numeric(raw["slices"]).flatMap { SellwildNumber.clampedInt($0.rounded(.down)) } ?? 0
-        if slices > 1 { integration?.slices = slices }
+        if slices > 1 { integration?.slices = min(slices, maxSlices) }
         return integration
     }
 

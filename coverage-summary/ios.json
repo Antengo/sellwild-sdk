@@ -1,6 +1,6 @@
 {
   "platform": "ios",
-  "generatedAt": "2026-12-30T01:47:14.121Z",
+  "generatedAt": "2026-12-30T07:15:59.448Z",
   "tool": "xccov+llvm-cov",
   "commands": [
     "bash scripts/coverage/ios.sh",
@@ -16,20 +16,20 @@
       "ios/Sources/SellwildSDK/**"
     ],
     "lines": {
-      "covered": 8294,
-      "total": 8294,
+      "covered": 8590,
+      "total": 8590,
       "pct": 100
     },
     "branches": null,
     "regions": {
-      "covered": 4534,
-      "total": 4551,
-      "pct": 99.63
+      "covered": 4765,
+      "total": 4794,
+      "pct": 99.4
     },
     "functions": {
-      "covered": 1885,
-      "total": 1892,
-      "pct": 99.63
+      "covered": 1996,
+      "total": 2009,
+      "pct": 99.35
     },
     "unmeasured": []
   },
@@ -39,20 +39,20 @@
     ],
     "target": "SellwildSDK",
     "lines": {
-      "covered": 8295,
-      "total": 8354,
-      "pct": 99.29
+      "covered": 8591,
+      "total": 8650,
+      "pct": 99.32
     },
     "branches": null,
     "regions": {
-      "covered": 4534,
-      "total": 4580,
-      "pct": 99
+      "covered": 4765,
+      "total": 4823,
+      "pct": 98.8
     },
     "functions": {
-      "covered": 1885,
-      "total": 1917,
-      "pct": 98.33
+      "covered": 1996,
+      "total": 2034,
+      "pct": 98.13
     },
     "unmeasured": []
   },
@@ -106,7 +106,7 @@
       "reason": "network-call: GAM, Prebid Server, Safari; tests replace the environment."
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:33-37",
+      "path": "ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:35-39",
       "reason": "network-call: Safari loads the page; tests replace the environment."
     },
     {
@@ -118,7 +118,7 @@
       "reason": "crash-guard: init(coder:) traps by design; the feed registers this cell by class."
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedCells.swift:197-197",
+      "path": "ios/Sources/SellwildSDK/SellwildFeedCells.swift:199-199",
       "reason": "crash-guard: init(coder:) traps by design; the feed registers this cell by class."
     },
     {
@@ -153,14 +153,25 @@
       "missedLines": ""
     },
     {
+      "path": "ios/Sources/SellwildSDK/Core/SellwildClock.swift",
+      "lines": 100,
+      "branches": null,
+      "regions": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 3,
+      "linesTotal": 3,
+      "missedLines": ""
+    },
+    {
       "path": "ios/Sources/SellwildSDK/Core/SellwildFeedLayout.swift",
       "lines": 100,
       "branches": null,
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 115,
-      "linesTotal": 115,
+      "linesCovered": 126,
+      "linesTotal": 126,
       "missedLines": ""
     },
     {
@@ -266,11 +277,11 @@
       "path": "ios/Sources/SellwildSDK/Failures/SellwildFailures.swift",
       "lines": 100,
       "branches": null,
-      "regions": 100,
+      "regions": 98.8,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 143,
-      "linesTotal": 143,
+      "linesCovered": 149,
+      "linesTotal": 149,
       "missedLines": ""
     },
     {
@@ -346,8 +357,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 60,
-      "linesTotal": 60,
+      "linesCovered": 58,
+      "linesTotal": 58,
       "missedLines": ""
     },
     {
@@ -502,8 +513,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 346,
-      "linesTotal": 346,
+      "linesCovered": 315,
+      "linesTotal": 315,
       "missedLines": ""
     },
     {
@@ -513,19 +524,19 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 114,
-      "linesTotal": 114,
+      "linesCovered": 120,
+      "linesTotal": 120,
       "missedLines": ""
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildAPIClient+Retry.swift",
       "lines": 100,
       "branches": null,
-      "regions": 100,
+      "regions": 97.14,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 36,
-      "linesTotal": 36,
+      "linesCovered": 85,
+      "linesTotal": 85,
       "missedLines": ""
     },
     {
@@ -535,8 +546,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 102,
-      "linesTotal": 102,
+      "linesCovered": 107,
+      "linesTotal": 107,
       "missedLines": ""
     },
     {
@@ -565,11 +576,11 @@
       "path": "ios/Sources/SellwildSDK/SellwildConfigCache.swift",
       "lines": 100,
       "branches": null,
-      "regions": 95.92,
+      "regions": 96.3,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 102,
-      "linesTotal": 102,
+      "linesCovered": 108,
+      "linesTotal": 108,
       "missedLines": ""
     },
     {
@@ -579,8 +590,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 75,
-      "linesTotal": 75,
+      "linesCovered": 78,
+      "linesTotal": 78,
       "missedLines": ""
     },
     {
@@ -634,16 +645,16 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 283,
-      "linesTotal": 283,
+      "linesCovered": 284,
+      "linesTotal": 284,
       "missedLines": "",
-      "excludedLines": "53,100,197",
+      "excludedLines": "53,100,199",
       "whole": {
         "lines": 98.95,
-        "regions": 96.51,
-        "functions": 94.55,
-        "linesCovered": 283,
-        "linesTotal": 286
+        "regions": 96.63,
+        "functions": 94.64,
+        "linesCovered": 284,
+        "linesTotal": 287
       }
     },
     {
@@ -664,27 +675,27 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 3,
-      "linesTotal": 3,
+      "linesCovered": 4,
+      "linesTotal": 4,
       "missedLines": "",
-      "excludedLines": "33-37",
+      "excludedLines": "35-39",
       "whole": {
-        "lines": 50,
-        "regions": 75,
-        "functions": 75,
-        "linesCovered": 3,
-        "linesTotal": 6
+        "lines": 57.14,
+        "regions": 80,
+        "functions": 80,
+        "linesCovered": 4,
+        "linesTotal": 7
       }
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildFeedEvents.swift",
       "lines": 100,
       "branches": null,
-      "regions": 100,
+      "regions": 98.96,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 143,
-      "linesTotal": 143,
+      "linesCovered": 141,
+      "linesTotal": 141,
       "missedLines": ""
     },
     {
@@ -702,11 +713,11 @@
       "path": "ios/Sources/SellwildSDK/SellwildFeedFetch.swift",
       "lines": 100,
       "branches": null,
-      "regions": 100,
-      "functions": 100,
+      "regions": 98.55,
+      "functions": 96.43,
       "inGate": true,
-      "linesCovered": 67,
-      "linesTotal": 67,
+      "linesCovered": 98,
+      "linesTotal": 98,
       "missedLines": ""
     },
     {
@@ -727,8 +738,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 134,
-      "linesTotal": 134,
+      "linesCovered": 52,
+      "linesTotal": 52,
       "missedLines": ""
     },
     {
@@ -738,12 +749,12 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 260,
-      "linesTotal": 260,
+      "linesCovered": 220,
+      "linesTotal": 220,
       "missedLines": ""
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedSlices.swift",
+      "path": "ios/Sources/SellwildSDK/SellwildFeedLoader+Slices.swift",
       "lines": 100,
       "branches": null,
       "regions": 100,
@@ -754,44 +765,77 @@
       "missedLines": ""
     },
     {
+      "path": "ios/Sources/SellwildSDK/SellwildFeedRun.swift",
+      "lines": 100,
+      "branches": null,
+      "regions": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 172,
+      "linesTotal": 172,
+      "missedLines": ""
+    },
+    {
+      "path": "ios/Sources/SellwildSDK/SellwildFeedSlices.swift",
+      "lines": 100,
+      "branches": null,
+      "regions": 95.65,
+      "functions": 91.3,
+      "inGate": true,
+      "linesCovered": 138,
+      "linesTotal": 138,
+      "missedLines": ""
+    },
+    {
       "path": "ios/Sources/SellwildSDK/SellwildFeedView.swift",
       "lines": 100,
       "branches": null,
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 346,
-      "linesTotal": 346,
+      "linesCovered": 320,
+      "linesTotal": 320,
       "missedLines": "",
       "excludedLines": "174",
       "whole": {
-        "lines": 99.71,
-        "regions": 98.94,
-        "functions": 97.83,
-        "linesCovered": 346,
-        "linesTotal": 347
+        "lines": 99.69,
+        "regions": 98.83,
+        "functions": 97.65,
+        "linesCovered": 320,
+        "linesTotal": 321
       }
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedView+Load.swift",
+      "path": "ios/Sources/SellwildSDK/SellwildFeedView+House.swift",
       "lines": 100,
       "branches": null,
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 107,
-      "linesTotal": 107,
+      "linesCovered": 49,
+      "linesTotal": 49,
+      "missedLines": ""
+    },
+    {
+      "path": "ios/Sources/SellwildSDK/SellwildFeedView+Load.swift",
+      "lines": 100,
+      "branches": null,
+      "regions": 98,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 93,
+      "linesTotal": 93,
       "missedLines": ""
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildFeedView+Rows.swift",
       "lines": 100,
       "branches": null,
-      "regions": 99.07,
-      "functions": 97.87,
+      "regions": 99.01,
+      "functions": 97.83,
       "inGate": true,
-      "linesCovered": 206,
-      "linesTotal": 206,
+      "linesCovered": 193,
+      "linesTotal": 193,
       "missedLines": ""
     },
     {
@@ -864,8 +908,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 76,
-      "linesTotal": 76,
+      "linesCovered": 79,
+      "linesTotal": 79,
       "missedLines": ""
     },
     {
@@ -927,8 +971,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 153,
-      "linesTotal": 153,
+      "linesCovered": 152,
+      "linesTotal": 152,
       "missedLines": ""
     },
     {
@@ -1020,8 +1064,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 363,
-      "linesTotal": 363,
+      "linesCovered": 374,
+      "linesTotal": 374,
       "missedLines": ""
     },
     {
@@ -1064,19 +1108,19 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 67,
-      "linesTotal": 67,
+      "linesCovered": 68,
+      "linesTotal": 68,
       "missedLines": ""
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildStateSlices.swift",
       "lines": 100,
       "branches": null,
-      "regions": 100,
-      "functions": 100,
+      "regions": 98.61,
+      "functions": 97.87,
       "inGate": true,
-      "linesCovered": 136,
-      "linesTotal": 136,
+      "linesCovered": 147,
+      "linesTotal": 147,
       "missedLines": ""
     },
     {
@@ -1180,7 +1224,7 @@
     "exitCode": 0,
     "passed": true,
     "result": "Passed",
-    "passedTests": 954,
+    "passedTests": 1045,
     "failedTests": 0,
     "skippedTests": 0,
     "expectedFailures": 1,

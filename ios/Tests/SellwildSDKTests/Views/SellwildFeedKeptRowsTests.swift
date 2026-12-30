@@ -59,7 +59,7 @@ final class SellwildFeedKeptRowsTests: FeedViewTestCase {
 
         feed.load()
         spin { delegate.calls.filter { $0.hasPrefix("ready") }.count == 2 }
-        spin { feed.hasHouseCars }
+        spin { self.clock.pending.isEmpty }
         let card = try scrollToTheCar(feed)
         XCTAssertNotNil(card.window)
 

@@ -14,7 +14,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -123,14 +125,14 @@ data class SellwildListing(
     )
 
     /**
-     * The price as a whole number ("19315"), or null when it is not a positive number. ASCII
+     * The price as a whole number ("19315"), or null when it is not a positive, finite number. ASCII
      * digits in every locale, as iOS `String(format:)` gives: the device locale would print
      * Arabic-Indic digits under ar or fa.
      */
     val displayPrice: String?
         get() {
             val value = price?.toDoubleOrNull() ?: return null
-            return if (value > 0) String.format(Locale.ROOT, "%.0f", value) else null
+            return if (value > 0 && value.isFinite()) String.format(Locale.ROOT, "%.0f", value) else null
         }
 
     val primaryPhotoUrl: String?
@@ -155,9 +157,10 @@ data class SellwildListing(
      * 3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw=...` fallback
      *
      * With no link rules (no [remoteJson], or none in it) a link opens as it
-     * is, and so does the [remoteUrl] of a listing of data source 31, the dealer
-     * feed. A link that is not http(s) gives the product page instead. Null only
-     * for a listing with no id and no link.
+     * is. With no dealer rule, so does the [remoteUrl] of a listing of data source
+     * 31, the dealer feed. A link that is not absolute http(s) gives the product page
+     * instead, and is reported (listings.item_url.invalid). Null only for a listing with no
+     * id and no link that can open.
      * [SellwildFeedView] adds the feed's own tag; see [SellwildFeedView.urlFor].
      *
      * An https sellwild.com result also carries [readerId] as `sw_wuid`, so sellwild.com can
@@ -176,11 +179,12 @@ data class SellwildListing(
     internal fun tapUrl(partnerCode: String?, bhTag: String?, readerId: String?, rules: SellwildLinkRules): String? {
         if (!canOpen(rules)) return null
         val partner = if (!partnerCode.isNullOrEmpty()) partnerCode else "sellwild"
-        val link = SellwildListingLinks.listingUrl(SellwildListingLinks.inputOf(this), null, partner, bhTag, rules).url
-        return SellwildListingLinks.withWidgetUid(link, readerId)
+        val link = SellwildListingLinks.listingUrl(SellwildListingLinks.inputOf(this), null, partner, bhTag, rules)
+        for ((code, why) in link.failures) logFeedWarning(code, SellwildFailureComponent.LISTINGS, why)
+        return SellwildListingLinks.withWidgetUid(link.url, readerId)
     }
 
-    /** False for a listing with no id, no url and no dealer `remote_url`: a tap has nothing to open. */
+    /** False for a listing with no id and no link that can open: a tap has nothing to open. */
     internal fun canOpen(rules: SellwildLinkRules): Boolean =
         SellwildListingLinks.canOpen(SellwildListingLinks.inputOf(this), rules)
 }
@@ -341,7 +345,10 @@ class SellwildAPIClient internal constructor(
                     onFirstMiss()
                     delayMs(RETRY_DELAY_MS)
                 }
-                miss = when (val fetched = fetcher.fetch(url, PRIMARY_TIMEOUT_MS, attempt == 1)) {
+                val answer = fetcher.fetch(url, PRIMARY_TIMEOUT_MS, attempt == 1)
+                // A load that was dropped meanwhile seeds, times and reports nothing.
+                currentCoroutineContext().ensureActive()
+                miss = when (val fetched = answer) {
                     is SellwildFetch.Body -> {
                         fetchTimer()
                         onHeaders(fetched.headers)
@@ -568,16 +575,21 @@ class SellwildEventQueue internal constructor(
     }
 
     /**
-     * Analytics kill switch. Defaults on; [SellwildAdView] sets this from the
-     * resolved remote config (EVENTS_ENABLED) so events can be stopped via CMS
-     * without an app release. When off, [track] is a no-op.
+     * Whether events are sent: the app's own switch, on by default, and the remote config's
+     * (EVENTS_ENABLED), which stops them without an app release. Setting this sets the app's
+     * switch, which no remote config turns back on. When off, [track] is a no-op.
      */
     @Volatile
     var enabled: Boolean = true
+        get() = field && remoteEnabled
+
+    /** EVENTS_ENABLED of the resolved remote config. */
+    @Volatile
+    internal var remoteEnabled: Boolean = true
 
     /**
      * Whether this install sends the per-slot events of `MOBILE_EVENTS_DETAIL`.
-     * Off by default; set with [enabled]. See [SellwildEventDetail].
+     * Off by default; set with [remoteEnabled]. See [SellwildEventDetail].
      */
     @Volatile
     internal var detail: Boolean = false
@@ -591,7 +603,8 @@ class SellwildEventQueue internal constructor(
     @Volatile
     var partnerCode: String? = null
 
-    val uid: String by lazy(uidProvider)
+    private val readUid = lazy(uidProvider)
+    val uid: String by readUid
 
     /**
      * [uid] when it is kept in storage, else null: the slices keep no place for a reader with
@@ -633,7 +646,8 @@ class SellwildEventQueue internal constructor(
         label = label,
         amount = amount,
         attributes = attributes,
-        uid = uid,
+        // Not read yet: [post] fills it in, so no caller (the main thread) waits for storage.
+        uid = if (uidProvider is PrefsUid && !readUid.isInitialized()) "" else uid,
         createdTime = clock(),
     )
 
@@ -654,7 +668,8 @@ class SellwildEventQueue internal constructor(
         // batch is dropped instead of retried forever.
         var retry = false
         runCatching {
-            val body = buildBatchJson(batch, partnerCode, SellwildSDK.SDK_VERSION)
+            val events = batch.map { if (it.uid.isEmpty()) it.copy(uid = uid) else it }
+            val body = buildBatchJson(events, partnerCode, SellwildSDK.SDK_VERSION)
             retry = true // from here on a throw is a network failure
             val status = sender.post(EVENTS_URL, body)
             retry = isRetryableStatus(status)
@@ -719,11 +734,11 @@ class SellwildEventQueue internal constructor(
                     SellwildEventQueue(context.applicationContext).also { instance = it } to true
                 }
             }
-            // Outside the lock: attaching may send failures held before any Context
-            // existed (configure() has none), and sending calls uid, which reads prefs.
+            // On the queue's thread: attaching reads the uid from prefs, and the caller is
+            // often the main thread. Failures are held until then.
             if (created) {
                 queue.watchAppState()
-                SellwildFailures.attachQueue(queue)
+                queue.scope.launch { SellwildFailures.attachQueue(queue) }
             }
             return queue
         }

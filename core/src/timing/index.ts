@@ -84,7 +84,8 @@ export function recordTiming(step: TimingStep, ms: number, zoneId?: string): voi
         code: SLOW_CODES[slowStep] as FailureCode,
         component: COMPONENTS[slowStep],
         severity: 'warn',
-        message: `${step} took ${Math.round(ms)} ms`,
+        // No number: repeats of one slow step count as one failure (18.1.4).
+        message: `${step} was over its budget`,
         zoneId,
         context: { ms: Math.round(ms), budgetMs: budgetFor(step, ctx.remote) as number },
       })

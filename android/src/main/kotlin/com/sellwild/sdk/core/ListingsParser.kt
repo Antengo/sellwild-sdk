@@ -16,7 +16,26 @@ import org.json.JSONObject
 internal object ListingsParser {
 
     /** @throws JSONException when [json] is not a JSON object. */
-    fun parse(json: String): SellwildListingsResponse = parse(JSONObject(json))
+    fun parse(json: String): SellwildListingsResponse = parse(jsonObject(json))
+
+    /**
+     * [text] as a JSON object. The parser's own error quotes the text, and a failure report
+     * must hold no listing text (contracts/FAILURES.md section 3): this one does not.
+     *
+     * @throws JSONException when it is not one.
+     */
+    @Suppress("SwallowedException") // thrown again without the text it quotes
+    fun jsonObject(text: String): JSONObject = try {
+        JSONObject(text)
+    } catch (e: JSONException) {
+        throw JSONException("not a JSON object").apply { stackTrace = e.stackTrace }
+    }
+
+    /** The listings of a slice file's JSON (`result.rs`), or null for one with none. */
+    fun sliceListings(json: Any?): List<SellwildListing>? {
+        val rs = (json as? JSONObject)?.optJSONObject("result")?.optJSONArray("rs") ?: return null
+        return listings(rs).ifEmpty { null }
+    }
 
     /** [parse], or null when [json] is not a JSON object. */
     @Suppress("SwallowedException") // a predicate: the caller reports the body that is not JSON

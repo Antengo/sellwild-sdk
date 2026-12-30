@@ -120,8 +120,16 @@ class FailuresWiringTest {
 
         attachBy()
 
-        assertEquals(0, SellwildFailures.pendingCount)
-        stub.awaitEventsPost()
+        stub.awaitEventsPost().also { assertEquals(0, SellwildFailures.pendingCount) }
+    }
+
+    /** The shared queue attaches on its own thread, since that reads storage. */
+    private fun awaitNothingHeld() {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (SellwildFailures.pendingCount > 0) {
+            if (System.currentTimeMillis() > deadline) throw AssertionError("still held after 10 s")
+            Thread.sleep(10)
+        }
     }
 
     @Test
@@ -239,7 +247,7 @@ class FailuresWiringTest {
             // What SellwildAdView does: create the queue (which attaches), then set its switch.
             SellwildEventQueue.shared(context).enabled = false
 
-            assertEquals(0, SellwildFailures.pendingCount)
+            awaitNothingHeld()
             assertEquals(0, SellwildFailures.gateState.sessionCount)
             // Nothing was pushed, so no POST was launched.
             assertTrue(stub.requests.none { it.url.host == "events.sellwild.com" })
@@ -252,6 +260,7 @@ class FailuresWiringTest {
         // Attached: a failure is decided at once instead of held. The kill switch keeps
         // it off the wire.
         queue.enabled = false
+        SellwildFailures.attach(context)
         SellwildFailures.log(code = "config.fetch.parse", component = "remoteConfig")
         assertEquals(0, SellwildFailures.pendingCount)
         assertEquals(1, SellwildFailures.gateState.sessionCount)

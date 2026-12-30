@@ -2,7 +2,9 @@
 // widget's slices (spec/FEED-PARITY.md section 2). The fetching is in
 // ./loader.ts.
 
+import type { SellwildListing } from '../types'
 import { fnv1a32 } from './hash'
+import { listingIdOf } from './local'
 
 /**
  * The feed's click tag: experiment, arm and ranking version (`swx`, `swr`,
@@ -21,11 +23,18 @@ export const FEED_CONTROL = 'control'
 export const FEED_FALLBACK = 'fallback'
 export const SLICE_EXPERIMENT = 'slices'
 
-/** How long the manifest, and then each slice file, may take. */
-export const SLICE_FETCH_MS = 1500
+/** How long the manifest, and then each slice file, may take. The two waits below decide long before. */
+export const SLICE_FETCH_MS = 15_000
+/** With no slice here this long after the load started, the listings feed is asked for too. */
+export const SLICES_BACKUP_MS = 1500
+/** How long after the load started the slices may still take the place of a listings feed that is in. */
+export const SLICES_WAIT_MS = 3000
 /** SLICE_COUNT past this reads this many: each slice is a request. */
 export const MAX_SLICE_COUNT = 4
 
+/** Appended to the reader id before hashing, so a reader's side says nothing about where their slices start. */
+const SHARE_SALT = ':slices-share'
+const OFF_WORDS = ['false', '0', 'no', 'off']
 const SLICE_ID = /^s-[a-z0-9]{1,12}$/
 const PUB_CODE = /^[A-Za-z0-9_-]{1,40}$/
 const MAX_FEED_CODE = 64
@@ -37,6 +46,84 @@ export function baseTag (rv?: unknown): FeedArmTag {
 
 export function isPubCode (code: string): boolean {
   return PUB_CODE.test(code)
+}
+
+/** Why a reader on the slices side was shown the listings feed. */
+export type SliceMissReason = 'no-code' | 'manifest' | 'no-slices' | 'fetch' | 'empty' | 'timeout'
+
+/** The tag of the listings feed shown in place of slices: `swv` is why. */
+export function fallbackTag (pubCode: string, reason: SliceMissReason): FeedArmTag {
+  return { swx: SLICE_EXPERIMENT, swr: FEED_FALLBACK, swv: reason, swc: isPubCode(pubCode) ? pubCode : '' }
+}
+
+/**
+ * A remote on/off value (a Switch, spec words 4): text is on unless it is
+ * empty or `false`, `0`, `no` or `off` (any case, trimmed); anything else is
+ * its truthiness.
+ */
+export function envFlag (value: unknown): boolean {
+  if (typeof value === 'string') return value !== '' && OFF_WORDS.indexOf(value.trim().toLowerCase()) < 0
+  return Boolean(value)
+}
+
+/** SLICES_SHARE as a percent of readers: a whole number from 0 to 100, as a number or 1 to 3 digits of text; 100 for anything else. */
+export function slicesShareOf (share: unknown): number {
+  const n = typeof share === 'string' && /^\s*\d{1,3}\s*$/.test(share) ? Number(share) : share
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100 ? n : 100
+}
+
+/** Whether a reader reads slices: their id decides, so they stay on one side; with no id, `random` (0 to 1) does. */
+export function onSlicesSide (share: unknown, readerId: string | null | undefined, random: number): boolean {
+  const percent = slicesShareOf(share)
+  if (percent === 100 || percent === 0) return percent === 100
+  return readerId ? fnv1a32(readerId + SHARE_SALT) % 100 < percent : random * 100 < percent
+}
+
+let roll: number | null = null
+
+/** One random number (0 to 1) per app run, so a reader with no id stays on one side of SLICES_SHARE. */
+export function appRoll (rng: () => number = Math.random): number {
+  if (roll === null) roll = rng()
+  return roll
+}
+
+/** Forget the app run's random number. For tests. */
+export function resetAppRollForTests (): void {
+  roll = null
+}
+
+/** One slice's listings, as its file gave them. */
+export interface SliceFile {
+  id: string
+  listings: SellwildListing[]
+  /** The file's own rv, or null. */
+  rv: string | null
+}
+
+/**
+ * The slices as one list: one listing from each in turn, in pick order, for
+ * a slice is one kind of thing and would fill a phone's screen with it. An
+ * id already placed is dropped, and counts for the slice that placed it.
+ * `files[0]` is the slice the view is counted for.
+ */
+export function joinSlices (files: readonly SliceFile[], manifest: unknown, pubCode: string): { listings: SellwildListing[], sliceOf: Map<string, string>, tag: FeedArmTag } {
+  const listings: SellwildListing[] = []
+  const sliceOf = new Map<string, string>()
+  const longest = Math.max(...files.map((f) => f.listings.length))
+  for (let i = 0; i < longest; i++) {
+    for (const file of files) {
+      if (i >= file.listings.length) continue
+      const id = listingIdOf(file.listings[i])
+      if (id !== null) {
+        if (sliceOf.has(id)) continue
+        sliceOf.set(id, file.id)
+      }
+      listings.push(file.listings[i])
+    }
+  }
+  const listed = (manifest as { rv?: unknown } | null | undefined)?.rv
+  const rv = typeof listed === 'string' ? listed : files[0].rv ?? ''
+  return { listings, sliceOf, tag: { swx: SLICE_EXPERIMENT, swr: files[0].id, swv: rv, swc: pubCode } }
 }
 
 /** Everything before the feed URL's file name: `https://cache.sellwild.com`. */

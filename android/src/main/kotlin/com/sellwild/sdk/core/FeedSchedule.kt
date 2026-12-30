@@ -205,11 +205,17 @@ internal object FeedSchedule {
     /**
      * The listing that house-backfills the ad slot at [position] (MREC rows, when no CMS house
      * image is set): one with a photo, rotating by position, not already shown as a listing row
-     * in [rows] unless every candidate is. Null when there are no listings.
+     * in [rows] or one of [inHouseCards] unless every candidate is. Null when there are no
+     * listings.
      */
-    fun houseListing(listings: List<SellwildListing>, rows: List<FeedRow>, position: Int): SellwildListing? {
+    fun houseListing(
+        listings: List<SellwildListing>,
+        rows: List<FeedRow>,
+        position: Int,
+        inHouseCards: Set<String> = emptySet(),
+    ): SellwildListing? {
         val shownIds = rows.filterIsInstance<FeedRow.Listing>().map { it.listing.id }.toSet()
-        return SellwildHouseAd.pickListing(listings, position, shownIds)
+        return SellwildHouseAd.pickListing(listings, position, shownIds + inHouseCards)
     }
 
     /** The zone for the [idx]th G/D token: round robin over [zones]; null when there are none or it is empty. */

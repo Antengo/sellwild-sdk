@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import * as sdk from '../src'
-import type { FeedArmTag, LocalCarLane } from '../src'
+import type { FeedArmTag, FetchResult, LocalCarLane, SellwildListing, SliceMissReason } from '../src'
 
 type Case = Record<string, unknown>
 
@@ -57,6 +57,42 @@ const checks: Record<string, (c: Case) => void> = {
   insertEveryNth: (c) => expect(sdk.insertEveryNth(strs(c.primary), strs(c.secondary), num(c.everyN), (s) => s)).toEqual(c.out),
   localCarsIntegration: (c) => expect(sdk.localCarsIntegration(c.setting, () => num(c.rng))).toEqual(c.out),
   sliceStartNoId: (c) => expect(sdk.sliceStart(num(c.count), null, () => num(c.rng))).toBe(c.out),
+  envFlag: (c) => expect(sdk.envFlag(c.in)).toBe(c.out),
+  slicesShareOf: (c) => expect(sdk.slicesShareOf(c.in)).toBe(c.out),
+  onSlicesSide: (c) => expect(sdk.onSlicesSide(c.share, c.uid as string | null, num(c.random))).toBe(c.out),
+  joinSlices: (c) => {
+    const files = (c.slices as Array<{ id: string, listings: string[], rv?: string }>).map(({ id, listings, rv }) => ({
+      id,
+      listings: listings.map((l) => ({ id: l }) as unknown as SellwildListing),
+      rv: rv ?? null,
+    }))
+    const joined = sdk.joinSlices(files, 'rv' in c ? { rv: c.rv } : {}, 'examplepub')
+    const out = c.out as { ids: string[], slices: string[], tag: FeedArmTag }
+    expect(joined.listings.map((l) => l.id)).toEqual(out.ids)
+    expect(out.ids.map((id) => joined.sliceOf.get(id))).toEqual(out.slices)
+    expect(joined.tag).toEqual(out.tag)
+  },
+  fallbackTag: (c) => expect(sdk.fallbackTag(str(c.code), c.reason as SliceMissReason)).toEqual(c.out),
+  bigSlices: (c) => expect(sdk.bigSlices(c.in)).toBe(c.out),
+  photoOnCdn: (c) => expect(sdk.photoOnCdn(str(c.in))).toBe(c.out),
+  sliceReadCode: (c) => {
+    const answer: FetchResult = c.answer === 'network' ? { kind: 'network' }
+      : c.answer === 200 ? { kind: 'body', text: c.json ? '{}' : '<html>', headers: {} }
+        : { kind: 'http', status: num(c.answer) }
+    const read = sdk.sliceReadOf(answer, c.stage as 'm' | 's')
+    expect(read.ok ? 'ok' : read.why).toBe(c.out)
+  },
+  nextSlices: (c) => expect(sdk.nextSlices(c.slice as number | null, num(c.slices), num(c.count))).toEqual(c.out),
+  insertShuffled: (c) => expect(sdk.insertShuffled(strs(c.primary), strs(c.secondary), num(c.everyN), () => num(c.rng), (s) => s)).toEqual(c.out),
+  titleKey: (c) => expect(sdk.titleKey(c.in)).toBe(c.out),
+  carKind: (c) => expect(sdk.carKind(c.in)).toBe(c.out),
+  pickExtraCar: (c) => {
+    const cars = (c.cars as Array<{ id: string, title: string, photo: boolean }>)
+      .map(({ id, title, photo }) => ({ id, title, photos: photo ? [{ url: `https://img.example/${id}.jpg` }] : [] }) as unknown as SellwildListing)
+    const page = c.page as Record<'ids' | 'titles' | 'kinds' | 'neighborKinds', string[]>
+    const shown = { ids: new Set(page.ids), titles: new Set(page.titles), kinds: new Set(page.kinds), neighborKinds: new Set(page.neighborKinds) }
+    expect(sdk.pickExtraCar(cars, shown)?.id ?? null).toBe(c.out)
+  },
 }
 
 /** The urls section is one object: the pub and lane read back from the web's own URLs. */
@@ -72,6 +108,7 @@ function checkUrls (u: Record<string, string>) {
   expect(sdk.carManifestUrl(lane, 'TX')).toBe(u.carManifestUrl)
   const sliceId = u.carSliceUrl.slice(u.carSliceUrl.lastIndexOf('/') + 1).replace(/\.json$/, '')
   expect(sdk.carSliceUrl(lane, sliceId)).toBe(u.carSliceUrl)
+  expect(sdk.carSliceLightUrl(lane, sliceId)).toBe(u.carSliceLightUrl)
   expect(sdk.localCarsFileId(lane, 'TX', 7)).toBe(u.carsFileId)
   expect(sdk.localFileId('TX', 7)).toBe(u.localFileId)
 }

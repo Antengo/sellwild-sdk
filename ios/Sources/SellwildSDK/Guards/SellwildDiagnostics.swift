@@ -21,7 +21,8 @@ enum SellwildDiagnostics {
     static let maxFrames = 30
 
     /// The reports in one payload: each crash, hang, CPU and disk-write
-    /// diagnostic whose call stack has a Sellwild frame. Unreadable JSON → none.
+    /// diagnostic with a Sellwild frame in the thread at fault. Unreadable
+    /// JSON → none.
     static func reports(fromJSON data: Data) -> [Report] {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
         return kinds.flatMap { kind in
@@ -73,14 +74,13 @@ enum SellwildDiagnostics {
         }
     }
 
-    /// The frames of the first call stack that has a Sellwild frame (the
-    /// attributed thread first), one `<binary> +<offset>` per line, the
-    /// innermost first; nil when no stack has one.
+    /// The frames of the thread at fault, one `<binary> +<offset>` per line,
+    /// the innermost first, when it has a Sellwild frame; else nil. A Sellwild
+    /// frame in any other thread says nothing: ours may only be waiting there
+    /// while the host app crashes.
     static func sellwildStack(_ tree: [String: Any]?) -> String? {
         let stacks = tree?["callStacks"] as? [[String: Any]] ?? []
-        let attributed = stacks.filter { $0["threadAttributed"] as? Bool == true }
-        let ordered = attributed + stacks.filter { $0["threadAttributed"] as? Bool != true }
-        for stack in ordered {
+        for stack in stacks where stack["threadAttributed"] as? Bool == true {
             let frames = flatten(stack["callStackRootFrames"] as? [[String: Any]] ?? [])
             if frames.contains(where: { isSellwildBinary($0.binary) }) {
                 return frames.prefix(maxFrames).map { "\($0.binary) +\($0.offset)" }.joined(separator: "\n")

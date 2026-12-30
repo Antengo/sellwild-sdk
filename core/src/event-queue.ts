@@ -36,10 +36,14 @@ export class EventQueue {
   // Hard cap so a persistently-failing endpoint can't grow the queue unbounded.
   private readonly maxQueue = 1000
   private uid: string = ''
-  // Kill switch. Defaults on; configure() calls setEnabled with the CMS
-  // EVENTS_ENABLED flag. When off, events are neither queued nor sent (and any
-  // pending batch is dropped on flush).
-  private enabled = true
+  // Two switches, both on by default, and events go only while both are: the
+  // app's own (setEnabled, e.g. a reader who said no) and the CMS
+  // EVENTS_ENABLED kill switch (setRemoteEnabled, called by configure()). One
+  // switch for both would let the next config fetch undo the app's opt-out.
+  // While off, events are neither queued nor sent (and any pending batch is
+  // dropped on flush).
+  private appEnabled = true
+  private remoteEnabled = true
   // Host platform, stamped into every event's `attributes` bag for an
   // installed-base census. Empty until the host calls setPlatform(); when unset
   // the platform key is omitted (only sdkVersion is added).
@@ -50,9 +54,22 @@ export class EventQueue {
 
   constructor(private readonly deps: Omit<EventQueueDeps, 'url'> & { url?: string }) {}
 
-  /** Toggle event sending. Pass `config.eventsEnabled` from a resolved config. */
+  /**
+   * The app's own switch. `setEnabled(false)` stops events until the app calls
+   * `setEnabled(true)`: no config fetch turns them back on. It does not lift a
+   * remote EVENTS_ENABLED=false.
+   */
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled
+    this.appEnabled = enabled
+  }
+
+  /** The CMS EVENTS_ENABLED switch, set by configure(). Not for apps: use setEnabled. */
+  setRemoteEnabled(enabled: boolean): void {
+    this.remoteEnabled = enabled
+  }
+
+  private get enabled(): boolean {
+    return this.appEnabled && this.remoteEnabled
   }
 
   /**

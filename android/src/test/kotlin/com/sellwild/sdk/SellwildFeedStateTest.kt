@@ -251,10 +251,11 @@ class SellwildFeedStateTest {
 
     @Test
     fun `local files count per kind, extras as file seen clicks offsite`() {
-        val e = SellwildFeedExposure(null, "u")
-        e.noteSliceRead(SellwildLocalKind.CARS, "mto")
-        e.noteSliceRead(SellwildLocalKind.CARS, "ok")
-        e.noteSliceRead(SellwildLocalKind.LOCAL, "s404")
+        val reads = SellwildSliceReads()
+        val e = SellwildFeedExposure(null, "u", reads)
+        reads.note(SellwildLocalKind.CARS, "mto")
+        reads.note(SellwildLocalKind.CARS, "ok")
+        reads.note(SellwildLocalKind.LOCAL, "s404")
         e.noteLocalDrawn(SellwildLocalKind.CARS, "examplecars-tx-1")
         e.noteLocalDrawn(SellwildLocalKind.CARS, "examplecars-tx-1")
         e.noteLocalSeen(SellwildLocalKind.CARS, "examplecars-tx-1", "c1")
@@ -278,6 +279,20 @@ class SellwildFeedStateTest {
             ),
             e.attributes(),
         )
+    }
+
+    @Test
+    fun `pf_ids has ids of 1 to 20 digits, each once, at most 40, right after the clicks`() {
+        val e = SellwildFeedExposure(null, "u")
+        e.noteFeedSeen()
+        listOf("7", "x1", "", "123456789012345678901", "12345678901234567890", "7", "-4", "1.5", " 8")
+            .forEach(e::noteListingSeen)
+        assertEquals("7,12345678901234567890", e.attributes()["pf_ids"])
+        assertEquals(listOf("pf_fx", "pf_fr", "pf_fc", "pf_fk", "pf_fo", "pf_ids"), e.attributes().keys.toList())
+        for (n in 100..200) e.noteListingSeen("$n")
+        val ids = e.attributes().getValue("pf_ids").split(",")
+        assertEquals(40, ids.size)
+        assertEquals("the first ones seen", "137", ids.last())
     }
 
     @Test
@@ -386,11 +401,6 @@ class SellwildFeedStateTest {
         assertTrue(SellwildJs.number(listOf(1)).isNaN())
         assertNull(SellwildJs.numeric(Double.NaN))
         assertNull(SellwildJs.numeric(true))
-        assertTrue(SellwildJs.flag("on", false))
-        assertFalse(SellwildJs.flag("off", true))
-        assertFalse(SellwildJs.flag(0, true))
-        assertTrue(SellwildJs.flag("maybe", true))
-        assertTrue(SellwildJs.flag("", true))
         assertNull(SellwildJs.remoteValue("not json", "A"))
         assertNull(SellwildJs.remoteValue("""{"A":null}""", "A"))
         assertEquals(true, SellwildJs.remoteValue("""{"A":true}""", "A"))

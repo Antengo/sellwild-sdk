@@ -100,7 +100,7 @@ internal object SellwildConfigCache {
             if (!dir.isDirectory) dir.mkdirs()
             val file = deniedFile(dir, partnerCode, slug)
             val previous = if (file.isFile) file.readText().trim().toIntOrNull() ?: 0 else 0
-            val count = previous.coerceAtLeast(0) + 1
+            val count = if (previous == Int.MAX_VALUE) previous else previous.coerceAtLeast(0) + 1
             file.writeText(count.toString())
             count
         }.onFailure { report(SellwildFailureCode.STORAGE_WRITE_EXCEPTION, it) }.getOrDefault(1)

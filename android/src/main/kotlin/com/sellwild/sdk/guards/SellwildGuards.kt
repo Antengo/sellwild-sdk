@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Sellwild views attached to a window now, for the memory report. */
-object SellwildViews {
+internal object SellwildViews {
     val adViews = AtomicInteger()
     val feedViews = AtomicInteger()
 }
@@ -51,27 +51,36 @@ internal object SellwildGuards {
         }
     }
 
-    /** Whether trim [level] means memory is low (TRIM_MEMORY_RUNNING_LOW or worse; not UI_HIDDEN). */
+    /**
+     * Whether trim [level] means memory is low while the app is on screen: exactly
+     * TRIM_MEMORY_RUNNING_LOW or TRIM_MEMORY_RUNNING_CRITICAL. The others only say that the app
+     * went to the background (FAILURES.md 18.3).
+     */
     @Suppress("DEPRECATION")
     fun isLowMemory(level: Int): Boolean =
-        level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
 
-    /** One sdk.memory.warning per process, when [level] means memory is low. */
-    fun onTrimMemory(level: Int, footprintMb: () -> Long) {
-        if (!isLowMemory(level) || !memoryReported.compareAndSet(false, true)) return
-        SellwildFailures.log(
-            code = SellwildFailureCode.SDK_MEMORY_WARNING,
-            component = SellwildFailureComponent.SDK,
-            severity = SellwildFailureSeverity.WARN,
-            message = "low memory (trim level $level)",
-            context = mapOf(
-                "footprintMb" to footprintMb(),
-                "adViews" to SellwildViews.adViews.get(),
-                "feedViews" to SellwildViews.feedViews.get(),
-                "level" to level,
-            ),
-        )
+    /**
+     * One sdk.memory.warning per process. [footprintMb] takes tens of ms, so [runner] reads it;
+     * the views are counted now, before they go.
+     */
+    fun onLowMemory(footprintMb: () -> Long) {
+        if (!memoryReported.compareAndSet(false, true)) return
+        val views = mapOf("adViews" to SellwildViews.adViews.get(), "feedViews" to SellwildViews.feedViews.get())
+        runCatching { runner(Runnable { reportMemory(views, runCatching(footprintMb)) }) }
+            // No thread to read it on (memory is low): the warning goes without the footprint.
+            .onFailure { reportMemory(views, Result.failure(it)) }
     }
+
+    private fun reportMemory(views: Map<String, Int>, footprint: Result<Long>) = SellwildFailures.log(
+        code = SellwildFailureCode.SDK_MEMORY_WARNING,
+        component = SellwildFailureComponent.SDK,
+        severity = SellwildFailureSeverity.WARN,
+        error = footprint.exceptionOrNull(),
+        message = "low memory",
+        context = footprint.fold({ mapOf("footprintMb" to it) }, { emptyMap() }) + views,
+    )
 
     /** The app's total PSS in MB (Debug.MemoryInfo). */
     fun footprintMb(): Long {
@@ -87,7 +96,7 @@ internal object SellwildGuards {
             val lastSeen = if (prefs.contains(LAST_EXIT_KEY)) prefs.getLong(LAST_EXIT_KEY, 0L) else null
             val manager = context.getSystemService(ActivityManager::class.java)
             val records = manager.getHistoricalProcessExitReasons(context.packageName, 0, 0).map(::recordOf)
-            val decision = ExitReasons.decide(records, lastSeen)
+            val decision = ExitReasons.decide(records, lastSeen, System.currentTimeMillis(), Build.VERSION.SDK_INT)
             decision.lastSeen?.let { prefs.edit().putLong(LAST_EXIT_KEY, it).apply() }
             decision.reports.forEach { report ->
                 SellwildFailures.logStack(
@@ -113,7 +122,10 @@ internal object SellwildGuards {
         reason = info.reason,
         timestamp = info.timestamp,
         description = info.description,
-        trace = if (info.reason == ApplicationExitInfo.REASON_ANR) readTrace(info) else null,
+        trace = when (info.reason) {
+            ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_CRASH_NATIVE -> readTrace(info)
+            else -> null
+        },
     )
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
@@ -138,16 +150,14 @@ internal object SellwildGuards {
         runner = threadRunner
     }
 
-    @Suppress("DEPRECATION") // the TRIM_MEMORY_* levels Android still delivers
     private class MemoryCallbacks : ComponentCallbacks2 {
-        override fun onTrimMemory(level: Int) = SellwildGuards.onTrimMemory(level, ::footprintMb)
+        override fun onTrimMemory(level: Int) {
+            if (isLowMemory(level)) SellwildGuards.onLowMemory(::footprintMb)
+        }
 
         override fun onConfigurationChanged(newConfig: Configuration) = Unit
 
         @Deprecated("ComponentCallbacks.onLowMemory", ReplaceWith("onTrimMemory"))
-        override fun onLowMemory() = SellwildGuards.onTrimMemory(
-            ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
-            ::footprintMb
-        )
+        override fun onLowMemory() = SellwildGuards.onLowMemory(::footprintMb)
     }
 }

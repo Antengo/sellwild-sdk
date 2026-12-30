@@ -35,6 +35,23 @@ internal object HouseImages {
         return Source.Remote(remote)
     }
 
+    /**
+     * What to shrink a photo by when it is decoded, a power of 2 (BitmapFactory's inSampleSize):
+     * the most that leaves it as big as it is drawn on both sides, and enough that Android can
+     * draw it at all (it throws for a bitmap over 100 MB).
+     */
+    fun sampleSize(width: Int, height: Int, drawnWidth: Int, drawnHeight: Int): Int {
+        var sample = 1
+        fun halfIsEnough() =
+            width / sample / 2 >= drawnWidth.coerceAtLeast(1) && height / sample / 2 >= drawnHeight.coerceAtLeast(1)
+        fun tooBig() = (width / sample).toLong() * (height / sample) > MAX_PIXELS
+        while (halfIsEnough() || tooBig()) sample *= 2
+        return sample
+    }
+
+    /** 32 MB at 4 bytes a pixel. */
+    private const val MAX_PIXELS = 8_000_000L
+
     /** djb2 over the URL's bytes: the stable (launch-independent) disk cache file name. */
     fun djb2(url: String): Long {
         var hash = 5381L
