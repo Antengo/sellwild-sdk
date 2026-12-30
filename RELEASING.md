@@ -11,7 +11,7 @@ Partners get compiled packages, never source. [`release/README.md`](./release/RE
 A release is complete only when ALL of these pass:
 
 - [ ] **Release check (compiled packages)** passes on the release commit, and the release uses the files it made
-- [ ] No source shipped: `sdk-X.Y.Z-sources.jar` answers 404 on maven.sellwild.com, and `npm pack @sellwild/react-native-sdk@X.Y.Z` has no `src/`
+- [ ] No source shipped: `sdk-X.Y.Z-sources.jar` answers 404 on maven.sellwild.com, and `npm pack @sellwild/react-native-sdk@X.Y.Z` has no `.ts` or `.tsx` file but the `.d.ts` ones (its `ios/` and `android/` are source on purpose: the app compiles them)
 - [ ] iOS SPM: fresh `swift package resolve` pulls the new version
 - [ ] iOS CocoaPods: `pod install --repo-update` in a **scratch project** (not this repo) installs the new version with `pod 'SellwildSDK', :git => 'https://github.com/Antengo/sellwild-sdk.git', :tag => 'X.Y.Z'` (CocoaPods trunk is read-only since 2026-12-02; see iOS Release Steps)
 - [ ] Android: new AAR resolves from `https://maven.sellwild.com` (not Maven Local), including its transitive `com.sellwild:PrebidMobile-*` fork deps
@@ -56,11 +56,11 @@ At launch, an app with both `PrebidMobile` and the fork logs `Class OMIDPrebidor
 
 ### 2. This repo (sellwild-sdk)
 
-Bump the version in the files listed in Hard Rules (podspec `s.version`, and the fork pins in the podspec and `Package.swift` if the fork changed). Merge the release PR, then run **Release check (compiled packages)** on the merge commit (`gh workflow run release-check-compiled.yml`) and download its `ios-release` artifact.
+Bump the version in the files listed in Hard Rules (podspec `s.version`, and the fork pins in the podspec and `Package.swift` if the fork changed). Merge the release PR, then run **Release check (compiled packages)** on the merge commit (`gh workflow run release-check-compiled.yml`) and download its `ios-release` artifact. Run by hand, it refuses a version that is released already. `built-from.json` in the artifact names the commit it was built from: check that it is the merge commit.
 
 (Until the source moves to its own private repo, skip the rest of this step and tag the merge commit instead: `git tag -a X.Y.Z <merge-sha> -F <message-file> && git push origin refs/tags/X.Y.Z`.)
 
-The public repo, `Antengo/sellwild-sdk`, holds only that artifact's `repo/` folder. Commit it there, then make the GitHub release **with the zips attached in the same command**: SPM and CocoaPods download them as soon as they see the tag, and check their checksums.
+The public repo, `Antengo/sellwild-sdk`, holds only that artifact's `repo/` folder, with the licenses of the software we ship inside it. Commit it there, then make the GitHub release **with the zips attached in the same command**: SPM and CocoaPods download them as soon as they see the tag, and check their checksums.
 
 ```bash
 gh release create X.Y.Z --repo Antengo/sellwild-sdk --target <public-repo-sha> \
@@ -89,7 +89,7 @@ JAVA_HOME="$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents/Home" \
 # 3. Upload ONLY the new version folder. Maven Local's metadata lists just the
 #    new version, so never sync it over the bucket's maven-metadata.xml:
 aws s3 sync ~/.m2/repository/com/sellwild/sdk/X.Y.Z/ s3://maven.sellwild.com/releases/com/sellwild/sdk/X.Y.Z/ \
-  --cache-control "max-age=86400,public" --exclude "maven-metadata-local.xml*"
+  --cache-control "max-age=86400,public" --exclude "maven-metadata-local.xml*" --exclude "*-sources.jar*"
 #    Then download the bucket's sdk/maven-metadata.xml, add X.Y.Z to <versions>,
 #    set <latest>/<release> to X.Y.Z and <lastUpdated> to now (UTC), regenerate
 #    its .md5/.sha1/.sha256/.sha512 (bare hash, no newline) and upload all five.
@@ -182,5 +182,5 @@ scratch Podfile. That's a local workaround, not a partner step.
 
 1. **Never move an existing tag.** Cut a new patch version instead.
 2. **Never announce a release based on `pod spec lint` or a local build.** Only a clean-environment install counts.
-3. **Version numbers stay in lockstep** across `SellwildSDK.podspec`, `android/build.gradle.kts`, `SDK_VERSION` in `SellwildSDK.kt` and `core/src/config.ts`, `sdkVersion` in `SellwildRemoteConfig.swift`, both `package.json` files (and RN's `@sellwild/sdk-core` range), the RN bridge's `com.sellwild:sdk` pin, and the README install line. `Package.swift` pins only the fork.
+3. **Version numbers stay in lockstep** across `SellwildSDK.podspec`, `android/build.gradle.kts`, `SDK_VERSION` in `SellwildSDK.kt` and `core/src/config.ts`, `sdkVersion` in `SellwildRemoteConfig.swift`, both `package.json` files (and RN's `@sellwild/sdk-core` range), the RN bridge's `com.sellwild:sdk` pin, and the README install line. `Package.swift` pins only the fork. `release/versions.mjs` checks all but the README and stops the npm and iOS packages when they differ.
 4. **Fork before SDK.** Tag and release the fork before the SDK version that pins it.

@@ -97,38 +97,9 @@ The Android SDK is published as an AAR to a self-hosted Maven repository at http
 - Android Studio with SDK platform 35 and build tools
 - AWS CLI configured
 
-### Build and Publish
+### Publish
 
-```bash
-cd android
-./gradlew publishReleasePublicationToMavenLocal
-```
-
-This outputs the AAR, POM and Gradle module to `~/.m2/repository/com/sellwild/sdk/<version>/`. The full release procedure (version bump, upload, metadata, verification) is in [RELEASING.md](../RELEASING.md).
-
-### Deploy to S3
-
-```bash
-aws s3 sync ~/.m2/repository/com/sellwild/ s3://maven.sellwild.com/releases/com/sellwild/ \
-  --cache-control "max-age=86400,public"
-```
-
-### Invalidate CloudFront Cache
-
-```bash
-aws cloudfront create-invalidation \
-  --distribution-id E16P8KJDWTNW2W \
-  --paths "/*"
-```
-
-### One-liner
-
-```bash
-cd android && \
-./gradlew publishReleasePublicationToMavenLocal && \
-aws s3 sync ~/.m2/repository/com/sellwild/ s3://maven.sellwild.com/releases/com/sellwild/ --cache-control "max-age=86400,public" && \
-aws cloudfront create-invalidation --distribution-id E16P8KJDWTNW2W --paths "/*"
-```
+The steps are in one place: [RELEASING.md, Android Release Steps](../RELEASING.md#android-release-steps). Don't sync a whole local Maven folder to the bucket: it overwrites the metadata that lists every version, and can upload old source files again.
 
 ### Infrastructure
 
@@ -149,10 +120,7 @@ aws cloudfront create-invalidation --distribution-id E16P8KJDWTNW2W --paths "/*"
 
 Published to npmjs.com under the `@sellwild` org.
 
-```bash
-cd core && npm publish --access public
-cd react-native && npm publish --access public
-```
+The steps are in [RELEASING.md, npm Release Steps](../RELEASING.md#npm-release-steps-react-native). Publish the folders that `release/npm-pack.mjs` writes, never `core/` or `react-native/`: those hold the source, and npm refuses them.
 
 Publish `@sellwild/sdk-core` **before** `@sellwild/react-native-sdk`, because RN loads core APIs at startup. Publishing requires `npm login` and 2FA. npm only accepts a **security key** (Touch ID or a passkey) for new 2FA: `npm publish` prints an auth link, and you approve it in the browser. Publishers: `rphansen91`, `nsp37`.
 
