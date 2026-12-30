@@ -8,6 +8,7 @@ import type {
   SellwildFeedOptions,
 } from '@sellwild/sdk-core'
 import { FeedDrop, FeedSurface, eventQueue, feedRemoteKey, listingIdOf, loadSellwildFeed } from '@sellwild/sdk-core'
+import { photoFetcher } from './photoFormat'
 
 /** Read each time a load starts. */
 export interface UseSellwildListingsOptions {
@@ -192,7 +193,7 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
     setError(null)
     const { storage, geoState, fetcher, sink } = optionsRef.current
 
-    void loadSellwildFeed(configRef.current, { storage, geoState, fetcher, sink, surface, signal: drop })
+    void loadSellwildFeed(configRef.current, { storage, geoState, fetcher: photoFetcher(fetcher), sink, surface, signal: drop })
       .then((result) => {
         if (drop.aborted) return
         setLoading(false)

@@ -10,10 +10,9 @@ import java.io.File
 
 /** Loads spec/feed-vectors.json: the web widget's own outputs (spec/FEED-PARITY.md). */
 internal object FeedVectors {
-    val json: JSONObject by lazy {
-        val path = System.getProperty("sellwild.feedVectors") ?: "../spec/feed-vectors.json"
-        JSONObject(File(path).readText())
-    }
+    val path: String = System.getProperty("sellwild.feedVectors") ?: "../spec/feed-vectors.json"
+
+    val json: JSONObject by lazy { JSONObject(File(path).readText()) }
 
     fun cases(name: String): List<JSONObject> {
         val arr = json.getJSONArray(name)
