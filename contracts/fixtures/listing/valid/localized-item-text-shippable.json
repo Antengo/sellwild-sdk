@@ -1,0 +1,24 @@
+{
+  "_synthetic": true,
+  "id": "100000045",
+  "title": "NCAA Tee",
+  "photos": [
+    {
+      "url": "https://listings-static1.sellwild.com/supply_listings/10/100/2_320x320.webp"
+    }
+  ],
+  "url": "https://shop.example/products/ncaa-tee?utm_source=sellwild",
+  "price": "15",
+  "currency": "USD",
+  "status": "1",
+  "user": {
+    "id": "95000046",
+    "trustLevel": "2",
+    "firstName": "Shop",
+    "lastName": "Partner"
+  },
+  "shippable": "1",
+  "categoryGroupId": "17",
+  "dataSourceId": "35",
+  "remote_url": "https://shop.example/products/ncaa-tee?utm_source=sellwild"
+}

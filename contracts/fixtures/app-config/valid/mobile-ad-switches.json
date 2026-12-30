@@ -1,0 +1,22 @@
+{
+  "_synthetic": true,
+  "LAYOUT": "app",
+  "NAME": "fixture-app",
+  "CODE": "fixture",
+  "SLUG": "fixture-app",
+  "basename": "fixture-app",
+  "MOBILE_ZID": [
+    "fixture-mobile-300x250"
+  ],
+  "MOBILE_ZID_IOS": [],
+  "MOBILE_ZID_ANDROID": [],
+  "DISPLAY_ZID": [],
+  "BIDDERS": {},
+  "MOBILE_REFRESH_BUDGET_RESET_MINUTES": "30",
+  "MOBILE_RETRY_NOFILL_ON_REATTACH": "true",
+  "MOBILE_RENDER_RETRY": 1,
+  "MOBILE_LAZY_FIRST_LOAD": true,
+  "MOBILE_BANNER_POS": "off",
+  "MOBILE_FEED_ADS_BEFORE_LISTINGS": false,
+  "MOBILE_EVENTS_DETAIL": 12.5
+}

@@ -1,0 +1,13 @@
+{
+  "_synthetic": true,
+  "id": "90001",
+  "url": "https://go.example/item1?tag=example-20",
+  "title": "Blue Desk Lamp",
+  "strikePrice": 70,
+  "price": 38,
+  "photos": [
+    {
+      "url": "https://www.deals.example/wp-content/uploads/sites/5/2025/01/dutch-oven.jpg"
+    }
+  ]
+}
