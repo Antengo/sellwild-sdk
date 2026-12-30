@@ -1,0 +1,101 @@
+name: Release check (compiled packages)
+
+# Builds what partners get instead of our source (release/README.md) and
+# installs it the way they do, before anything is published:
+#   packages   the npm packages, installed in an empty app
+#   ios        the iOS XCFrameworks, built on the oldest Xcode we support,
+#              because an older Swift compiler can't read a newer one's
+#              interface. Then installed on the newest Xcode with Swift Package
+#              Manager (and it runs), with CocoaPods next to PrebidMobile, and
+#              with the oldest Google Mobile Ads we allow
+# For a release, run it by hand on the release commit and use its artifacts. A
+# run by hand fails if the version is released already.
+#
+# What this builds is what apps get, so the actions are pinned to a commit: a
+# tag of theirs that moves can't change our files.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release-check-compiled.yml
+      - release/**
+      - release-checks/cocoapods/**
+      - Package.swift
+      - SellwildSDK.podspec
+      - core/package.json
+      - core/src/index.ts
+      - core/src/config.ts
+      - react-native/package.json
+      - react-native/src/index.ts
+      - react-native/android/build.gradle
+      - android/build.gradle.kts
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: npm packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm ci --prefix core
+      # Not npm ci: in a release commit the lockfile can't have the new core yet,
+      # which is not on npm until after this passes. The two files go back after.
+      - working-directory: react-native
+        run: |
+          npm pkg set "dependencies.@sellwild/sdk-core=file:../core"
+          npm install --legacy-peer-deps --no-audit --no-fund
+          git checkout -- package.json package-lock.json
+      - run: node --test release/test/*.test.mjs
+      - run: node release/npm-pack.mjs build/release/npm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-packages
+          path: build/release/npm
+
+  ios:
+    # One job, because GitHub has few Macs and cancels a job that waits 15
+    # minutes for one.
+    name: iOS frameworks and installs
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: brew install xcodegen
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '16.4'
+      - name: Build the frameworks on the oldest Xcode
+        run: bash release/ios/build.sh build/release/ios
+      - if: failure()
+        run: tail -n 60 build/release/ios/work/*.log
+      - run: node release/assemble.mjs build/release/ios build/release/public ${{ github.event_name == 'workflow_dispatch' && '--release' || '' }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-release
+          path: build/release/public
+          if-no-files-found: error
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - name: Install them on the newest Xcode
+        run: bash release/check/ios.sh build/release/ios build/check
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-install
+          path: |
+            build/check/*.log
+            build/check/*.png

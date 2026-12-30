@@ -1,6 +1,7 @@
 {
   "name": "@sellwild/react-native-sdk",
   "version": "1.15.0",
+  "private": true,
   "description": "Sellwild mobile advertising SDK for React Native",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -14,6 +15,7 @@
     "SellwildSDK-RN.podspec"
   ],
   "scripts": {
+    "prepublishOnly": "node ../release/refuse-publish.mjs",
     "typecheck": "tsgo --noEmit -p . && tsgo --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "coverage": "vitest run --coverage",

@@ -9,6 +9,7 @@ Add the Sellwild SDK to a React Native app. The package wraps the native iOS and
 | React Native | 0.70 (tested on 0.74) |
 | React | 17 |
 | iOS deployment target | 15.0 |
+| Xcode, for iOS builds | 16.4, from the release after 1.15.0 |
 | Android `minSdk` | 23 (`compileSdk` 36 recommended) |
 | JDK | 17 |
 

@@ -6,23 +6,13 @@ How to build, version, and publish each platform SDK.
 
 ## Versioning
 
-All four platform packages should stay in sync on the same version number. Before any release:
+All platforms share one version number. [RELEASING.md](./RELEASING.md) has the
+steps of a release, in order, and the list of files that hold the version (Hard
+Rules). `release/versions.mjs` reads them all: the npm and iOS packages are not
+made while one of them says something else.
 
-1. Update version in:
-   - `core/package.json`
-   - `react-native/package.json` (also bump the `@sellwild/sdk-core` dep version)
-   - `ios/Package.swift` (tag-based, update git tag)
-   - `ios/SellwildSDK.podspec` → `s.version`
-   - `android/build.gradle.kts` → `version = "x.y.z"`
-
-2. Tag the git commit. **Push two tags — both `vX.Y.Z` and `X.Y.Z`** —
-   because SPM/CocoaPods resolve by the bare version while our own conventions
-   prefer `v`-prefixed tags:
-   ```bash
-   git tag v1.2.0
-   git tag 1.2.0
-   git push origin v1.2.0 1.2.0
-   ```
+A release is one git tag, the bare version: `X.Y.Z`. Swift Package Manager and
+CocoaPods both find it by that name.
 
 ---
 
@@ -33,40 +23,25 @@ build/runtime dependency for the React Native SDK. **Publish core first**, then
 React Native (so the RN package can resolve the new core version from the
 registry).
 
-```bash
-cd sdk/core
-npm install
-npm run build   # outputs compiled JS + types to dist/
-```
+Both npm packages are packed by one script, and published from the folders it
+writes. `npm publish` in `core/` or `react-native/` is refused, because it would
+ship our source:
 
-> ⚠️ Verify `package.json` `main` and `types` point into `dist/` (e.g.
-> `dist/index.js`, `dist/index.d.ts`) — **never** ship `src/index.ts` as the
-> entry point. Consumers should not have to compile our sources.
-
-Publish to npm:
 ```bash
-npm publish --access public
+node release/npm-pack.mjs build/release/npm-1   # a new folder
+npm publish ./build/release/npm-1/core
 ```
 
 ---
 
 ## React Native
 
-### Build
-
-The RN package ships source (`.tsx`/`.ts`) — no separate build step. npm packaging handles it.
-
-### Publish to npm
-
 ```bash
-cd sdk/react-native
-npm publish --access public
+npm publish ./build/release/npm-1/react-native    # after core
 ```
 
-For a scoped private registry (GitHub Packages, Artifactory):
-```bash
-npm publish --registry https://npm.pkg.github.com
-```
+The package holds one minified file, its types, and the native bridge files,
+which the app compiles.
 
 ### Local development (linking into a host app)
 
@@ -112,13 +87,12 @@ open Package.swift
 ### Swift Package Manager (SPM)
 
 SPM uses git tags and resolves by **bare SemVer** (`1.2.0`, not `v1.2.0`).
-After pushing both `v1.2.0` and `1.2.0` tags (see [Versioning](#versioning)),
-consumers add the package via its git URL:
+Consumers add the package via its git URL:
 ```
 https://github.com/Antengo/sellwild-sdk.git
 ```
 
-No separate publish step — the tag IS the release.
+The tag points at `Package.swift` and the compiled frameworks of the GitHub release ([`release/README.md`](./release/README.md)).
 
 ### CocoaPods
 
@@ -155,104 +129,13 @@ cd sdk/android
 
 ### Publish to the Sellwild Maven repo (S3-backed)
 
-The public Sellwild Maven repo is `https://maven.sellwild.com/releases`, backed
-by `s3://maven.sellwild.com/releases/` and fronted by CloudFront.
+The public Maven repo is `https://maven.sellwild.com/releases`, kept in
+`s3://maven.sellwild.com/releases/` behind CloudFront. The commands, with the
+metadata file, the checksums and the check after it, are in
+[RELEASING.md, Android Release Steps](./RELEASING.md#android-release-steps).
 
-> ⚠️ **Do not use `publishToMavenLocal` followed by `aws s3 sync`.** That produces
-> `maven-metadata-local.xml` (wrong filename) and skips checksum generation
-> (`.md5` / `.sha1`). Gradle dynamic version resolution (`1.+`, `1.1.+`,
-> `latest.release`) will silently fail. Always publish directly to the S3 repo
-> as shown below — Gradle will write the correct `maven-metadata.xml` and
-> checksums for every artifact.
-
-**One-time setup**
-
-1. Install the Gradle `maven-publish-s3` wagon (already wired into
-   `android/build.gradle.kts`) — no extra plugin needed; Gradle's built-in
-   `maven { url = "s3://..." }` support is used.
-2. Configure AWS credentials. Either:
-   - Have a working `aws configure` profile (the default profile is used), **or**
-   - Export `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for a user with
-     `s3:PutObject` on `arn:aws:s3:::maven.sellwild.com/releases/*`.
-
-**Publishing block in `android/build.gradle.kts`**
-
-```kotlin
-publishing {
-    publications {
-        register<MavenPublication>("release") {
-            groupId = "com.sellwild"
-            artifactId = "sdk"
-            version = "1.2.0"
-            afterEvaluate { from(components["release"]) }
-            pom {
-                name.set("Sellwild SDK")
-                description.set("Sellwild mobile advertising SDK for Android")
-                url.set("https://github.com/sellwild/sdk-android")
-            }
-        }
-    }
-    repositories {
-        maven {
-            name = "SellwildS3"
-            url = uri("s3://maven.sellwild.com/releases")
-            credentials(AwsCredentials::class) {
-                accessKey = System.getenv("AWS_ACCESS_KEY_ID")
-                    ?: (project.findProperty("aws.accessKey") as String?)
-                secretKey = System.getenv("AWS_SECRET_ACCESS_KEY")
-                    ?: (project.findProperty("aws.secretKey") as String?)
-            }
-        }
-    }
-}
-```
-
-**Publish**
-
-```bash
-cd sdk/android
-./gradlew clean assembleRelease
-./gradlew publishReleasePublicationToSellwildS3Repository
-```
-
-This uploads, in one shot:
-
-- `sdk-1.2.0.aar` + `.md5` + `.sha1`
-- `sdk-1.2.0.pom` + `.md5` + `.sha1`
-- `sdk-1.2.0.module` + `.md5` + `.sha1`     ← Gradle Module Metadata
-- `sdk-1.2.0-sources.jar` + `.md5` + `.sha1`
-- `maven-metadata.xml` + `.md5` + `.sha1`   ← **correct filename, with checksums**
-
-**Invalidate CloudFront after publish**
-
-```bash
-aws cloudfront create-invalidation \
-  --distribution-id E2I8MYVEM6ZX5R \
-  --paths "/releases/com/sellwild/sdk/*"
-```
-
-**Verify**
-
-```bash
-# Pinned version + dynamic version both resolve:
-curl -sI https://maven.sellwild.com/releases/com/sellwild/sdk/maven-metadata.xml
-curl -s  https://maven.sellwild.com/releases/com/sellwild/sdk/maven-metadata.xml \
-  | grep -E "<latest>|<release>|<version>"
-```
-
-A consumer app then resolves it with:
-
-```kotlin
-repositories {
-    maven { url = uri("https://maven.sellwild.com/releases") }
-    google()
-    mavenCentral()
-}
-
-dependencies {
-    implementation("com.sellwild:sdk:1.2.0")  // or "com.sellwild:sdk:1.+"
-}
-```
+There is no `-sources.jar`: we ship compiled code only
+([`release/README.md`](./release/README.md)).
 
 ### Publish to local Maven repository (for testing only)
 
@@ -293,9 +176,9 @@ for f in $(find . -type f ! -name "*.md5" ! -name "*.sha1"); do
   [ -f "$f.sha1" ] || shasum -a 1 "$f" | awk '{print $1}' > "$f.sha1"
 done
 
-aws s3 sync . s3://maven.sellwild.com/releases/com/sellwild/sdk/
+aws s3 sync . s3://maven.sellwild.com/releases/com/sellwild/sdk/ --exclude "*-sources.jar*"
 aws cloudfront create-invalidation \
-  --distribution-id E2I8MYVEM6ZX5R \
+  --distribution-id E16P8KJDWTNW2W \
   --paths "/releases/com/sellwild/sdk/*"
 ```
 
@@ -312,33 +195,6 @@ signing {
 Then:
 ```bash
 ./gradlew publishToSonatype closeAndReleaseSonatypeStagingRepository
-```
-
----
-
-## CI/CD (GitHub Actions example)
-
-### React Native — publish on tag
-
-```yaml
-# .github/workflows/publish-rn.yml
-name: Publish React Native SDK
-on:
-  push:
-    tags: ['v*']
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          registry-url: 'https://registry.npmjs.org'
-      - run: cd sdk/core && npm ci && npm run build
-      - run: cd sdk/react-native && npm ci && npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
 ---

@@ -74,8 +74,12 @@ final class SellwildConfigureCacheTests: SellwildConfigureTestCase {
         respond(try AppConfigFactory.make(["TITLE": "saved"]))
         _ = await configure()
         respond(try AppConfigFactory.make(["TITLE": "new"]))
-        let config = await configure(in: makeEnvironment(), useCachedConfigFirst: true)
+        let environment = makeEnvironment()
+        let config = await configure(in: environment, useCachedConfigFirst: true)
         XCTAssertEqual(config.title, "saved")
+        // Joins the download still running, so it can't write after this test's folder is gone.
+        let next = await configure(in: environment)
+        XCTAssertEqual(next.title, "new")
     }
 
     func testRemoteConfigJSONSharesTheDownloadAndClearForcesANewOne() async throws {

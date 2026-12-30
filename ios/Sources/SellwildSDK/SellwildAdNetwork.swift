@@ -118,7 +118,7 @@ extension SellwildAdView {
 
 // MARK: - Errors
 
-public enum SellwildAdError: Error, LocalizedError {
+@frozen public enum SellwildAdError: Error, LocalizedError {
     /// `.prebidOnly` was resolved for a placement with no `zoneId`, so no
     /// Prebid configId is available and no ad can be requested.
     case missingZoneIdForPrebidOnly

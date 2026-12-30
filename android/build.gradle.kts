@@ -87,9 +87,8 @@ android {
     }
 
     publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
+        // No withSourcesJar(): the sources stay in this repo (release/README.md).
+        singleVariant("release")
     }
 
     testOptions {

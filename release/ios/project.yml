@@ -1,0 +1,15 @@
+# An empty framework. It exists so CocoaPods has a target to hang the pods on:
+# build.sh builds the pod targets, not this one.
+name: Build
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  Host:
+    type: framework
+    platform: iOS
+    sources: [Host]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES

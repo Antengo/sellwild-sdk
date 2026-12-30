@@ -7,6 +7,7 @@ Add the Sellwild SDK to an iOS app: install, set up `Info.plist`, configure, and
 | Item | Minimum |
 |---|---|
 | iOS deployment target | 15.0 |
+| Xcode | 16.4, from the release after 1.15.0 |
 | Swift tools (Swift Package Manager) | 5.9 |
 | Google Mobile Ads | 13.x (installed for you) |
 
