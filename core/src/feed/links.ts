@@ -5,18 +5,18 @@
 
 import type { FailureCode } from '../failures'
 import { feedTag } from './hash'
-import { NO_LINK_RULES, dataSourceOf, matchesHosts, type LinkRules } from './link-rules'
+import { NO_LINK_RULES, dataSourceOf, matchesHosts, type DealerLinkRule, type LinkRules } from './link-rules'
 import { FEED_BASE, FEED_CONTROL, type FeedArmTag } from './slices'
 
 export const PRODUCT_URL = 'https://sellwild.com/product'
-/** The failure a refused or untaggable link reports. */
+/** The failure a refused link reports. */
 export const INVALID_LINK: FailureCode = 'listings.item_url.invalid'
 
 const SELLWILD_LINK = /^https:\/\/(www\.)?sellwild\.com(?=[/?#]|$)/i
 const SELLWILD_HOST = /(^|\.)sellwild\.com$/i
 const DEALER_TAG = /^[a-z0-9_-]{1,40}$/i
 const SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
-/** The data source whose listings open their `remote_url` when the app config has no link rules, as before there were rules. */
+/** The data source whose listings open their `remote_url` when the app config has no dealer rule, as before there were rules. */
 const DEALER_SOURCE = '31'
 const HTTP_URL = /^(https?):\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/i
 
@@ -34,18 +34,18 @@ export interface ResolvedLink {
   failures: Array<{ code: FailureCode, message: string }>
 }
 
+/** A link as a URL parser reads it: spaces and controls around it dropped, tabs and newlines inside it removed. */
+function cleanLink (url: string): string {
+  // eslint-disable-next-line no-control-regex -- the URL parser's own strip set
+  return url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '')
+}
+
 /**
- * Whether a link may be opened: http(s), or a relative path. The scheme is
- * read the way a URL parser reads it (leading spaces and controls dropped,
- * tabs and newlines removed), so ` javascript:` is caught too.
+ * Whether a link may be opened: absolute http(s) with a host. A relative one
+ * may not: an app has no page to read it against.
  */
 export function isWebLink (url: string): boolean {
-  // eslint-disable-next-line no-control-regex -- the URL parser's own strip set
-  const cleaned = url.replace(/^[\u0000- ]+/, '').replace(/[\t\n\r]/g, '')
-  const scheme = SCHEME.exec(cleaned)
-  if (!scheme) return true
-  const name = scheme[1].toLowerCase()
-  return name === 'http' || name === 'https'
+  return parseHttp(cleanLink(url)) !== null
 }
 
 /** Whether a tapped link leaves sellwild.com (pf_fo / pf_co / pf_lo). */
@@ -84,9 +84,9 @@ export function armQuery (tag: Partial<FeedArmTag> | null | undefined): string {
  * 2. a dealer data source listing's `remote_url`, tagged when it is a dealer link;
  * 3. else the sellwild.com product page with the partner and `sw=` (and the
  *    shop's product query for a shop data source listing).
- * A link that is not http(s) is refused: the product page instead, and a
- * `listings.item_url.invalid` failure. With no rules at all, links open as
- * they are, data source 31's `remote_url` too, as every SDK did before rules.
+ * A link that is not absolute http(s) is refused: the product page instead,
+ * and a `listings.item_url.invalid` failure. With no dealer rule, data source
+ * 31's `remote_url` opens as it is, as every SDK did before rules.
  */
 export function listingUrl (
   listing: ListingLinkInput,
@@ -95,44 +95,26 @@ export function listingUrl (
   bhTag?: string | null,
   rules: LinkRules = NO_LINK_RULES,
 ): ResolvedLink {
-  const resolved = resolve(listing, tag, partnerCode, bhTag, rules)
-  if (isWebLink(resolved.url)) return resolved
-  const product = resolve({ ...listing, url: '', remote_url: undefined }, tag, partnerCode, bhTag, rules)
-  return { url: product.url, failures: [{ code: INVALID_LINK, message: 'listing url refused: not an http(s) link' }] }
-}
-
-/**
- * The `remote_url` a listing with no url of its own opens, or null. The
- * dealer rule names the data source that has one; with no rules at all it is
- * DEALER_SOURCE.
- */
-function dealerRemote (listing: ListingLinkInput, { dealer, shop }: LinkRules): string | null {
-  const source = dealer ? dealer.dataSource : shop ? null : DEALER_SOURCE
-  if (source === null || dataSourceOf(listing.dataSourceId) !== source) return null
-  return typeof listing.remote_url === 'string' && listing.remote_url ? listing.remote_url : null
-}
-
-function resolve (
-  listing: ListingLinkInput,
-  tag: Partial<FeedArmTag> | null | undefined,
-  partnerCode: string,
-  bhTag: string | null | undefined,
-  rules: LinkRules,
-): ResolvedLink {
   const { dealer, shop } = rules
-  const url = typeof listing.url === 'string' ? listing.url : ''
-  if (url && dealer && matchesHosts(url, dealer.hosts)) return { url: dealerTaggedUrl(url, partnerCode, dealer.tagParam), failures: [] }
-  if (url && shop && matchesHosts(url, shop.hosts)) return { url: shopClickUrl(url, shop.clickUrl), failures: [] }
-  if (url) {
-    if (!bhTag) return { url, failures: [] }
-    const tagged = setSearchParam(url, 'tag', bhTag)
-    if (tagged === null) return { url, failures: [{ code: INVALID_LINK, message: 'listing url cannot be tagged: not an absolute url' }] }
-    return { url: tagged, failures: [] }
+  const own = typeof listing.url === 'string' ? cleanLink(listing.url) : ''
+  const link = own || dealerRemote(listing, dealer)
+  if (!link || !isWebLink(link)) {
+    const productQuery = shop && dataSourceOf(listing.dataSourceId) === shop.dataSource ? shop.productQuery : ''
+    return {
+      url: `${PRODUCT_URL}/${listing.id}?p=${partnerCode}&utm_source=${partnerCode}${armQuery(tag)}${productQuery}`,
+      failures: link ? [{ code: INVALID_LINK, message: 'listing url refused: not an absolute http(s) link' }] : [],
+    }
   }
-  const remote = dealerRemote(listing, rules)
-  if (remote) return { url: dealer && matchesHosts(remote, dealer.hosts) ? dealerTaggedUrl(remote, partnerCode, dealer.tagParam) : remote, failures: [] }
-  const productQuery = shop && dataSourceOf(listing.dataSourceId) === shop.dataSource ? shop.productQuery : ''
-  return { url: `${PRODUCT_URL}/${listing.id}?p=${partnerCode}&utm_source=${partnerCode}${armQuery(tag)}${productQuery}`, failures: [] }
+  if (dealer && matchesHosts(link, dealer.hosts)) return { url: dealerTaggedUrl(link, partnerCode, dealer.tagParam), failures: [] }
+  if (own && shop && matchesHosts(own, shop.hosts)) return { url: shopClickUrl(own, shop.clickUrl), failures: [] }
+  // An http(s) link always takes a parameter.
+  return { url: own && bhTag ? setSearchParam(own, 'tag', bhTag) as string : link, failures: [] }
+}
+
+/** The `remote_url` a listing with no url of its own opens, or ''. The dealer rule names the data source that has one; with no such rule it is DEALER_SOURCE. */
+function dealerRemote (listing: ListingLinkInput, dealer: DealerLinkRule | null): string {
+  if (dataSourceOf(listing.dataSourceId) !== (dealer ? dealer.dataSource : DEALER_SOURCE)) return ''
+  return typeof listing.remote_url === 'string' ? cleanLink(listing.remote_url) : ''
 }
 
 /**

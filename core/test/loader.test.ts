@@ -41,6 +41,12 @@ const withUid = (o: TestOptions) => {
 
 const load = async (cfg: SellwildConfig, o: TestOptions) => loadedOk(await sdk.loadSellwildFeed(cfg, o))
 
+/** A load with its local listings mixed in: `listings` is the list a host shows in the end. */
+const loadMixed = async (cfg: SellwildConfig, o: TestOptions) => {
+  const r = await load(cfg, o)
+  return { ...r, first: r.listings, listings: (await r.mixed) ?? r.listings }
+}
+
 // ── Primary feed (section 8) ─────────────────────────────────────────────────
 
 describe('primary feed', () => {
@@ -213,9 +219,8 @@ describe('load times', () => {
 })
 
 describe('slices', () => {
-  it('slices: the reader\'s slice replaces the feed, tagged with its id, the manifest rv and the pub', async () => {
+  it('slices: the reader\'s slice is shown, tagged with its id, the manifest rv and the pub; the feed is never asked for', async () => {
     const f = scriptedFetcher({
-      [FEED]: body(feedFile([1, 2])),
       [MANIFEST]: body({ v: 2, rv: 'r12', slices: SLICES }),
       [slice('s-d4')]: body(feedFile([40, 41], { rv: 'file-rv' })),
     })
@@ -227,7 +232,10 @@ describe('slices', () => {
     expect(r.session.load.sliceOf({ title: 'no id' } as unknown as SellwildListing)).toBeNull()
     expect(r.session.load.sliceOf({ id: 'not-here' } as unknown as SellwildListing)).toBeNull()
     expect(feedFailures()).toEqual([])
-    expect(f.calls.filter((c) => c.url !== FEED).every((c) => c.timeoutMs === 1500)).toBe(true)
+    expect(f.calls).toEqual([{ url: MANIFEST, timeoutMs: 15000, noCache: false }, { url: slice('s-d4'), timeoutMs: 15000, noCache: false }])
+    // The cards' own file gives the config; the mix has nothing to add.
+    expect(r.session.load.config).toEqual({ rv: 'file-rv' })
+    expect(await r.mixed).toBeNull()
   })
 
   it('slices: no manifest rv uses the first slice file\'s rv; a webp feed reads webp slices', async () => {
@@ -253,18 +261,19 @@ describe('slices', () => {
     expect(r.listings.length).toBe(2)
   })
 
-  it('slices: SLICE_COUNT joins slices in pick order, dropping repeats; a missing extra is left out, unreported', async () => {
+  it('slices: SLICE_COUNT mixes the slices, one listing from each in turn, dropping repeats; a missing extra is left out, unreported', async () => {
     const f = scriptedFetcher({
       [FEED]: body(feedFile([1])),
       [MANIFEST]: body({ slices: SLICES }),
-      [slice('s-d4')]: body(feedFile([40, 41])),
-      [slice('s-e5')]: body(feedFile([41, 50])),
+      [slice('s-d4')]: body(feedFile([40, 41, 42])),
+      [slice('s-e5')]: body(feedFile([50, 41, 51])),
       [slice('s-a1')]: http(500),
     })
     const o = withUid(options(f))
     const r = await load(config(slicesRemote({ SLICE_COUNT: 3 })), o)
-    expect(ids(r.listings)).toEqual(['40', '41', '50'])
-    expect(r.session.load.sliceOf(r.listings[2])).toBe('s-e5')
+    expect(ids(r.listings)).toEqual(['40', '50', '41', '42', '51'])
+    expect(r.listings.map((l) => r.session.load.sliceOf(l))).toEqual(['s-d4', 's-e5', 's-d4', 's-d4', 's-e5'])
+    expect(f.urls().filter((u) => u === slice('s-a1'))).toHaveLength(1)
     expect(r.session.load.tag.swr).toBe('s-d4')
     expect(feedFailures()).toEqual([])
   })
@@ -310,17 +319,18 @@ describe('slices', () => {
     ['manifest', {}, { [MANIFEST]: http(404) }, 'examplepub.json'],
     ['manifest', {}, { [MANIFEST]: network() }, 'examplepub.json'],
     ['manifest', {}, { [MANIFEST]: body('not json') }, 'examplepub.json'],
-    ['timeout', {}, { [MANIFEST]: timeout() }, 'examplepub.json'],
+    ['manifest', {}, { [MANIFEST]: timeout() }, 'examplepub.json'],
     ['no-slices', {}, { [MANIFEST]: body({ slices: ['BAD', 7] }) }, 'examplepub.json'],
     ['fetch', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: http(404) }, 's-d4-avif'],
     ['fetch', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: body('{') }, 's-d4-avif'],
-    ['timeout', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: timeout() }, 's-d4-avif'],
+    ['fetch', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: timeout() }, 's-d4-avif'],
+    ['fetch', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: network() }, 's-d4-avif'],
     ['empty', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: body({ result: { rs: [] } }) }, 's-d4-avif'],
     ['empty', {}, { [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: body({ nope: 1 }) }, 's-d4-avif'],
   ]
 
   for (const [reason, cfg, routes, file] of fallbackCases) {
-    it(`slices fallback: ${reason} (${file || 'no file'}) shows the feed, tagged fallback, and reports feed.slice.missing`, async () => {
+    it(`slices fallback: ${reason} (${file || 'no file'}) shows the feed, tagged fallback with why, and reports feed.slice.missing once`, async () => {
       const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), ...routes })
       const o = withUid(options(f))
       const r = await load(config(slicesRemote(), cfg), o)
@@ -328,7 +338,7 @@ describe('slices', () => {
       const tag = r.session.load.tag
       expect(tag.swx).toBe('slices')
       expect(tag.swr).toBe('fallback')
-      expect(tag.swv).toBe('')
+      expect(tag.swv).toBe(reason)
       expect(tag.swc).toBe(reason === 'no-code' ? '' : 'examplepub')
       const [failure, ...more] = feedFailures('feed.slice.missing')
       expect(more.length).toBe(0)
@@ -337,8 +347,103 @@ describe('slices', () => {
       expect(failure.attributes.severity).toBe('warn')
       expect(failure.attributes.client).toBe('core')
       if (reason !== 'no-code') expect(failure.attributes['ctx.file']).toBe(file)
+      expect('ctx.ms' in failure.attributes).toBe(reason === 'manifest' || reason === 'fetch')
+      expect(f.urls().filter((u) => u === FEED)).toHaveLength(1)
     })
   }
+
+  it('slices: no answer is asked for once more at once, past the caches; an HTTP error, bad JSON and a time-out are not', async () => {
+    const again: Array<[FetchResult, boolean]> = [[network(), true], [http(503), false], [body('{cut'), false], [timeout(), false]]
+    for (const [miss, retried] of again) {
+      for (const url of [MANIFEST, slice('s-d4')]) {
+        const f = scriptedFetcher({
+          [FEED]: body(feedFile([1])),
+          [MANIFEST]: body({ slices: SLICES }),
+          [slice('s-d4')]: body(feedFile([40])),
+          [url]: [miss, url === MANIFEST ? body({ slices: SLICES }) : body(feedFile([40]))],
+        })
+        const o = withUid(options(f))
+        const r = await load(config(slicesRemote()), o)
+        const asked = f.calls.filter((c) => c.url === url).map((c) => c.noCache)
+        expect(asked, `${miss.kind} for ${url}`).toEqual(retried ? [false, true] : [false])
+        expect(ids(r.listings), `${miss.kind} for ${url}`).toEqual(retried ? ['40'] : ['1'])
+        expect(o.delays).toEqual([])
+        expect(feedFailures('feed.slice.missing')).toHaveLength(retried ? 0 : 1)
+        resetFailures()
+      }
+    }
+  })
+
+  it('slices fallback: an HTTP miss carries its status; a body that is not JSON only the error\'s name', async () => {
+    const f = scriptedFetcher({ [FEED]: body(feedFile([1])), [MANIFEST]: [http(503), body('{"secret": tok')] })
+    await load(config(slicesRemote()), withUid(options(f)))
+    expect(feedFailures('feed.slice.missing')[0].attributes.httpStatus).toBe('503')
+    resetFailures()
+    await load(config(slicesRemote()), withUid(options(f)))
+    const [failure] = feedFailures('feed.slice.missing')
+    expect(failure.attributes.errName).toBe('SyntaxError')
+    expect(JSON.stringify(failure)).not.toContain('secret')
+  })
+
+  it('slices: an app\'s fetcher that gives no headers still shows them; the reader\'s state is just not known', async () => {
+    const bare = (value: unknown): FetchResult => ({ kind: 'body', text: JSON.stringify(value) } as FetchResult)
+    const f = scriptedFetcher({ [MANIFEST]: bare({ slices: SLICES }), [slice('s-d4')]: bare(feedFile([40])) })
+    const r = await load(config(slicesRemote()), withUid(options(f)))
+    expect(ids(r.listings)).toEqual(['40'])
+    expect(r.session.load.state).toBeNull()
+  })
+
+  it('slices: when they miss and the feed fails too, the load fails with the feed\'s reason', async () => {
+    const f = scriptedFetcher({ [FEED]: http(404), [MANIFEST]: http(404) })
+    const r = loadFailed(await sdk.loadSellwildFeed(config(slicesRemote()), withUid(options(f))))
+    expect(r.status).toBe(404)
+    expect(r.dropped).toBeUndefined()
+    expect(feedFailures().map((e) => e.action).sort()).toEqual(['feed.slice.missing', 'listings.fetch.http'])
+  })
+
+  it('slices: a random number source that throws is a miss, reported with the error; the feed is shown', async () => {
+    const f = scriptedFetcher({ [FEED]: body(feedFile([1])), [MANIFEST]: body({ slices: SLICES }) })
+    const steps = new sdk.SliceSteps(testStorage())
+    const rng = () => { throw new RangeError('no luck') }
+    const loader = new sdk.FeedLoader({ fetcher: f, steps, readerId: null, rng })
+    const r = await loader.load(config(slicesRemote({ SLICES_SHARE: 100 })))
+    expect(r.ok && r.load.tag.swv).toBe('empty')
+    const [failure] = feedFailures('feed.slice.missing')
+    expect(failure.attributes.errName).toBe('RangeError')
+  })
+
+  it('slices: a reader on the other side of SLICES_SHARE gets the plain feed: base, untagged, nothing asked or reported', async () => {
+    const routes = { [FEED]: body(feedFile([1], { rv: 'r7' })), [MANIFEST]: body({ slices: SLICES }), [slice('s-d4')]: body(feedFile([40])) }
+    // Where UID falls, 0 to 99.
+    const place = sdk.fnv1a32(`${UID}:slices-share`) % 100
+    for (const [share, on] of [[0, false], [place, false], [place + 1, true], [100, true], ['half', true], [undefined, true]] as Array<[unknown, boolean]>) {
+      const f = scriptedFetcher(routes)
+      const r = await load(config(slicesRemote({ SLICES_SHARE: share })), withUid(options(f)))
+      expect(r.session.load.tag, String(share)).toEqual(on ? { swx: 'slices', swr: 's-d4', swv: '', swc: 'examplepub' } : { swx: 'base', swr: 'control', swv: 'r7', swc: '' })
+      if (!on) expect(f.urls()).toEqual([FEED])
+    }
+    expect(feedFailures()).toEqual([])
+  })
+
+  it('slices: a reader with no id is placed by one random number for the whole app run', async () => {
+    sdk.resetAppRollForTests()
+    const sideOf = async (roll: number) => {
+      const f = scriptedFetcher({ [FEED]: body(feedFile([1])), [MANIFEST]: body({ slices: ['s-a1'] }), [slice('s-a1')]: body(feedFile([40])) })
+      const loader = new sdk.FeedLoader({ fetcher: f, steps: new sdk.SliceSteps(null), readerId: null, rng: () => roll })
+      const r = await loader.load(config(slicesRemote({ SLICES_SHARE: 50 })))
+      return r.ok && r.load.tag.swx
+    }
+    expect(await sideOf(0.4)).toBe('slices')
+    // Another number now, and the same side: the first one stands.
+    expect(await sideOf(0.9)).toBe('slices')
+    sdk.resetAppRollForTests()
+    expect(await sideOf(0.5)).toBe('base')
+    expect(await sideOf(0.1)).toBe('base')
+    sdk.resetAppRollForTests()
+    expect(sdk.appRoll()).toBeGreaterThanOrEqual(0)
+    expect(sdk.appRoll()).toBeLessThan(1)
+    sdk.resetAppRollForTests()
+  })
 
   it('slices fallback: a miss carries how long the request waited', async () => {
     let t = 1000
@@ -355,7 +460,7 @@ describe('slices', () => {
   })
 
   it('slices: off unless SLICES is on', async () => {
-    for (const value of [undefined, false, 'off', 0, null, '']) {
+    for (const value of [undefined, false, 'off', ' No ', '0', 0, null, '']) {
       const f = scriptedFetcher({ [FEED]: body(feedFile([1])) })
       const r = await load(config({ SLICES: value }), options(f))
       expect(r.session.load.tag.swx).toBe('base')
@@ -363,19 +468,18 @@ describe('slices', () => {
     }
   })
 
-  it('slices: on for true, a non-zero number or on-text', async () => {
-    for (const value of [true, 1, 'on', ' Yes ']) {
+  it('slices: on for true, a non-zero number or any text that is not an off-word', async () => {
+    for (const value of [true, 1, 2, 'on', ' Yes ', 'enabled']) {
       const f = scriptedFetcher({ [FEED]: body(feedFile([1])), [MANIFEST]: http(404) })
       const r = await load(config({ SLICES: value }), withUid(options(f)))
       expect(r.session.load.tag.swx).toBe('slices')
       expect(feedFailures('feed.slice.missing').length).toBe(1)
       resetFailures() // a repeat within a minute would be folded
     }
-    expect(sdk.remoteFlag({})).toBe(false)
   })
 })
 
-// ── Steps and storage (words 4, section 9) ───────────────────────────────────
+// ── Steps and storage (words 5, section 9) ───────────────────────────────────
 
 describe('steps and storage', () => {
   it('steps: a slice moves the reader on once, the first time one of its cards is viewable', async () => {
@@ -497,7 +601,7 @@ describe('local cars', () => {
       [carSlice('examplecars-tx-d')]: body(carFile('c', 3)),
     })
     const o = withUid(options(f))
-    const r = await load(config(carsRemote(50), { geo: { state: 'tx' } }), o)
+    const r = await loadMixed(config(carsRemote(50), { geo: { state: 'tx' } }), o)
     expect(ids(r.listings)).toEqual(['1', 'c0', '2', 'c1', '3', 'c2', '4'])
     const l = r.session.load
     expect(l.localTagOf(r.listings[1])).toEqual({ kind: 'cars', file: 'examplecars-tx-d' })
@@ -522,7 +626,7 @@ describe('local cars', () => {
       [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: CAR_SLICES }),
       [carSlice('examplecars-tx-d')]: body(carFile('c', 1)),
     })
-    const r = await load(config(carsRemote(50)), withUid(options(f)))
+    const r = await loadMixed(config(carsRemote(50)), withUid(options(f)))
     expect(ids(r.listings)).toEqual(['1', 'c0', '2'])
   })
 
@@ -532,9 +636,9 @@ describe('local cars', () => {
       [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: CAR_SLICES }),
       [carSlice('examplecars-tx-d')]: body(carFile('c', 1)),
     })
-    const r = await load(config(carsRemote(50)), withUid(options(f, { geoState: () => Promise.resolve('TX') })))
+    const r = await loadMixed(config(carsRemote(50)), withUid(options(f, { geoState: () => Promise.resolve('TX') })))
     expect(ids(r.listings)).toEqual(['1', 'c0', '2'])
-    const plain = await load(config(carsRemote(50)), withUid(options(f, { geoState: 'TX' })))
+    const plain = await loadMixed(config(carsRemote(50)), withUid(options(f, { geoState: 'TX' })))
     expect(ids(plain.listings)).toEqual(['1', 'c0', '2'])
   })
 
@@ -547,7 +651,7 @@ describe('local cars', () => {
     const geoState = () => {
       throw new Error('no location')
     }
-    const r = await load(config(carsRemote(50)), withUid(options(f, { geoState })))
+    const r = await loadMixed(config(carsRemote(50)), withUid(options(f, { geoState })))
     expect(ids(r.listings)).toEqual(['1', 'c0', '2'])
     const [failure] = feedFailures('feed.load.exception')
     expect(failure.label).toBe('geo')
@@ -557,13 +661,13 @@ describe('local cars', () => {
 
   it('cars: a blank geoState reads as none', async () => {
     const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])) })
-    const r = await load(config(carsRemote(50)), withUid(options(f, { geoState: '  ' })))
+    const r = await loadMixed(config(carsRemote(50)), withUid(options(f, { geoState: '  ' })))
     expect(ids(r.listings)).toEqual(['1', '2'])
   })
 
   it('cars: no state, no cars', async () => {
     const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])) })
-    const r = await load(config(carsRemote(50)), withUid(options(f)))
+    const r = await loadMixed(config(carsRemote(50)), withUid(options(f)))
     expect(ids(r.listings)).toEqual(['1', '2'])
     expect(f.urls()).toEqual([FEED])
     expect(r.session.load.moreCars).toBeNull()
@@ -590,7 +694,7 @@ describe('local cars', () => {
       const n = sdk.rotationSlice(80, UID, o.now())
       const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), ...routes, [numberedCars(n)]: body(carFile('n', 1)) })
       o.fetcher = f
-      const r = await load(config(carsRemote(50), { geo: { state: 'TX' } }), o)
+      const r = await loadMixed(config(carsRemote(50), { geo: { state: 'TX' } }), o)
       expect(ids(r.listings)).toEqual(['1', 'n0', '2'])
       expect(r.session.load.localTagOf(r.listings[1])).toEqual({ kind: 'cars', file: `examplecars-tx-${n}` })
       expect(r.session.load.sliceReads).toEqual({ cars: why })
@@ -608,7 +712,7 @@ describe('local cars', () => {
 
   it('cars fallback: a numbered file that fails too leaves the feed as it was', async () => {
     const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [CAR_MANIFEST]: http(404) })
-    const r = await load(config(carsRemote(50), { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config(carsRemote(50), { geo: { state: 'TX' } }), withUid(options(f)))
     expect(ids(r.listings)).toEqual(['1', '2'])
     expect(feedFailures()).toEqual([])
   })
@@ -619,7 +723,7 @@ describe('local cars', () => {
       [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: CAR_SLICES }),
       [carSlice('examplecars-tx-d')]: body(carFile('c', 2)),
     })
-    const r = await load(config(carsRemote(50), { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config(carsRemote(50), { geo: { state: 'TX' } }), withUid(options(f)))
     expect(ids(r.listings)).toEqual(['c0', 'c1', '2', '3'])
     expect(new Set(ids(r.listings)).size).toBe(r.listings.length)
   })
@@ -632,7 +736,7 @@ describe('local cars', () => {
       [carSlice('examplecars-tx-e')]: body(carFile('e', 1)),
       [carSlice('examplecars-tx-a')]: body(carFile('a', 1)),
     })
-    const r = await load(config(carsRemote(50), { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config(carsRemote(50), { geo: { state: 'TX' } }), withUid(options(f)))
     const before = f.calls.length
     const moreCars = r.session.load.moreCars
     if (!moreCars) throw new Error('no moreCars')
@@ -649,7 +753,7 @@ describe('local cars', () => {
     const n = sdk.rotationSlice(80, UID, o.now())
     const [n1, n2] = sdk.nextSlices(n, 80, 2)
     o.fetcher = scriptedFetcher({ [FEED]: body(feedFile([1])), [numberedCars(n)]: body(carFile('n', 1)), [numberedCars(n1)]: body(carFile('x', 1)), [numberedCars(n2)]: http(404) })
-    const r = await load(config(carsRemote(100), { geo: { state: 'TX' } }), o)
+    const r = await loadMixed(config(carsRemote(100), { geo: { state: 'TX' } }), o)
     const moreCars = r.session.load.moreCars
     if (!moreCars) throw new Error('no moreCars')
     const more = await moreCars()
@@ -682,23 +786,32 @@ describe('local cars', () => {
       if (key.startsWith('_sw_slice_step:')) throw new Error('x')
       return original(key)
     }
-    const r = await load(config(carsRemote(50), { geo: { state: 'TX' } }), o)
+    const r = await loadMixed(config(carsRemote(50), { geo: { state: 'TX' } }), o)
     expect(ids(r.listings)).toEqual(['1', 'c0', '2'])
     expect(feedFailures('storage.read.exception').length).toBe(1)
   })
 
-  it('cars: a slice read that throws is reported as localized.slice.exception, and the hour\'s file shows', async () => {
+  it('cars: a slice read that throws is reported once as localized.slice.exception; the hour\'s file shows, and the next two are the extras', async () => {
     const o = withUid(options(null))
-    const n = sdk.rotationSlice(80, UID, o.now())
-    o.fetcher = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: CAR_SLICES }), [numberedCars(n)]: body(carFile('n', 1)) })
+    const n = sdk.rotationSlice(80, UID, o.now()) as number
+    const next = sdk.nextSlices(n, 80, 2)
+    o.fetcher = scriptedFetcher({
+      [FEED]: body(feedFile([1, 2])),
+      [CAR_MANIFEST]: body({ v: 1, lane: LANE, state: 'tx', slices: CAR_SLICES }),
+      [numberedCars(n)]: body(carFile('n', 1)),
+      [numberedCars(next[0])]: body(carFile('m', 1)),
+      [numberedCars(next[1])]: body(carFile('o', 1)),
+    })
     const steps = new sdk.SliceSteps(o.storage)
     steps.pickSlices = () => Promise.reject(new RangeError('picks broke'))
     const loader = new sdk.FeedLoader({ fetcher: o.fetcher, steps, readerId: UID, rng: () => 0, now: o.now, delay: o.delay })
     const cars = sdk.localCarsIntegration([{ lane: LANE, percent: 50 }], () => 0)
     if (!cars) throw new Error('no cars')
-    const first = await loader.carSide(cars, 'TX').first()
-    expect(first.arm).toBe(`examplecars-tx-${n}`)
-    const [failure] = feedFailures('localized.slice.exception')
+    const side = loader.carSide(cars, 'TX')
+    expect((await side.first()).arm).toBe(`examplecars-tx-${n}`)
+    expect((await side.more()).map((f) => f.arm)).toEqual(next.map((k) => `examplecars-tx-${k}`))
+    const [failure, ...more] = feedFailures('localized.slice.exception')
+    expect(more).toEqual([])
     expect(failure.attributes['ctx.kind']).toBe('cars')
     expect(failure.attributes.errName).toBe('RangeError')
   })
@@ -706,7 +819,7 @@ describe('local cars', () => {
   it('cars: a lane setting that is not on adds nothing', async () => {
     for (const value of [[], 'not json', [{ lane: 'Bad Lane', percent: 10 }], [{ lane: LANE, percent: 0 }]]) {
       const f = scriptedFetcher({ [FEED]: body(feedFile([1])) })
-      const r = await load(config({ LOCAL_CAR_LANES: value }, { geo: { state: 'TX' } }), options(f))
+      const r = await loadMixed(config({ LOCAL_CAR_LANES: value }, { geo: { state: 'TX' } }), options(f))
       expect(r.session.load.hasCarLanes).toBe(false)
       expect(f.urls()).toEqual([FEED])
     }
@@ -729,7 +842,7 @@ describe('local files', () => {
   for (const [name, result, code, attributes] of cases) {
     it(`local file: ${name} leaves the feed as it was${code ? ` and reports ${code}` : ', unreported'}`, async () => {
       const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [sportsState]: result })
-      const r = await load(config(otherRemote, { geo: { state: 'TX' } }), withUid(options(f)))
+      const r = await loadMixed(config(otherRemote, { geo: { state: 'TX' } }), withUid(options(f)))
       expect(ids(r.listings)).toEqual(['1', '2'])
       const reported = feedFailures()
       if (!code) {
@@ -746,7 +859,7 @@ describe('local files', () => {
 
   it('local file: JSON with no result.rs list is reported as localized.parse.invalid', async () => {
     const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [sportsState]: body({ result: {} }) })
-    const r = await load(config(otherRemote, { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config(otherRemote, { geo: { state: 'TX' } }), withUid(options(f)))
     expect(ids(r.listings)).toEqual(['1', '2'])
     expect(feedFailures().map((e) => e.action)).toEqual(['localized.parse.invalid'])
   })
@@ -766,7 +879,7 @@ describe('sports', () => {
       [SPORTS_MANIFEST]: body({ v: 1, lane: 'sports', state: 'TX', slices: ['sports-tx-1', 'sports-tx-2', 'sports-tx-3', 'sports-tx-4', 'sports-tx-5'] }),
       [sportsSlice('sports-tx-4')]: body(feedFile(['s0', 's1'])),
     })
-    const r = await load(config(sportsRemote(), { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config(sportsRemote(), { geo: { state: 'TX' } }), withUid(options(f)))
     // rng 0 shuffles [s0, s1] to [s1, s0].
     expect(ids(r.listings)).toEqual(['1', 's1', '2', 's0', '3'])
     expect(r.session.load.localTagOf(r.listings[1])).toEqual({ kind: 'local', file: 'sports-tx-4' })
@@ -778,14 +891,14 @@ describe('sports', () => {
     const n = 1 + (sdk.sliceStart(100, UID) % 100)
     const numbered = `${SPORTS_BASE}sports-img-data-sm-tx-${n}.json`
     o.fetcher = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [numbered]: body(feedFile(['s0'])) })
-    const r = await load(config(sportsRemote(), { geo: { state: 'TX' } }), o)
+    const r = await loadMixed(config(sportsRemote(), { geo: { state: 'TX' } }), o)
     expect(ids(r.listings)).toEqual(['1', 's0', '2'])
     expect(r.session.load.localTagOf(r.listings[1])).toEqual({ kind: 'local', file: `tx-${n}` })
     expect(r.session.load.sliceReads).toEqual({ local: 'm404' })
 
     const o2 = withUid(options(null))
     o2.fetcher = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [`${SPORTS_BASE}sports-img-data-sm-tx.json`]: body(feedFile(['st'])) })
-    const r2 = await load(config(sportsRemote(), { geo: { state: 'TX' } }), o2)
+    const r2 = await loadMixed(config(sportsRemote(), { geo: { state: 'TX' } }), o2)
     expect(ids(r2.listings)).toEqual(['1', 'st', '2'])
     expect(r2.session.load.localTagOf(r2.listings[1])).toEqual({ kind: 'local', file: 'tx' })
   })
@@ -794,7 +907,7 @@ describe('sports', () => {
     const o = withUid(options(null))
     const n = sdk.rotationSlice(10, UID, o.now())
     o.fetcher = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [`${SPORTS_BASE}sports-img-data-sm-tx-${n}.json`]: body(feedFile(['h'])) })
-    const r = await load(config(sportsRemote({ slices: 10 }), { geo: { state: 'TX' } }), o)
+    const r = await loadMixed(config(sportsRemote({ slices: 10 }), { geo: { state: 'TX' } }), o)
     expect(ids(r.listings)).toEqual(['1', 'h', '2'])
     expect(r.session.load.localTagOf(r.listings[1])).toEqual({ kind: 'local', file: `tx-${n}` })
   })
@@ -815,7 +928,7 @@ describe('sports', () => {
 
   it('sports: another localized template reads its state file only', async () => {
     const f = scriptedFetcher({ [FEED]: body(feedFile([1, 2])), [`${SPORTS_BASE}other-tx.json`]: body(feedFile(['o'])) })
-    const r = await load(config({ LOCALIZED_LISTINGS: JSON.stringify({ baseUrl: SPORTS_BASE, urlTemplate: 'other-{state}.json', frequency: 50 }) }, { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config({ LOCALIZED_LISTINGS: JSON.stringify({ baseUrl: SPORTS_BASE, urlTemplate: 'other-{state}.json', frequency: 50 }) }, { geo: { state: 'TX' } }), withUid(options(f)))
     expect(ids(r.listings)).toEqual(['1', 'o', '2'])
     expect(r.session.load.sliceReads).toEqual({})
   })
@@ -828,7 +941,7 @@ describe('sports', () => {
       [carSlice('examplecars-tx-d')]: body(carFile('c', 1)),
     })
     const remote = { ...sportsRemote(), ...carsRemote(25) }
-    const r = await load(config(remote, { geo: { state: 'TX' } }), withUid(options(f)))
+    const r = await loadMixed(config(remote, { geo: { state: 'TX' } }), withUid(options(f)))
     const sportsFirst = sdk.insertEveryNth(['1', '2', '3', '4'], ['s'], 2, (s) => s)
     expect(ids(r.listings)).toEqual(sdk.insertEveryNth(sportsFirst, ['c0'], 4, (s) => s))
     expect(r.session.load.state).toBe('TX')
@@ -837,7 +950,7 @@ describe('sports', () => {
   it('sports: frequency 0 or no state reads nothing', async () => {
     const f = scriptedFetcher({ [FEED]: body(feedFile([1])) })
     await sdk.loadSellwildFeed(config(sportsRemote({ frequency: 0 }), { geo: { state: 'TX' } }), options(f))
-    const r = await load(config(sportsRemote()), options(f))
+    const r = await loadMixed(config(sportsRemote()), options(f))
     expect(f.urls()).toEqual([FEED, FEED])
     expect(r.session.load.state).toBeNull()
   })
@@ -871,7 +984,7 @@ describe('lists of slices that change between loads', () => {
         [`${BASE}/sports-slices/s/sport-${want}.json`]: body(feedFile(['p1'])),
       })
       const remote = { SLICES: true, ...carsRemote(), LOCALIZED_LISTINGS: { baseUrl: `${BASE}/`, urlTemplate: sdk.SPORTS_TEMPLATE, frequency: 50 } }
-      const l = (await load(config(remote, { geo: { state: 'TX' } }), options(f, { storage }))).session.load
+      const l = (await loadMixed(config(remote, { geo: { state: 'TX' } }), options(f, { storage }))).session.load
       expect(l.tag.swr, name).toBe(`s-${want}`)
       expect(l.sliceReads, name).toEqual({ cars: 'ok', local: 'ok' })
     }
@@ -882,12 +995,14 @@ describe('lists of slices that change between loads', () => {
 // ── What a new load is for ───────────────────────────────────────────────────
 
 describe('feedRemoteKey', () => {
-  const remote = { SLICES: true, SLICE_COUNT: 2, LOCAL_CAR_LANES: [{ lane: LANE, percent: 10 }], LOCALIZED_LISTINGS: { baseUrl: BASE }, linkRules: { dealer: { hosts: ['dealer.example'] } }, BH_TAG: 'bh-20' }
+  const remote = { SLICES: true, SLICES_SHARE: 50, SLICE_COUNT: 2, LOCAL_CAR_LANES: [{ lane: LANE, percent: 10 }], LOCALIZED_LISTINGS: { baseUrl: BASE }, linkRules: { dealer: { hosts: ['dealer.example'] } } }
 
   it('is the same for a new object with the same content, and for a key the feed does not read', () => {
     const copy = JSON.parse(JSON.stringify(remote)) as typeof remote
     expect(sdk.feedRemoteKey(copy)).toBe(sdk.feedRemoteKey(remote))
     expect(sdk.feedRemoteKey({ ...remote, AD_REFRESH_MAX: 9 })).toBe(sdk.feedRemoteKey(remote))
+    // The session takes a new tag as it is (FeedSession.update).
+    expect(sdk.feedRemoteKey({ ...remote, BH_TAG: 'bh-20' })).toBe(sdk.feedRemoteKey(remote))
     expect(sdk.feedRemoteKey(undefined)).toBe(sdk.feedRemoteKey({}))
   })
 

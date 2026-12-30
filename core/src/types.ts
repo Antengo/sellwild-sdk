@@ -318,10 +318,10 @@ export interface SellwildConfig {
   eventsEnabled: boolean
 
   // clientFailure kill switch (CMS FAILURES_ENABLED) and session sample rate
-  // (CMS FAILURES_SAMPLE_RATE, 0..1). Default on and 1. A local override wins.
+  // (CMS FAILURES_SAMPLE_RATE, 0..1). Unset is on and 1. A local override wins.
   // See contracts/FAILURES.md section 10.
-  failuresEnabled: boolean
-  failuresSampleRate: number
+  failuresEnabled?: boolean
+  failuresSampleRate?: number
 
   // Debug
   debug: boolean
@@ -409,7 +409,12 @@ export interface LocalizedListingsConfig {
   frequency?: number
   /** Force a state (2-letter), overriding geo resolution — e.g. a known-Alabama site. */
   forceState?: string
-  /** Numbered files per state (`{state}-1` .. `{state}-N`) the reader rotates through hourly; unset or 1 reads the un-numbered file. */
+  /**
+   * Numbered files per state (`{state}-1` .. `{state}-N`) the reader rotates
+   * through hourly; unset or 1 reads the un-numbered file, more than 10000 is
+   * 10000. Read by loadSellwildFeed and useSellwildListings only: the native
+   * SellwildFeed takes it from the remote `LOCALIZED_LISTINGS`, not from here.
+   */
   slices?: number
 }
 

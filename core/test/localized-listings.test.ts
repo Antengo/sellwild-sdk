@@ -83,6 +83,14 @@ describe('resolveLocalizedListings', () => {
     expect(takeFailureEvents()).toEqual([])
   })
 
+  it.each([
+    [2, 2], [100, 100], ['7', 7], [9999.9, 9999], [10000, 10000], [10001, 10000], ['1e12', 10000], [Number.MAX_VALUE, 10000],
+    [1, undefined], [0, undefined], [-5, undefined], ['many', undefined], [undefined, undefined],
+  ])('reads slices %s as %s: more than 10000 numbered files is read as 10000', (slices, expected) => {
+    const localizedListings = { ...localizedListingsConfig({}, 'minimal'), slices } as LocalizedListingsConfig
+    expect(resolveLocalizedListings({ localizedListings })?.slices).toBe(expected)
+  })
+
   it('lets a set local config win over the remote one', () => {
     const remote = remoteWith(localizedListingsConfig({ source: 'remote' }))
     expect(resolveLocalizedListings({ ...remote, ...local(localizedListingsConfig({ source: 'local' })) })?.source).toBe('local')

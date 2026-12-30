@@ -80,6 +80,7 @@ describe('sdk-timing.vectors.json', () => {
 
   it('handles numbers JSON cannot carry and a uid that is not text', () => {
     expect(core.parseBudgetMs(Number.NaN)).toBeNull()
+    expect(core.parseBudgetMs('9'.repeat(400))).toBe(600000)
     expect(core.timingRate(Number.POSITIVE_INFINITY)).toBe(0.1)
     expect(core.isTimingSampled(7, 0.01)).toBe(false)
     expect(core.isSlow('config.fetch', Number.NaN, null)).toBe(false)
@@ -126,7 +127,8 @@ describe('recordTiming', () => {
       ['ad.load.slow', 'banner', 'warn', '6500', '6000'],
     ])
     expect(events[1].attributes.zoneId).toBe('43')
-    expect(events[0].attributes.msg).toBe('listings.fetch took 900 ms')
+    // The ms is in ctx.ms, never in the text: FAILURES.md 18.1.4.
+    expect(events.map((e) => e.attributes.msg)).toEqual(['listings.fetch was over its budget', 'ad.firstLoad was over its budget'])
   })
 
   it('obeys TIMING_ENABLED and caps the session at 50', () => {

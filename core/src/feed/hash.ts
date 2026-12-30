@@ -41,6 +41,11 @@ function codePoints (s: string): number[] {
   return out
 }
 
+/** How many UTF-8 bytes `s` takes. */
+export function utf8Length (s: string): number {
+  return codePoints(s).reduce((n, cp) => n + utf8Bytes(cp).length, 0)
+}
+
 /** FNV-1a 32-bit over the UTF-8 bytes of `s`, unsigned. Anything that is not a string hashes as ''. */
 export function fnv1a32 (s: unknown): number {
   let h = OFFSET

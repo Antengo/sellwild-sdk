@@ -101,6 +101,44 @@ describe('createFetchFetcher', () => {
     await done
   })
 
+  it('fetcher: a body shorter than its Content-Length that is not JSON is a dropped connection: network, not a bad file', async () => {
+    const bodies: Array<[string, Record<string, string>, 'network' | 'body']> = [
+      ['', { 'content-length': '38614' }, 'network'],
+      ['{"a":', { 'content-length': '20' }, 'network'],
+      ['{"a":1}', { 'content-length': '7' }, 'body'],
+      // Whole, whatever the header says.
+      ['{"a":1}', { 'content-length': '20' }, 'body'],
+      // As long as it said, so the file itself is bad: also when counted in bytes.
+      ['{"a":', { 'content-length': '5' }, 'body'],
+      ['"é€', { 'content-length': '6' }, 'body'],
+      ['"é€', { 'content-length': '7' }, 'network'],
+      ['<html>', {}, 'body'],
+      ['<html>', { 'content-length': 'many' }, 'body'],
+      // With a Content-Encoding the length counts compressed bytes: only an empty body tells.
+      ['{"a":', { 'content-length': '20', 'content-encoding': 'gzip' }, 'body'],
+      ['', { 'content-length': '20', 'content-encoding': 'gzip' }, 'network'],
+    ]
+    for (const [text, headers, kind] of bodies) {
+      const f = sdk.createFetchFetcher(fetchOf(() => Promise.resolve(response(200, text, headers))))
+      expect((await f('u', 100, false)).kind, JSON.stringify([text, headers])).toBe(kind)
+    }
+  })
+
+  it('fetcher: a signal that goes off aborts the request and clears the deadline', async () => {
+    vi.useFakeTimers()
+    let init: Init | undefined
+    const f = sdk.createFetchFetcher(fetchOf((_, i) => {
+      init = i
+      return new Promise<FakeResponse>(() => {})
+    }))
+    const drop = new sdk.FeedDrop()
+    const answer = f('u', 1000, false, drop)
+    drop.abort()
+    expect(init?.signal?.aborted).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await answer).toEqual({ kind: 'network' })
+  })
+
   it('fetcher: a runtime with no AbortController still times out, and sends no signal', async () => {
     vi.stubGlobal('AbortController', undefined)
     let init: Init | undefined
@@ -123,6 +161,41 @@ describe('createFetchFetcher', () => {
     expect(await sdk.createFetchFetcher()('https://cache.example/g', 100, false)).toEqual({ kind: 'body', text: '[1]', headers: {} })
     expect(global).toHaveBeenCalledOnce()
     expect(global.mock.calls[0][0]).toBe('https://cache.example/g')
+  })
+})
+
+describe('safeFetch', () => {
+  it('an app\'s fetcher that never answers is a timeout at its deadline, and is told', async () => {
+    vi.useFakeTimers()
+    let signal: sdk.FeedSignal | undefined
+    let result: FetchResult | undefined
+    void sdk.safeFetch((_url, _ms, _noCache, s) => {
+      signal = s
+      return new Promise(() => {})
+    }, 'u', 500, false).then((r) => { result = r })
+    await vi.advanceTimersByTimeAsync(499)
+    expect(result).toBeUndefined()
+    expect(signal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(result).toEqual({ kind: 'timeout' })
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('a dropped request has no outcome: not made, or aborted and never settled', async () => {
+    vi.useFakeTimers()
+    const settled = vi.fn()
+    const drop = new sdk.FeedDrop()
+    let answer!: (r: FetchResult) => void
+    const fetcher = vi.fn(() => new Promise<FetchResult>((resolve) => { answer = resolve }))
+    void sdk.safeFetch(fetcher, 'u', 500, false, drop).then(settled)
+    drop.abort()
+    answer({ kind: 'http', status: 500 })
+    void sdk.safeFetch(fetcher, 'u', 500, false, drop).then(settled)
+    void sdk.fetchWithRetry(fetcher, 'u', 500, sdk.defaultDelay, drop).then(settled)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

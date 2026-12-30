@@ -53,6 +53,7 @@ describe('package index', () => {
       pushNow: expect.any(Function),
       flush: expect.any(Function),
       setEnabled: expect.any(Function),
+      setRemoteEnabled: expect.any(Function) as unknown,
       setPlatform: expect.any(Function),
       setPartnerCode: expect.any(Function),
     })

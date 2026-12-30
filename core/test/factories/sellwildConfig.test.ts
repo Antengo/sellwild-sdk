@@ -21,6 +21,14 @@ describe('sellwildConfig factory', () => {
     expectValid('app-config', config.remote, 'sellwild-config-remote')
   })
 
+  // The type check is the test: a config an app typed itself against 1.15.0
+  // has neither key, and must still be a SellwildConfig.
+  it('a config with no failure flags is still a SellwildConfig', () => {
+    const typedByTheApp: Omit<SellwildConfig, 'failuresEnabled' | 'failuresSampleRate'> = sellwildConfig()
+    const config: SellwildConfig = typedByTheApp
+    expect(config.partnerCode).toBe('acme')
+  })
+
   it('carries a valid remote payload for every app-config variant', () => {
     for (const name of Object.keys(appConfigVariants)) {
       const config = sellwildConfig({}, appConfig({}, name))
