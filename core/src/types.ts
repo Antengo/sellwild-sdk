@@ -39,6 +39,10 @@ export interface SellwildListing {
   dataSourceId: string
   user: SellwildUser
   distance?: number
+  /** The car dealer feed's own link (data source 31): opened when the listing has no `url`. */
+  remote_url?: string
+  /** A local car's place, shown on the price line of its card. */
+  locationText?: string
 }
 
 export interface SellwildListingsResponse {
@@ -313,6 +317,12 @@ export interface SellwildConfig {
   // event POSTs to events.sellwild.com without an app release.
   eventsEnabled: boolean
 
+  // clientFailure kill switch (CMS FAILURES_ENABLED) and session sample rate
+  // (CMS FAILURES_SAMPLE_RATE, 0..1). Default on and 1. A local override wins.
+  // See contracts/FAILURES.md section 10.
+  failuresEnabled: boolean
+  failuresSampleRate: number
+
   // Debug
   debug: boolean
   // Server-side auction debug — adds ext.prebid.debug=1 + returnallbidstatus to
@@ -384,12 +394,12 @@ export interface GrowthCodeConfig {
  * loads a SECOND listings cache keyed by the user's state and disperses those
  * listings into the primary feed at `frequency` (every Nth slot). Designed to
  * generalize beyond geo later (more template tokens / factors). First use case:
- * SportServer. Local config wins over the remote `LOCALIZED_LISTINGS` object.
+ * a sports shop feed. Local config wins over the remote `LOCALIZED_LISTINGS` object.
  */
 export interface LocalizedListingsConfig {
   /** Master on/off. Absent-but-present-object counts as on; `false` disables. */
   enabled?: boolean
-  /** Optional label for the source, e.g. "sportserver". */
+  /** Optional label for the source, e.g. "exampleshop". */
   source?: string
   /** Cache base URL, e.g. "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/". */
   baseUrl?: string
@@ -399,6 +409,8 @@ export interface LocalizedListingsConfig {
   frequency?: number
   /** Force a state (2-letter), overriding geo resolution — e.g. a known-Alabama site. */
   forceState?: string
+  /** Numbered files per state (`{state}-1` .. `{state}-N`) the reader rotates through hourly; unset or 1 reads the un-numbered file. */
+  slices?: number
 }
 
 export type PartialSellwildConfig = Partial<SellwildConfig> & {
@@ -419,14 +431,12 @@ export interface PrebidServerConfig {
   /**
    * Full URL to your Prebid Server auction endpoint.
    * e.g. 'https://prebid-server.example.com/openrtb2/auction'
-   * Hosted options: AppNexus (https://prebid.adnxs.com/pbs/v1/openrtb2/auction),
-   *                 Rubicon (https://prebid-server.rubiconproject.com/openrtb2/auction)
    */
   endpoint: string
   /**
    * Bidder codes to route through Prebid Server.
    * Must match the s2s adapter names in your Prebid Server config.
-   * e.g. ['appnexus', 'rubicon', 'ix', 'openx']
+   * e.g. ['bidder1', 'bidder2']
    */
   bidders: string[]
   /** S2S auction timeout in ms. Default: 1500 */

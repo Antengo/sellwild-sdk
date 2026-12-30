@@ -110,18 +110,18 @@ const origFetch = globalThis.fetch
     CODE: 'acme',
     LISTINGS: 'https://cache.sellwild.com/listings-img-data-sm',
     // Unmapped CMS keys (no entry in KEY_MAP) — must still flow through:
-    MEDIANET: { cid: '8CU123ABC' },
-    AMX: { tagId: 'amx-tag-1' },
-    SOVRN: { tagid: 12345 },
-    ONETAG: { pubId: 'abc' },
-    YIELDMO: { placementId: 'ym-1' },
+    BIDDER2: { cid: 'cid-1' },
+    BIDDER4: { tagId: 'tag-1' },
+    BIDDER7: { tagid: 12345 },
+    BIDDER8: { pubId: 'abc' },
+    BIDDER9: { placementId: 'placement-1' },
   }
   globalThis.fetch = makeFetch(raw)
   const config = await configure('acme', 'acme-main')
   check('remote populated', config.remote && typeof config.remote === 'object')
-  check('remote carries unmapped MEDIANET', config.remote?.MEDIANET?.cid === '8CU123ABC')
-  check('remote carries unmapped AMX', config.remote?.AMX?.tagId === 'amx-tag-1')
-  check('remote carries unmapped SOVRN', config.remote?.SOVRN?.tagid === 12345)
+  check('remote carries unmapped BIDDER2', config.remote?.BIDDER2?.cid === 'cid-1')
+  check('remote carries unmapped BIDDER4', config.remote?.BIDDER4?.tagId === 'tag-1')
+  check('remote carries unmapped BIDDER7', config.remote?.BIDDER7?.tagid === 12345)
 }
 
 // Test 6 — IAB_CATS scalar from CDN is coerced to string[] (regression: $configIabCats.join is not a function)
