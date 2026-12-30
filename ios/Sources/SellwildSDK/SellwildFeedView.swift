@@ -333,7 +333,7 @@ extension SellwildFeedView {
         let resolved = SellwildListingLinks.listingUrl(
             listing, tag: tag, partnerCode: SellwildFeedEvents.partnerCode(config), bhTag: config.bhTag,
             rules: rules)
-        let url = SellwildListingLinks.withWidgetUid(resolved.url, uid: SellwildSession.shared.uid)
+        let url = SellwildListingLinks.withWidgetUid(resolved.url, uid: SellwildSession.shared.linkUid ?? "")
         // The host can start another load as it handles the tap: the click is this one's.
         let exposure = self.exposure
         let handled = delegate?.sellwildFeed(self, didTapListing: listing) == true

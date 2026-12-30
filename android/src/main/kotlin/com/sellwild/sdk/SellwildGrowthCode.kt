@@ -28,6 +28,8 @@ package com.sellwild.sdk
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.google.android.gms.common.GooglePlayServicesNotAvailableException
+import com.sellwild.sdk.SellwildLinkId.AdTracking
 import com.sellwild.sdk.core.Fetch
 import com.sellwild.sdk.core.GrowthCodeSync
 import com.sellwild.sdk.core.RemoteValues
@@ -36,6 +38,7 @@ import com.sellwild.sdk.failures.SellwildFailureComponent
 import com.sellwild.sdk.failures.SellwildFailureSeverity
 import com.sellwild.sdk.failures.SellwildFailures
 import java.io.OutputStreamWriter
+import java.lang.reflect.InvocationTargetException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -264,18 +267,30 @@ object SellwildGrowthCode {
      * if the client class isn't on the host app's classpath, we return null and
      * the sync runs without a MAID.
      */
-    internal fun advertisingId(context: Context, clientClass: String = ADVERTISING_ID_CLIENT): Pair<String, String>? {
+    internal fun advertisingId(context: Context, clientClass: String = ADVERTISING_ID_CLIENT): Pair<String, String>? =
         // Null is an expected outcome, not a failure: no Play Services, no binding, or a
         // user's privacy choice. Device-id state is never reported (FAILURES.md 4.2 privacy).
-        return runCatching {
-            val clazz = Class.forName(clientClass)
-            val info = clazz.getMethod("getAdvertisingIdInfo", Context::class.java).invoke(null, context)
-                ?: return null
-            val infoClass = info.javaClass
-            val id = infoClass.getMethod("getId").invoke(info) as? String
-            val limited = infoClass.getMethod("isLimitAdTrackingEnabled").invoke(info) as? Boolean ?: false
-            GrowthCodeSync.maid(id, limited)
-        }.getOrNull()
+        runCatching { readAdvertisingId(context, clientClass) }.getOrNull()
+
+    /**
+     * Whether the phone's settings allow ad tracking. A phone with no Play Services has no such
+     * setting, so nobody refused. Any other failure (Play Services busy or updating) says nothing.
+     */
+    internal fun adTracking(context: Context, clientClass: String = ADVERTISING_ID_CLIENT): AdTracking =
+        runCatching { if (readAdvertisingId(context, clientClass) == null) AdTracking.REFUSED else AdTracking.OK }
+            .getOrElse { error ->
+                val why = if (error is InvocationTargetException) error.targetException else error
+                val hasNone = why is ClassNotFoundException || why is GooglePlayServicesNotAvailableException
+                if (hasNone) AdTracking.OK else AdTracking.UNKNOWN
+            }
+
+    /** The advertising ID, or null when the user limits ad tracking or deleted it. Throws when it cannot be read. */
+    private fun readAdvertisingId(context: Context, clientClass: String): Pair<String, String>? {
+        val info = Class.forName(clientClass).getMethod("getAdvertisingIdInfo", Context::class.java)
+            .invoke(null, context) ?: error("Play Services gave no answer")
+        val id = info.javaClass.getMethod("getId").invoke(info) as? String
+        val limited = info.javaClass.getMethod("isLimitAdTrackingEnabled").invoke(info) as? Boolean ?: false
+        return GrowthCodeSync.maid(id, limited)
     }
 
     // ── Parsing ───────────────────────────────────────────────────────────────

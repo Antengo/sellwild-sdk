@@ -12,10 +12,10 @@ extension SellwildListing {
     /// itself opens.
     ///
     /// An https sellwild.com result also carries the SDK's stored reader
-    /// id (`SellwildSession.shared.uid`) as `sw_wuid`, so sellwild.com can
-    /// match this reader to their visit.
+    /// id as `sw_wuid`, so sellwild.com can match this reader to their visit,
+    /// unless the user refused tracking (`SellwildSession.shared.linkUid`).
     public func tapURL(partnerCode: String?, bhTag: String? = nil) -> String? {
-        tapURL(partnerCode: partnerCode, bhTag: bhTag, readerId: SellwildSession.shared.uid)
+        tapURL(partnerCode: partnerCode, bhTag: bhTag, readerId: SellwildSession.shared.linkUid)
     }
 
     /// The same with another `readerId` as `sw_wuid`; an empty one adds
@@ -38,7 +38,7 @@ extension SellwildListing {
         partnerCode: String?,
         bhTag: String? = nil,
         linkRules: SellwildLinkRules,
-        readerId: String? = SellwildSession.shared.uid
+        readerId: String? = SellwildSession.shared.linkUid
     ) -> String? {
         if !SellwildListingLinks.hasOwnLink(self, rules: linkRules), id.isEmpty { return nil }
         let partner = (partnerCode?.isEmpty == false) ? partnerCode!.lowercased() : "sellwild"

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearRemoteConfigCache, type SellwildEid } from '@sellwild/sdk-core'
-import { configure, missingNativeCommand, prewarm, setExternalUserIds, setGeo } from '../src/commands'
+import { configure, mayLinkInstallId, missingNativeCommand, prewarm, setExternalUserIds, setGeo } from '../src/commands'
 import { toNativeConfig } from '../src/nativeConfig'
 import { appConfig, eidBlob, rnGeo, rnNativeConfig, sellwildConfig, bridged } from './factories'
 import { expectValid } from './support/schemas'
@@ -87,6 +87,19 @@ describe('configure', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0][0]).toEqual(toNativeConfig(config))
     expect(takeFailureEvents()).toEqual([])
+  })
+})
+
+describe('mayLinkInstallId', () => {
+  it('gives the native answer, and no when the native SDK does not say', async () => {
+    const module = NativeModules.SellwildRNModule!
+    for (const answer of [true, false]) {
+      module.mayLinkInstallId = vi.fn(() => Promise.resolve(answer))
+      expect(await mayLinkInstallId()).toBe(answer)
+      expect(module.mayLinkInstallId.mock.contexts[0]).toBe(module)
+    }
+    delete module.mayLinkInstallId
+    expect(await mayLinkInstallId()).toBe(false)
   })
 })
 

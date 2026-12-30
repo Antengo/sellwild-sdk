@@ -441,6 +441,16 @@ object SellwildSDK {
     }
 
     /**
+     * Whether sellwild.com links may carry the install ID: false for a user who refused tracking.
+     * Asks Play Services, then calls [onResult] on a background thread. For the React Native
+     * bridge, whose links are made in JavaScript; native links follow this by themselves.
+     */
+    fun mayLinkInstallId(context: Context, onResult: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch { onResult(SellwildLinkId.ask(app)) }
+    }
+
+    /**
      * Maps CONSTANT_CASE CDN keys onto the corresponding [SellwildConfig]
      * fields. Public so the React Native bridge (separate Gradle module)
      * can rebuild a feed-ready config from the JS-resolved `remote` JSON

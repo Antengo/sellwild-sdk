@@ -365,6 +365,8 @@ class SellwildFeedViewTest {
 
     @Test
     fun `a listing tap that opens sellwild_com carries the reader id as sw_wuid`() {
+        SellwildLinkId.adTrackingSource = { SellwildLinkId.AdTracking.OK }
+        SellwildLinkId.ask(activity)
         val feed = feed(config("COL1" to "L"))
         load(feed, StubResponse(200, body(listing("l1", "url" to null, "remote_url" to null, "dataSourceId" to null))))
         show(feed)

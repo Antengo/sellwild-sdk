@@ -19,6 +19,8 @@ The SDK reads consent from the standard IAB keys that your consent management pl
 1. Start your CMP at app launch, so it writes consent before the first Sellwild ad loads.
 2. Let the CMP manage these keys; don't write them yourself. Each ad request uses their current values.
 
+After 1.15.0, the TCF keys and the device's own tracking setting also decide whether [sellwild.com links carry the install ID](#listing-views-and-taps).
+
 The advertising ID (IDFA or Google advertising ID) goes into ad requests only when consent allows access to device data: the CMP records TCF purpose 1 consent, or GDPR doesn't apply (or isn't set) and the CMP hasn't recorded a refusal.
 
 ## Children's apps (COPPA)
@@ -49,7 +51,7 @@ After 1.15.0, if Sellwild turns on local listings for your app, the SDK also use
 
 | Data | iOS | Android | Why |
 |---|---|---|---|
-| Install ID (random; kept until the app is deleted or its data cleared) | `UserDefaults`, key `_sw_uid` | `SharedPreferences` file `sellwild_sdk`, key `_sw_uid` | Sent with SDK events to count unique installs. After 1.15.0, also added to sellwild.com links and used to choose which set of listings the feed starts with |
+| Install ID (random; kept until the app is deleted or its data cleared) | `UserDefaults`, key `_sw_uid` | `SharedPreferences` file `sellwild_sdk`, key `_sw_uid` | Sent with SDK events to count unique installs. After 1.15.0, also added to sellwild.com links, [unless the user refused tracking](#listing-views-and-taps), and used to choose which set of listings the feed starts with |
 | Place in each set of listings (after 1.15.0): how many sets this install has seen. Only if Sellwild turns on listing sets or local listings | `UserDefaults`, keys starting `_sw_slice_step:` | `SharedPreferences` file `sellwild_sdk`, keys starting `_sw_slice_step:` | The next load shows the next set. The key ends in your partner code, or in a car or sports list and a two-letter state |
 | Time of the last app exit the SDK checked (after 1.15.0; Android 11 and later) | Not stored | `SharedPreferences` file `com.sellwild.sdk.guards`, key `lastExitTimestamp` | Each crash or hang is reported once |
 | Your app's Sellwild settings (last good copy) | `Application Support/SellwildSDK/` | `files/sellwild/` | Ads start faster and work offline |
@@ -96,7 +98,10 @@ The next four sections describe what versions after 1.15.0 add. All of it goes t
 
 - **Tap.** One event per listing tap, also when your app handles the tap itself, with the listing ID, the listing's source, which set of listings the feed showed, your partner code and slug, and the SDK version.
 - **View counts.** At most one event each time the feed loads, sent when your app goes to the background, the feed leaves the screen or a new load replaces it. It says which set of listings was shown, which local car and sports lists were shown and whether they loaded, and how many taps there were and how many left sellwild.com. For local lists it also counts the cards seen. It lists the IDs of the listings the reader saw, in order, 40 at most. A card counts as seen after half of it is on screen for one second. Like every SDK event, it carries the install ID.
-- **Links.** A sellwild.com link that the SDK opens, or that `tapURL`, `tapUrl`, `urlFor` or `onListingTap` gives you, carries the install ID as `sw_wuid`, so sellwild.com can match the visit to the install. Links to other sites don't carry it.
+- **Links.** A sellwild.com link that the SDK opens, or that `tapURL`, `tapUrl`, `urlFor` or `onListingTap` gives you, carries the install ID as `sw_wuid`, so sellwild.com can match the visit to the install. Links to other sites don't carry it. No link carries it when the user refused tracking:
+  - iOS: tracking is denied or restricted for your app. If your app never asked, nothing was refused.
+  - Android: the user limits ad tracking or deleted the advertising ID.
+  - Both: your CMP recorded no TCF purpose 1 consent, or GDPR applies and there is no answer yet. The US signals (`IABGPP_…`, `IABUSPrivacy_String`) don't change links.
 
 iOS, Android and React Native all send these. In React Native, a list you draw with `useSellwildListings` counts only the taps and views you report to the hook.
 

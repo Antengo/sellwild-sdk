@@ -410,7 +410,7 @@ describe('session edges', () => {
       config: config({}, { slug: undefined }),
       steps: new sdk.SliceSteps(null),
       sink,
-      uid: null,
+      linkUid: null,
     })
     s.cardDrawn(listing({ title: 'no id' }))
     s.cardDrawn(listing({ title: 'no id' }))
@@ -425,7 +425,7 @@ describe('session edges', () => {
 
   it('a viewable card with no id counts for the feed, and adds nothing to pf_ids', () => {
     const sink = eventList()
-    const s = new sdk.FeedSession({ load: fakeLoad({ listings: [listing({ title: 'no id' })] }), config: config(), steps: new sdk.SliceSteps(null), sink, uid: null })
+    const s = new sdk.FeedSession({ load: fakeLoad({ listings: [listing({ title: 'no id' })] }), config: config(), steps: new sdk.SliceSteps(null), sink, linkUid: null })
     s.cardViewable(listing({ title: 'no id' }))
     s.finish()
     const attributes = sink.named('feedView')[0].attributes || {}
@@ -454,12 +454,12 @@ describe('more edges', () => {
   })
 
   it('a tap URL for a card that is neither a listing nor an id is the bare product page', () => {
-    const s = new sdk.FeedSession({ load: fakeLoad(), config: config(), steps: new sdk.SliceSteps(null), sink: eventList(), uid: null })
+    const s = new sdk.FeedSession({ load: fakeLoad(), config: config(), steps: new sdk.SliceSteps(null), sink: eventList(), linkUid: null })
     expect(s.urlFor(7 as unknown as string)).toBe('https://sellwild.com/product/')
   })
 
   it('a session with no remote config resolves links with no own tracker site', () => {
-    const s = new sdk.FeedSession({ load: fakeLoad({ listings: [listing({ id: 3 })] }), config: config({}, { remote: undefined }), steps: new sdk.SliceSteps(null), sink: eventList(), uid: null })
+    const s = new sdk.FeedSession({ load: fakeLoad({ listings: [listing({ id: 3 })] }), config: config({}, { remote: undefined }), steps: new sdk.SliceSteps(null), sink: eventList(), linkUid: null })
     expect(s.urlFor('3')).toMatch(/^https:\/\/sellwild\.com\/product\/3\?p=examplepub&/)
   })
 

@@ -151,6 +151,15 @@ class SellwildModule(reactContext: ReactApplicationContext) :
         }
     }
 
+    /**
+     * JS: `await SellwildRNModule.mayLinkInstallId()`. Whether sellwild.com links may carry the
+     * install ID: false for a user who refused tracking. Never rejects.
+     */
+    @ReactMethod
+    fun mayLinkInstallId(promise: Promise) {
+        SellwildSDK.mayLinkInstallId(reactApplicationContext) { promise.resolve(it) }
+    }
+
     /** JS: `SellwildRNModule.clearRemoteConfigCache()`. */
     @ReactMethod
     fun clearRemoteConfigCache() {

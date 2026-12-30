@@ -77,6 +77,7 @@ A host matches when the link is http(s), its host is one of `hosts` or a subdoma
 3. A listing with no link opens `https://sellwild.com/product/<id>?p=<code>&utm_source=<code>&sw=<feedTag(swx or "base", swr or "control", swv)>`. Any https link whose host is `sellwild.com` or `www.sellwild.com` also gets `sw_wuid=<uid>` (replacing one already there); no other subdomain does.
 4. A link that is not http or https, or is relative (an app has no page to read it against), is refused: open the sellwild.com product page instead, and report `listings.item_url.invalid`.
 5. A listing's own link that is not a dealer or shop link gets `tag=<bhTag>` when the theme sets one (replacing any tag).
+6. No link carries `sw_wuid` for a person who refused tracking (the SDKs' own rule; the web has no such setting to read). Refused is any of: Apple's tracking prompt denied or restricted; Android's advertising ID limited or deleted; the consent form (IAB TCF) says no to purpose 1, or GDPR applies and it has no answer yet. A setting that could not be read yet counts as refused. A person the app never asked, and a phone with no Google Play services, refused nothing. Events and slices keep the reader id. Cases: `link-id.json`.
 
 Web source: `src/core/customizations/urls.ts`.
 

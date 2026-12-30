@@ -346,8 +346,10 @@ open class SellwildFeedView @JvmOverloads constructor(
     }
 
     /** A listing's URL before a load has made the session: the same link rules, no feed tag. */
-    private fun fallbackUrl(listing: SellwildListing, cfg: SellwildConfig): String? =
-        listing.tapUrl(cfg.partnerCode, cfg.bhTag, SellwildEventQueue.shared(context).uid, cfg.remoteJson)
+    private fun fallbackUrl(listing: SellwildListing, cfg: SellwildConfig): String? {
+        val readerId = SellwildLinkId.of(SellwildEventQueue.shared(context).uid)
+        return listing.tapUrl(cfg.partnerCode, cfg.bhTag, readerId, cfg.remoteJson)
+    }
 
     /**
      * Fetch listings and render the feed, in steps, so that no slow host holds the ads back

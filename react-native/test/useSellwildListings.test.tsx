@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import * as core from '@sellwild/sdk-core'
 import type { SdkEvent, SellwildConfig, SellwildListing } from '@sellwild/sdk-core'
 import { useSellwildListings, type UseSellwildListingsOptions, type UseSellwildListingsResult } from '../src/useSellwildListings'
-import { emitAppState } from './stubs/react-native'
+import { NativeModules, emitAppState } from './stubs/react-native'
 import { appConfig, listingsResponse, sellwildConfig } from './factories'
 import { expectValid } from './support/schemas'
 import { recordFailures, takeFailureEvents } from './support/failures'
@@ -74,6 +74,20 @@ describe('useSellwildListings', () => {
     expect(probe.current().listings).toHaveLength(body.result.rs.length)
 
     act(() => probe.tree.unmount())
+  })
+
+  it('puts the reader id on sellwild.com links only when the native SDK says it may', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(okResponse())))
+    for (const answer of [true, false]) {
+      NativeModules.SellwildRNModule!.mayLinkInstallId = vi.fn(() => Promise.resolve(answer))
+      const probe = await mount(configWithOwnUrl())
+      await flush()
+      const link = probe.current().urlFor({ id: 'x9', title: 'A lamp' } as SellwildListing)
+      expect(link).toContain('https://sellwild.com/product/x9')
+      expect(link.includes('sw_wuid=')).toBe(answer)
+      act(() => probe.tree.unmount())
+    }
+    delete NativeModules.SellwildRNModule!.mayLinkInstallId
   })
 
   it('refresh() clears the cache and fetches again', async () => {

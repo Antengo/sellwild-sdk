@@ -1,0 +1,16 @@
+{
+  "about": "Whether sellwild.com links may carry the install ID, sw_wuid (FEED-PARITY.md section 5, rule 6). adTracking: what the phone's own setting says. gdprApplies and purposeConsents: the consent form's IABTCF_gdprApplies and IABTCF_PurposeConsents, null when it wrote none. Written by hand; the iOS and Android tests read it.",
+  "cases": [
+    { "adTracking": "ok", "gdprApplies": null, "purposeConsents": null, "linked": true },
+    { "adTracking": "refused", "gdprApplies": null, "purposeConsents": null, "linked": false },
+    { "adTracking": "unknown", "gdprApplies": null, "purposeConsents": null, "linked": false },
+    { "adTracking": "ok", "gdprApplies": 0, "purposeConsents": null, "linked": true },
+    { "adTracking": "ok", "gdprApplies": 1, "purposeConsents": null, "linked": false },
+    { "adTracking": "ok", "gdprApplies": 1, "purposeConsents": "", "linked": false },
+    { "adTracking": "ok", "gdprApplies": 1, "purposeConsents": "1010", "linked": true },
+    { "adTracking": "ok", "gdprApplies": 1, "purposeConsents": "0111", "linked": false },
+    { "adTracking": "ok", "gdprApplies": 0, "purposeConsents": "0111", "linked": false },
+    { "adTracking": "ok", "gdprApplies": null, "purposeConsents": "0", "linked": false },
+    { "adTracking": "refused", "gdprApplies": 1, "purposeConsents": "1111", "linked": false }
+  ]
+}

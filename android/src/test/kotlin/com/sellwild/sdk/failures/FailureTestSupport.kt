@@ -65,6 +65,7 @@ class FailuresRule : ExternalResource() {
     private fun reset() {
         SellwildFailures.resetForTests()
         SellwildEventQueue.resetSharedForTests()
+        com.sellwild.sdk.SellwildLinkId.resetForTests()
         resetRemoteObjectReportsForTests()
         // configure() reuses a config downloaded in the last 5 minutes: each test downloads its own.
         com.sellwild.sdk.SellwildSDK.clearRemoteConfigCache()

@@ -27,7 +27,8 @@ export interface FeedSessionDeps {
   config: SellwildConfig
   steps: SliceSteps
   sink: FeedEventSink | null
-  uid: string | null
+  /** The reader id for sellwild.com links (`sw_wuid`); null when they may not carry it. */
+  linkUid: string | null
   now?: () => number
   /** Drops what the load still waits for; called when it is over. */
   drop?: () => void
@@ -192,7 +193,7 @@ export class FeedSession {
   private resolve (card: SellwildListing | string): ResolvedLink {
     const listing = this.listingOf(card)
     const id = listing ? listingIdOf(listing) : typeof card === 'string' ? card : ''
-    if (!listing) return { url: withWidgetUid(`${PRODUCT_URL}/${id || ''}`, this.deps.uid), failures: [] }
+    if (!listing) return { url: withWidgetUid(`${PRODUCT_URL}/${id || ''}`, this.deps.linkUid), failures: [] }
     const r = listingUrl(
       { id: id || '', url: listing.url, dataSourceId: listing.dataSourceId, remote_url: listing.remote_url },
       this.load.tag,
@@ -200,7 +201,7 @@ export class FeedSession {
       this.bhTag,
       this.rules,
     )
-    return { url: withWidgetUid(r.url, this.deps.uid), failures: r.failures }
+    return { url: withWidgetUid(r.url, this.deps.linkUid), failures: r.failures }
   }
 
   /**

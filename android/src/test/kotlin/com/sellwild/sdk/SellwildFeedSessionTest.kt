@@ -65,6 +65,7 @@ class SellwildFeedSessionTest {
             steps,
             sink,
             uid,
+            linkId = { it },
         )
     }
 
