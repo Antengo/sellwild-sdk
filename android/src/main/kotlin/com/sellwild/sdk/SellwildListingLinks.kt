@@ -12,17 +12,20 @@ internal object SellwildListingLinks {
 
     const val PRODUCT_URL = "https://sellwild.com/product"
 
-    /** The data source whose listings open their `remote_url` when the app config has no link rules. */
+    /** The data source whose listings open their `remote_url` when the app config has no dealer rule. */
     private const val DEALER_SOURCE = "31"
 
     /** Codes of the failures a link reports (spec section 9). */
     const val INVALID = com.sellwild.sdk.failures.SellwildFailureCode.LISTINGS_ITEM_URL_INVALID
 
+    private const val REFUSED = "listing url refused: not an absolute http(s) link"
+
+    private val BREAKS = Regex("[\\t\\n\\r]")
     private val SELLWILD_LINK = Regex("^https://(www\\.)?sellwild\\.com(?=[/?#]|$)", RegexOption.IGNORE_CASE)
     private val SELLWILD_HOST = Regex("(^|\\.)sellwild\\.com$", RegexOption.IGNORE_CASE)
     private val DEALER_TAG = Regex("^[a-z0-9_-]{1,40}$", RegexOption.IGNORE_CASE)
     private val SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
-    private val HTTP_URL = Regex("^(https?)://([^/?#]*)([^?#]*)(\\?[^#]*)?(#.*)?$", RegexOption.IGNORE_CASE)
+    private val HTTP_URL = Regex("^(https?)://([^/?#]*)([^?#]*)(\\?[^#]*)?(#[\\s\\S]*)?$", RegexOption.IGNORE_CASE)
 
     /** What a listing link needs. */
     data class Input(
@@ -37,17 +40,14 @@ internal object SellwildListingLinks {
 
     fun inputOf(listing: SellwildListing) = Input(listing.id, listing.url, listing.dataSourceId, listing.remoteUrl)
 
+    /** A link as a URL parser reads it: no spaces and controls around it, no tabs and line breaks inside it. */
+    private fun cleanLink(url: String?): String = url.orEmpty().trim { it <= ' ' }.replace(BREAKS, "")
+
     /**
-     * Whether a link may be opened: http(s), or a relative path. The scheme is
-     * read the way a URL parser reads it (leading spaces and controls dropped,
-     * tabs and newlines removed), so ` javascript:` is caught too.
+     * Whether a link may be opened: absolute http(s) with a host. A relative one may not:
+     * an app has no page to read it against.
      */
-    fun isWebLink(url: String): Boolean {
-        val cleaned = url.replace(Regex("^[\\u0000-\\u0020]+"), "").replace(Regex("[\\t\\n\\r]"), "")
-        val scheme = SCHEME.find(cleaned) ?: return true
-        val name = scheme.groupValues[1].lowercase()
-        return name == "http" || name == "https"
-    }
+    fun isWebLink(url: String): Boolean = parseHttp(cleanLink(url)) != null
 
     /** Whether a tapped link leaves sellwild.com (pf_fo / pf_co / pf_lo). */
     fun isOffsite(url: String): Boolean {
@@ -88,9 +88,9 @@ internal object SellwildListingLinks {
      * 2. a dealer data source listing's `remote_url`, tagged when it is a dealer link;
      * 3. else the sellwild.com product page with the partner and `sw=` (and the
      *    shop's product query for a shop data source listing).
-     * A link that is not http(s) is refused: the product page instead, and a
-     * `listings.item_url.invalid` failure. With no rules at all, links open as
-     * they are, the `remote_url` of a [DEALER_SOURCE] listing too.
+     * A link that is not absolute http(s) is refused: the product page instead, and a
+     * `listings.item_url.invalid` failure. With no dealer rule, the `remote_url` of a
+     * [DEALER_SOURCE] listing opens as it is.
      */
     fun listingUrl(
         listing: Input,
@@ -99,55 +99,48 @@ internal object SellwildListingLinks {
         bhTag: String?,
         rules: SellwildLinkRules,
     ): Resolved {
-        val resolved = resolve(listing, tag, partnerCode, bhTag, rules)
-        if (isWebLink(resolved.url)) return resolved
-        val product = resolve(listing.copy(url = null, remoteUrl = null), tag, partnerCode, bhTag, rules)
-        return Resolved(product.url, listOf(INVALID to "listing url refused: not an http(s) link"))
+        val own = cleanLink(listing.url)
+        val link = own.ifEmpty { dealerRemote(listing, rules) }
+        if (!isWebLink(link)) {
+            val refused = if (link.isEmpty()) emptyList() else listOf(INVALID to REFUSED)
+            return Resolved(productUrl(listing, tag, partnerCode, rules.shop), refused)
+        }
+        val dealer = rules.dealer
+        val shop = rules.shop
+        return Resolved(
+            when {
+                dealer != null && dealer.matches(link) -> dealerTaggedUrl(link, partnerCode, dealer.tagParam)
+                own.isEmpty() -> link
+                shop != null && shop.matches(own) -> shopClickUrl(own, shop.clickUrl)
+                bhTag.isNullOrEmpty() -> own
+                else -> setSearchParam(own, "tag", bhTag) ?: own
+            },
+        )
     }
 
-    /** Whether a tap on [listing] has a link to open: an id, its own url, or a dealer `remote_url`. */
-    fun canOpen(listing: Input, rules: SellwildLinkRules): Boolean =
-        listing.id.isNotEmpty() || !listing.url.isNullOrEmpty() || dealerRemote(listing, rules) != null
-
-    /**
-     * The `remote_url` a listing of the dealer data source opens; null for any other listing.
-     * The rules name that data source; with none at all it is [DEALER_SOURCE], as it was
-     * before there were rules.
-     */
-    private fun dealerRemote(listing: Input, rules: SellwildLinkRules): String? {
-        val source = (if (rules == SellwildLinkRules.NONE) DEALER_SOURCE else rules.dealer?.dataSource) ?: return null
-        return listing.remoteUrl?.takeIf { it.isNotEmpty() && source == listing.dataSourceId }
-    }
-
-    @Suppress("ReturnCount") // spec 5: one return per link rule, in the web's order
-    private fun resolve(
+    private fun productUrl(
         listing: Input,
         tag: SellwildFeedTag?,
         partnerCode: String,
-        bhTag: String?,
-        rules: SellwildLinkRules,
-    ): Resolved {
-        val dealer = rules.dealer
-        val shop = rules.shop
-        val url = listing.url?.takeIf { it.isNotEmpty() }
-        if (url != null && dealer != null && dealer.matches(url)) {
-            return Resolved(dealerTaggedUrl(url, partnerCode, dealer.tagParam))
-        }
-        if (url != null && shop != null && shop.matches(url)) return Resolved(shopClickUrl(url, shop.clickUrl))
-        if (url != null) {
-            if (bhTag.isNullOrEmpty()) return Resolved(url)
-            val tagged = setSearchParam(url, "tag", bhTag)
-                ?: return Resolved(url, listOf(INVALID to "listing url cannot be tagged: not an absolute url"))
-            return Resolved(tagged)
-        }
-        val remote = dealerRemote(listing, rules)
-        if (remote != null) {
-            if (dealer == null || !dealer.matches(remote)) return Resolved(remote)
-            return Resolved(dealerTaggedUrl(remote, partnerCode, dealer.tagParam))
-        }
+        shop: SellwildLinkRules.Shop?,
+    ): String {
+        val code = encodeURIComponent(partnerCode)
         val productQuery = shop?.takeIf { it.dataSource == listing.dataSourceId }?.productQuery.orEmpty()
-        val partner = "p=$partnerCode&utm_source=$partnerCode"
-        return Resolved("$PRODUCT_URL/${listing.id}?$partner${armQuery(tag)}$productQuery")
+        return "$PRODUCT_URL/${listing.id}?p=$code&utm_source=$code${armQuery(tag)}$productQuery"
+    }
+
+    /** Whether a tap on [listing] has a link to open: a product page (it has an id), or a link of its own. */
+    fun canOpen(listing: Input, rules: SellwildLinkRules): Boolean =
+        listing.id.isNotEmpty() || isWebLink(cleanLink(listing.url).ifEmpty { dealerRemote(listing, rules) })
+
+    /**
+     * The `remote_url` a listing with no url of its own opens, or "". The dealer rule names
+     * the data source that has one; with no such rule it is [DEALER_SOURCE], as it was
+     * before there were rules.
+     */
+    private fun dealerRemote(listing: Input, rules: SellwildLinkRules): String {
+        val source = rules.dealer?.dataSource ?: DEALER_SOURCE
+        return if (listing.dataSourceId == source) cleanLink(listing.remoteUrl) else ""
     }
 
     /**

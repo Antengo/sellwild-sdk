@@ -10,8 +10,9 @@ import android.view.View
  * for a view bigger than the screen, half the screen covered by it. The web
  * widget's `widget_seen` rule.
  *
- * Checks twice a second while the view is attached. It sees scrolling and
- * clipping parents, but not another view drawn on top. Main thread only.
+ * Checks twice a second while the view is attached and the app is in the
+ * foreground. It sees scrolling and clipping parents, but not another view
+ * drawn on top. Main thread only.
  */
 internal class SellwildSeenWatch(private val view: View) {
     private val handler = Handler(Looper.getMainLooper())
@@ -21,7 +22,7 @@ internal class SellwildSeenWatch(private val view: View) {
     private val check = object : Runnable {
         override fun run() {
             val screen = view.resources.displayMetrics
-            val shown = view.isShown && !SellwildAppState.shared.isBackground && view.getGlobalVisibleRect(rect)
+            val shown = view.isShown && view.getGlobalVisibleRect(rect)
             val seen = shown && isSeen(
                 rect.width(), rect.height(), view.width, view.height, screen.widthPixels, screen.heightPixels,
             )
@@ -36,10 +37,17 @@ internal class SellwildSeenWatch(private val view: View) {
         }
     }
 
+    /** Held here because [SellwildAppState] keeps only a weak reference. */
+    private val appState = object : SellwildAppState.Listener {
+        override fun onAppBackgrounded() = attachChanged(false)
+        override fun onAppForegrounded() = attachChanged(view.isAttachedToWindow)
+    }
+
     /** Start over. Waits until the view is attached, if the owner calls [attachChanged]. */
     fun start(onSeen: () -> Unit) {
         stop()
         this.onSeen = onSeen
+        SellwildAppState.shared.add(appState)
         attachChanged(view.isAttachedToWindow)
     }
 
@@ -53,7 +61,7 @@ internal class SellwildSeenWatch(private val view: View) {
     fun attachChanged(attached: Boolean) {
         handler.removeCallbacks(check)
         passed = 0
-        if (attached && onSeen != null) handler.post(check)
+        if (attached && onSeen != null && !SellwildAppState.shared.isBackground) handler.post(check)
     }
 
     companion object {

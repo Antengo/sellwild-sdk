@@ -51,6 +51,8 @@ class SellwildGuardsTest {
 
         app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
         app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
+        app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        assertEquals("away from the screen is not low memory", emptyList<String>(), events.codes)
         app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
         app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         app.onLowMemory()
@@ -59,23 +61,69 @@ class SellwildGuardsTest {
         val attributes = events.attributes(SellwildFailureCode.SDK_MEMORY_WARNING)
         assertEquals("sdk", events.failures.single().getString("label"))
         assertEquals("warn", attributes.getString("severity"))
+        assertEquals("low memory", attributes.getString("msg"))
         assertEquals("3", attributes.getString("ctx.adViews"))
         assertEquals("1", attributes.getString("ctx.feedViews"))
-        assertEquals("10", attributes.getString("ctx.level"))
+        assertFalse("not in the contract", attributes.has("ctx.level"))
         assertTrue(attributes.getString("ctx.footprintMb").toLong() >= 0)
     }
 
     @Suppress("DEPRECATION")
     @Test
-    fun `the trim levels that mean memory is low`() {
-        assertFalse(SellwildGuards.isLowMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
-        assertTrue(SellwildGuards.isLowMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
-        assertTrue(SellwildGuards.isLowMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL))
-        assertFalse(
-            "the UI went away; not memory",
-            SellwildGuards.isLowMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-        )
-        assertTrue(SellwildGuards.isLowMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
+    fun `onLowMemory alone is low memory`() {
+        SellwildFailures.attach(app)
+
+        app.onLowMemory()
+
+        events.single(SellwildFailureCode.SDK_MEMORY_WARNING)
+    }
+
+    @Test
+    fun `the footprint is read by the runner, not by the thread that got the callback`() {
+        val work = mutableListOf<Runnable>()
+        SellwildGuards.runner = { work += it }
+        var reads = 0
+        val views = SellwildViews.adViews
+        views.set(2)
+
+        repeat(2) {
+            SellwildGuards.onLowMemory {
+                reads++
+                5L
+            }
+        }
+
+        assertEquals("nothing on the caller's thread", 0, reads)
+        assertEquals("once per process", 1, work.size)
+        views.set(0)
+        work.single().run()
+        assertEquals(1, reads)
+        assertEquals("2", events.attributes(SellwildFailureCode.SDK_MEMORY_WARNING).getString("ctx.adViews"))
+    }
+
+    @Test
+    fun `a footprint that cannot be read is left out, and the warning is still sent`() {
+        SellwildGuards.onLowMemory { throw IllegalStateException("no memory info") }
+
+        assertFalse(events.attributes(SellwildFailureCode.SDK_MEMORY_WARNING).has("ctx.footprintMb"))
+    }
+
+    @Test
+    fun `a thread that cannot start sends the warning without the footprint, and nothing is thrown`() {
+        SellwildGuards.runner = { throw OutOfMemoryError("unable to create new native thread") }
+
+        SellwildGuards.onLowMemory { 5L }
+
+        assertFalse(events.attributes(SellwildFailureCode.SDK_MEMORY_WARNING).has("ctx.footprintMb"))
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `only the two on-screen trim levels mean memory is low`() {
+        val low = listOf(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+
+        assertEquals(low, (-1..100).filter(SellwildGuards::isLowMemory))
+        assertEquals(listOf(10, 15), low)
     }
 
     private fun exit(reason: Int, at: Long, description: String? = null, trace: String? = null): ApplicationExitInfo =
@@ -89,45 +137,44 @@ class SellwildGuardsTest {
 
     private val manager get() = shadowOf(app.getSystemService(ActivityManager::class.java))
 
+    private val hangTrace = "\"main\"\n  at com.sellwild.sdk.SellwildFeedView.load(SellwildFeedView.kt:262)\n"
+
+    private fun lastExit() =
+        app.getSharedPreferences(SellwildGuards.PREFS, Context.MODE_PRIVATE).getLong(SellwildGuards.LAST_EXIT_KEY, 0)
+
     @Test
-    fun `the first launch remembers the newest exit and reports nothing, the next reports what is new`() {
-        manager.addApplicationExitInfo(exit(ApplicationExitInfo.REASON_LOW_MEMORY, 100))
+    fun `the first launch reports the last 24 hours, the next only what is new`() {
+        val now = System.currentTimeMillis()
+        val day = 24 * 60 * 60 * 1000L
+        manager.addApplicationExitInfo(exit(ApplicationExitInfo.REASON_ANR, now - day - 60_000, "old", hangTrace))
+        manager.addApplicationExitInfo(exit(ApplicationExitInfo.REASON_ANR, now - 60_000, "first", hangTrace))
+
         SellwildGuards.reportExits(app)
-        assertEquals(emptyList<String>(), events.codes)
-        assertEquals(
-            100L,
-            app.getSharedPreferences(
-                SellwildGuards.PREFS,
-                Context.MODE_PRIVATE
-            ).getLong(SellwildGuards.LAST_EXIT_KEY, 0)
-        )
+
+        assertEquals(listOf(SellwildFailureCode.SDK_HANG_TIMEOUT), events.codes)
+        assertEquals("ANR: first", events.failures.single().getJSONObject("attributes").getString("msg"))
+        assertEquals(now - 60_000, lastExit())
 
         manager.addApplicationExitInfo(
-            exit(
-                ApplicationExitInfo.REASON_CRASH,
-                200,
-                "java.lang.IllegalStateException at com.sellwild.sdk.SellwildAdView"
-            )
+            exit(ApplicationExitInfo.REASON_CRASH_NATIVE, now - 30_000, "signal 11", "libart.so com.sellwild.sdk.A")
         )
         manager.addApplicationExitInfo(
-            exit(
-                ApplicationExitInfo.REASON_ANR,
-                300,
-                "Input dispatching timed out",
-                "\"main\"\n  at com.sellwild.sdk.SellwildFeedView.load(SellwildFeedView.kt:262)\n"
-            ),
+            exit(ApplicationExitInfo.REASON_CRASH, now - 20_000, "IllegalStateException at com.sellwild.sdk.A")
         )
         // Android freed memory while the app was away: no report.
-        manager.addApplicationExitInfo(exit(ApplicationExitInfo.REASON_LOW_MEMORY, 400))
+        manager.addApplicationExitInfo(exit(ApplicationExitInfo.REASON_LOW_MEMORY, now - 10_000))
         SellwildGuards.reportExits(app)
 
         assertEquals(
-            listOf(SellwildFailureCode.SDK_CRASH_EXCEPTION, SellwildFailureCode.SDK_HANG_TIMEOUT),
+            listOf(SellwildFailureCode.SDK_HANG_TIMEOUT, SellwildFailureCode.SDK_CRASH_EXCEPTION),
             events.codes
         )
-        val hang = events.failures[1].getJSONObject("attributes")
-        assertEquals("com.sellwild.sdk.SellwildFeedView.load(SellwildFeedView.kt:262)", hang.getString("stack"))
-        assertEquals("fatal", events.failures[0].getJSONObject("attributes").getString("severity"))
+        assertEquals("fatal", events.failures[1].getJSONObject("attributes").getString("severity"))
+        assertEquals(
+            "com.sellwild.sdk.SellwildFeedView.load(SellwildFeedView.kt:262)",
+            events.failures[0].getJSONObject("attributes").getString("stack")
+        )
+        assertEquals(now - 10_000, lastExit())
     }
 
     @Test

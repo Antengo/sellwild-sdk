@@ -108,7 +108,7 @@ class SellwildFeedViewTest {
         activity = newActivity()
         Locale.setDefault(Locale.US)
         SellwildFeedView.apiClient = { ctx ->
-            SellwildAPIClient(ctx, Dispatchers.Unconfined) { }.apply { delayMs = {} }
+            SellwildAPIClient(ctx, Dispatchers.Unconfined) { }.apply { delayMs = noRetryWait }
         }
         FeedImages.io = Dispatchers.Unconfined
         FeedImages.fetch = { pixel() }
@@ -541,6 +541,22 @@ class SellwildFeedViewTest {
         assertEquals("image could not be decoded: Failed to allocate a <n> byte allocation", attributes.getString("msg"))
         assertEquals("OutOfMemoryError", attributes.getString("errName"))
         assertEquals("antengo-listings.s3.us-west-2.amazonaws.com", attributes.getString("host"))
+    }
+
+    @Test
+    fun `an inline photo whose text is too big for memory keeps the placeholder, not a crash`() {
+        io.mockk.mockkStatic(android.util.Base64::class)
+        try {
+            io.mockk.every { android.util.Base64.decode(any<String>(), any()) } throws OutOfMemoryError("too big")
+
+            val thrown = uncaughtOnMain { photoOf(listing("l1", photos("data:image/png;base64,AAAA"))) }
+            assertEquals(emptyList<Throwable>(), thrown)
+        } finally {
+            io.mockk.unmockkStatic(android.util.Base64::class)
+        }
+
+        val attributes = events.attributes(SellwildFailureCode.FEED_IMAGE_INVALID)
+        assertEquals("OutOfMemoryError", attributes.getString("errName"))
     }
 
     @Test

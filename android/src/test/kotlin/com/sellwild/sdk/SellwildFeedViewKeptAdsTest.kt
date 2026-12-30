@@ -4,7 +4,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.sellwild.sdk.factories.jsonArrayOf
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,7 +47,6 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
     /** One feed in a [height] px box, its ads up before its cards, then its ad rows gone to in [order]. */
     private fun checkEarlyAdsStay(height: Int, animated: Boolean, order: List<Int>) {
         val case = "height $height, animated $animated, rows $order"
-        retryWait = CompletableDeferred()
         val asked = ads.network.gamLoads.size
         val feed = scrolling(height = height)
         if (!animated) feed.recycler().itemAnimator = null
@@ -56,7 +54,7 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
         val early = feed.adViews()
         assertEquals("$case: all three were on screen", 3, early.size)
 
-        retryWait.complete(Unit)
+        passRetryWait()
         answer(listingsUrl, "1", "2", "3", "4", "5", "6")
         idleFor(1_000)
         assertTrue("$case: the cards pushed some off", feed.adViews().size < 3)
@@ -84,7 +82,7 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
         val early = feed.adViews()
         assertEquals("the fourth was below the screen", 3, early.size)
 
-        retryWait.complete(Unit)
+        passRetryWait()
         answer(listingsUrl, "1", "2", "3", "4", "5", "6", "7", "8")
         idleFor(1_000)
         val fourth = feed.rowAt(12).adViews().single()
@@ -96,11 +94,10 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
 
     /** A feed of four ads whose fourth row took the row view of an early ad, which is now in none. */
     private fun feedWithAnAdInNoRow(): Pair<SellwildFeedView, SellwildAdView> {
-        retryWait = CompletableDeferred()
         val feed = fourAds()
         answer(listingsUrl, SellwildFetch.Timeout)
         val early = feed.adViews()
-        retryWait.complete(Unit)
+        passRetryWait()
         answer(listingsUrl, "1", "2", "3", "4", "5", "6", "7", "8")
         idleFor(1_000)
         feed.rowAt(12)
@@ -132,7 +129,7 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
         noFill(first)
         assertEquals("no listing to show yet", View.VISIBLE, first.visibility)
 
-        retryWait.complete(Unit)
+        passRetryWait()
         answer(listingsUrl, "1", "2", "3", "4", "5", "6", "7", "8")
 
         assertEquals("the house card shows", View.GONE, first.visibility)
@@ -147,7 +144,7 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
         val feed = scrolling()
         answer(listingsUrl, SellwildFetch.Timeout)
         val early = feed.adViews()
-        retryWait.complete(Unit)
+        passRetryWait()
         answer(listingsUrl, "1", "2", "3", "4", "5", "6", "7", "8")
         idleFor(1_000)
         // The last row's own holder now has another row's ad, and both are away.
@@ -165,9 +162,9 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
         assertEquals(setOf("house:z2", "house:z3"), calls.calls.filter { it.startsWith("house") }.toSet())
     }
 
-    /** Header, 1, 2 and the ad on screen, with 3 and 4 below them; 5 and 6 are in no row. */
-    private fun sliceFeedWithAnAd(): Pair<SellwildFeedView, SellwildAdView> {
-        val feed = feed("SLICES" to true, "COL1" to "LLGLL")
+    /** Header, 1, 2 and the ad on screen, with 3 and 4 below them; 5 and 6 are in no row. The cars are on their way. */
+    private fun carFeedWithAnAd(): Pair<SellwildFeedView, SellwildAdView> {
+        val feed = feed(lane, "COL1" to "LLGLL")
         feed.load()
         idle()
         show(feed, height = 1_000)
@@ -188,26 +185,99 @@ internal class SellwildFeedViewKeptAdsTest : FeedStepsRig() {
 
     @Test
     fun `an ad row that stayed picks its house card from the rows as they are now`() {
-        val (feed, ad) = sliceFeedWithAnAd()
-        answer(slices, SellwildFetch.Body("""{"slices":["s-a1"]}"""))
-        answer(slice, "6", "5", "20")
-        assertEquals(listOf("1", "2", "ad", "6", "5"), feed.rows())
+        val (feed, ad) = carFeedWithAnAd()
+        // Every 2nd: 1 c1 2 c2 3 c3 4 5 6. With 1 and 2 seen, c1 and c2 are next, and 3 c3 4 5 6 are in no row.
+        answerCars("c1", "c2", "c3")
+        assertEquals(listOf("1", "2", "ad", "c1", "c2"), feed.rows())
 
         noFill(ad)
 
-        assertEquals("the one listing no row shows", "20", feed.houseCard())
+        assertEquals("the fourth of those, for the row in place 3", "5", feed.houseCard())
     }
 
     @Test
-    fun `a listing its house card shows already is the last a slice puts in a row`() {
-        val (feed, ad) = sliceFeedWithAnAd()
+    fun `a slot picks once a load, and the mix draws the same card again without counting it`() {
+        val (feed, ad) = carFeedWithAnAd()
         noFill(ad)
-        assertEquals("6", feed.houseCard())
+        // The slot waits for the extra cars, 1.5 s at most.
+        assertEquals(null, feed.houseCard())
+        idleFor(1_500)
+        val card = feed.houseCard()
+        assertEquals("one no row shows", true, card in listOf("5", "6"))
+        assertEquals(listOf("house:z1"), calls.calls.filter { it.startsWith("house") })
 
-        answer(slices, SellwildFetch.Body("""{"slices":["s-a1"]}"""))
-        answer(slice, "6", "5", "20")
+        answerCars("c1", "c2", "c3")
+        idleFor(2_000)
 
-        assertEquals("6", feed.houseCard())
-        assertEquals(listOf("5", "20"), feed.cards().filter { it != "6" }.drop(2))
+        assertEquals(listOf("1", "2", "c1", "c2"), feed.cards().filter { it != card })
+        assertEquals("the same card", card, feed.houseCard())
+        assertEquals("drawn again, counted once", listOf("house:z1"), calls.calls.filter { it.startsWith("house") })
+
+        // An answer of the ad itself is another matter: one more empty slot.
+        noFill(ad)
+        assertEquals(card, feed.houseCard())
+        assertEquals(2, calls.calls.count { it.startsWith("house") })
+    }
+
+    @Test
+    fun `an ad with no fill keeps its slot when the feed has no listings`() {
+        val feed = feed("COL1" to "LG")
+        feed.load()
+        idle()
+        show(feed)
+        answer(listingsUrl)
+        val ad = feed.adViews().first()
+
+        noFill(ad)
+
+        assertEquals(null, feed.houseCard())
+        assertEquals(View.VISIBLE, ad.visibility)
+        assertEquals(0, calls.calls.count { it.startsWith("house") })
+    }
+
+    @Test
+    fun `a new load picks its own house card and counts it`() {
+        val feed = feed("COL1" to "LG")
+        feed.load()
+        idle()
+        show(feed)
+        answer(listingsUrl, "1", "2")
+        noFill(feed.adViews().single())
+        assertEquals("2", feed.houseCard())
+
+        feed.refresh()
+        idle()
+        answer(listingsUrl, "7", "8")
+
+        noFillIfAsked(feed)
+        assertEquals("8", feed.houseCard())
+        assertEquals(2, calls.calls.count { it.startsWith("house") })
+    }
+
+    /** A refresh that drew every row anew made a new ad, which has not answered yet. */
+    private fun noFillIfAsked(feed: SellwildFeedView) {
+        if (feed.houseCard() == null) noFill(feed.adViews().single())
+    }
+
+    @Test
+    fun `extra cars that never come leave no slot empty, also one that asks later`() {
+        val feed = feed(lane, "COL1" to "LGLGLG")
+        feed.load()
+        idle()
+        show(feed)
+        answer(listingsUrl, "1", "2", "3", "4", "5", "6", "7", "8")
+        val (first, second, third) = feed.adViews()
+        noFill(first)
+        idleFor(1_000)
+        noFill(second)
+        idleFor(600)
+        assertEquals("1.5 s each", listOf(View.GONE, View.VISIBLE), listOf(first.visibility, second.visibility))
+        idleFor(1_000)
+        assertEquals(View.GONE, second.visibility)
+        noFill(third)
+        idleFor(1_500)
+        assertEquals(View.GONE, third.visibility)
+        val cards = feed.cards()
+        assertEquals("no house card repeats another", cards.size, cards.toSet().size)
     }
 }

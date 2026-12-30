@@ -270,8 +270,7 @@ object SellwildFailures {
     }
 
     /** Clears state, context, sink, held calls and counters. Tests only. */
-    @JvmStatic
-    fun resetForTests() {
+    internal fun resetForTests() {
         synchronized(lock) {
             settings = SellwildFailureContext()
             state = FailureState()

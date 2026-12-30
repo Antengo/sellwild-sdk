@@ -63,14 +63,12 @@ internal data class SellwildS2SConfig(
             if (v is JSONObject) nonEmpty(v.opt("p1Consent")) ?: nonEmpty(v.opt("noP1Consent"))
             else nonEmpty(v)
 
-        private fun positiveInt(v: Any?): Int? {
-            val n = when (v) {
-                is Number -> v.toInt()
-                is String -> v.toIntOrNull()
-                else -> null
-            }
-            return n?.takeIf { it > 0 }
-        }
+        private fun positiveInt(v: Any?): Int? = when (v) {
+            // Through a double: the Int of a big Long is its low bits, which can be 0.
+            is Number -> v.toDouble().toInt()
+            is String -> v.toIntOrNull()
+            else -> null
+        }?.takeIf { it > 0 }
 
         /**
          * Rewrite a JS object/array literal into JSON: quote bare keys, turn

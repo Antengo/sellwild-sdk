@@ -23,29 +23,60 @@ class SellwildListingLinksTest {
         links.listingUrl(input, tag, code, bh, rules)
 
     @Test
-    fun `web links and refused schemes`() {
-        assertTrue(links.isWebLink("https://example.com"))
-        assertTrue(links.isWebLink("HTTP://example.com"))
-        assertTrue(links.isWebLink("/relative/path"))
-        assertFalse(links.isWebLink("javascript:alert(1)"))
-        assertFalse(links.isWebLink(" JavaScript:alert(1)"))
-        assertFalse(links.isWebLink("java\tscript:alert(1)"))
-        assertFalse(links.isWebLink("data:text/html,x"))
-        assertFalse(links.isWebLink("intent://x#Intent;end"))
+    fun `only an absolute http(s) link with a host may be opened`() {
+        val allowed = listOf("https://a.test", "HTTP://a.test", " \u0001https://a.test ", "ht\ttps://a.test")
+        for (link in allowed) assertTrue(link, links.isWebLink(link))
+        val refused = listOf(
+            "/relative/path", "relative", "//example.com/x", "?q=1", "", "https:///x", "https:example.com",
+            "javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "data:text/html,x",
+            "intent://x#Intent;end",
+        )
+        for (link in refused) assertFalse(link, links.isWebLink(link))
     }
 
     @Test
     fun `a refused link opens the product page and reports invalid`() {
-        val r = url(SellwildListingLinks.Input("9", url = "intent://x"))
-        assertTrue(r.url.startsWith("https://sellwild.com/product/9?p=examplepub&utm_source=examplepub&sw="))
+        for (link in listOf("intent://x", "/item/9", "item/9", "//example.com/item/9")) {
+            for (bh in listOf(null, "bh-1")) {
+                val r = url(SellwildListingLinks.Input("9", url = link), bh = bh)
+
+                assertEquals(link, "https://sellwild.com/product/9?p=examplepub&utm_source=examplepub&sw=0lfjdj", r.url)
+                assertEquals(
+                    listOf(links.INVALID to "listing url refused: not an absolute http(s) link"),
+                    r.failures,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a dealer listing's relative remote_url is refused too`() {
+        val r = url(SellwildListingLinks.Input("9", dataSourceId = "31", remoteUrl = "/car/9"))
+
+        assertTrue(r.url.startsWith("${links.PRODUCT_URL}/9?"))
         assertEquals(listOf(links.INVALID), r.failures.map { it.first })
     }
 
     @Test
-    fun `a relative link with a tag setting stays untagged and reports invalid`() {
-        val r = url(SellwildListingLinks.Input("9", url = "/item/9"), bh = "bh-1")
-        assertEquals("/item/9", r.url)
-        assertEquals(listOf(links.INVALID), r.failures.map { it.first })
+    fun `spaces and line breaks around a link are not part of it`() {
+        assertEquals(
+            "https://example.com/x",
+            url(SellwildListingLinks.Input("9", url = "\n https://exa\nmple.com/x \u0000")).url,
+        )
+        // Nothing but spaces is no link, so it is not a bad one either.
+        val blank = url(SellwildListingLinks.Input("9", url = "  "))
+        assertTrue(blank.url.startsWith("${links.PRODUCT_URL}/9?"))
+        assertTrue(blank.failures.isEmpty())
+    }
+
+    @Test
+    fun `the partner code of a product link is encoded`() {
+        val r = links.listingUrl(SellwildListingLinks.Input("9"), null, "a&b=c d/é#", null, rules)
+
+        assertEquals(
+            "https://sellwild.com/product/9?p=a%26b%3Dc%20d%2F%C3%A9%23&utm_source=a%26b%3Dc%20d%2F%C3%A9%23&sw=0lfjdj",
+            r.url,
+        )
     }
 
     @Test
@@ -121,9 +152,11 @@ class SellwildListingLinksTest {
         assertTrue(
             links.canOpen(SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example"), none)
         )
-        // Rules without a dealer are rules: they decide, and open the product page.
+        // Only a dealer rule names another data source: a shop rule alone changes nothing here.
         val shopOnly = SellwildLinkRules(shop = rules.shop)
-        assertTrue(url(remote, rules = shopOnly).url.startsWith("${links.PRODUCT_URL}/1?"))
+        assertEquals("https://www.dealer.example/?ad=1", url(remote, rules = shopOnly).url)
+        val noId = SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example")
+        assertTrue(links.canOpen(noId, shopOnly))
         assertTrue(url(remote.copy(dataSourceId = null), rules = shopOnly).url.startsWith("${links.PRODUCT_URL}/1?"))
         assertTrue(
             links.canOpen(SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example"), rules)

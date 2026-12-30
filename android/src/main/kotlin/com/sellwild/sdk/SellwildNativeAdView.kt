@@ -98,9 +98,6 @@ class SellwildNativeAdView(
     private var destroyed = false
 
     init {
-        val dp = resources.displayMetrics.density
-        fun px(v: Int) = AdDecisions.px(v, dp)
-
         iconView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
@@ -135,7 +132,7 @@ class SellwildNativeAdView(
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(iconView, LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(8) })
+            addView(iconView, LinearLayout.LayoutParams(px(ICON_DP), px(ICON_DP)).apply { rightMargin = px(8) })
             addView(titleStack, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
@@ -216,8 +213,9 @@ class SellwildNativeAdView(
         sponsoredView.text = Format.sponsored(ad.sponsoredBy)
         ctaButton.text = Format.callToAction(ad.callToAction)
 
-        loadImage(ad.iconUrl, iconView)
-        loadImage(ad.imageUrl, mediaView)
+        loadImage(ad.iconUrl, iconView, px(ICON_DP), px(ICON_DP))
+        // At most the screen's width and the template's height.
+        loadImage(ad.imageUrl, mediaView, resources.displayMetrics.widthPixels, px(maxHeightDp))
 
         // Register for impression / click tracking. Shaded fork uses
         // `registerView(container, clickableViews, listener)`.
@@ -236,17 +234,19 @@ class SellwildNativeAdView(
 
     // MARK: Image loading (dependency-free)
 
-    private fun loadImage(urlString: String?, target: ImageView) {
+    private fun loadImage(urlString: String?, target: ImageView, widthPx: Int, heightPx: Int) {
         val url = urlString?.takeIf { it.isNotEmpty() } ?: return
         // Delegate to the vetted loader: http/https only (SellwildSafeUrl.imageUrl
         // rejects a bidder-supplied file:// asset URL — no local-file read) +
-        // MAX_IMAGE_BYTES cap (guards a decompression-bomb OOM) + disk/memory
+        // MAX_IMAGE_BYTES cap, decoding at the drawn size + disk/memory
         // cache, and it reports a failed image once. Guard the late main-thread
         // callback so a bitmap can't land on a destroyed view.
-        SellwildHouseAd.loadImage(context, url) { bmp ->
+        SellwildHouseAd.loadImage(context, url, widthPx, heightPx) { bmp ->
             if (!destroyed && bmp != null) target.setImageBitmap(bmp)
         }
     }
+
+    private fun px(dp: Int): Int = AdDecisions.px(dp, resources.displayMetrics.density)
 
     fun destroy() {
         // Native ad units are one-shot (no auto-refresh to stop); just release.
@@ -254,5 +254,9 @@ class SellwildNativeAdView(
         destroyed = true
         nativeAd = null
         nativeAdUnit = null
+    }
+
+    private companion object {
+        const val ICON_DP = 40
     }
 }

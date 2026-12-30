@@ -100,8 +100,9 @@ class SellwildSurfaceEventsTest {
         // The same numbers as iOS, so a percent means the same installs.
         assertEquals(29.78, SellwildEventDetail.bucket("install-a"), 0.0)
         assertEquals(53.59, SellwildEventDetail.bucket("INSTALL-B"), 0.0)
-        assertFalse(SellwildEventDetail.isOn(null, "install-a"))
-        assertTrue(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 100}", "install-a"))
+        // Off reads no id: an id is a read of storage.
+        assertFalse(SellwildEventDetail.isOn(null) { error("not asked for") })
+        assertTrue(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 100}") { "install-a" })
         assertEquals(500.0, (0 until 5000).count { SellwildEventDetail.bucket("install-$it") < 10 }.toDouble(), 100.0)
     }
 
@@ -135,8 +136,8 @@ class SellwildSurfaceEventsTest {
     @Test
     fun `an install outside the percent sends no detail`() {
         // install-a is in bucket 29.78.
-        assertFalse(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 29}", "install-a"))
-        assertTrue(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 30}", "install-a"))
+        assertFalse(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 29}") { "install-a" })
+        assertTrue(SellwildEventDetail.isOn("{\"MOBILE_EVENTS_DETAIL\": 30}") { "install-a" })
     }
 
     @Test

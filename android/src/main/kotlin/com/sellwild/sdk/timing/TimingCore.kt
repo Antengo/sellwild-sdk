@@ -76,17 +76,20 @@ internal object TimingCore {
         "ad.firstLoad" to "ad.load.slow",
     )
 
+    /** Ten minutes: a remote budget above it is a typo. */
+    private const val MAX_BUDGET_MS = 600_000L
+
     private val MS_RE = Regex("\\+?[0-9]+")
     private val RATE_RE = Regex("\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)")
 
-    /** A positive whole number of ms from a remote value, else null. */
+    /** A positive whole number of ms from a remote value, at most [MAX_BUDGET_MS], else null. */
     fun parseBudgetMs(v: Any?): Long? {
         val n: Double? = when (v) {
             is Number -> v.toDouble().takeIf { it.isFinite() }?.let { Math.floor(it) }
             is String -> FailuresCore.trimAscii(v).takeIf { MS_RE.matches(it) }?.toDoubleOrNull()
             else -> null
         }
-        return n?.takeIf { it >= 1 }?.toLong()
+        return n?.takeIf { it >= 1 }?.toLong()?.coerceAtMost(MAX_BUDGET_MS)
     }
 
     /** The budget of [step]: the remote override ([remote] is a Map or JSONObject), else the default. */

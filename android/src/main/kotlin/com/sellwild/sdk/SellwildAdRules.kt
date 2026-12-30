@@ -78,7 +78,7 @@ internal object SellwildAdRules {
     /** A switch written as true/false, 1/0, or the text "true", "1", "yes", "on". */
     fun truthy(value: Any?, default: Boolean = false): Boolean = when (value) {
         is Boolean -> value
-        is Number -> value.toInt() != 0
+        is Number -> RemoteValues.isNotZero(value)
         is String -> value.trim().lowercase() in setOf("1", "true", "yes", "on")
         else -> default
     }

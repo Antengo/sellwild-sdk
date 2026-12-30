@@ -329,7 +329,7 @@ open class SellwildAdView @JvmOverloads constructor(
      * multiple times; each call triggers a fresh load.
      */
     fun load() {
-        if (!isSetUp("load")) return
+        if (!isSetUp) return reportNoSetup()
         slotEvents.surfaceLoads()
         if (background.holds(SellwildBackgroundHold.Action.LOAD) || lazyLoad.defers(switches.lazyFirstLoad)) return
         slotEvents.loadStarts()
@@ -401,8 +401,12 @@ open class SellwildAdView @JvmOverloads constructor(
         prebidBanner?.stopRefresh()
     }
 
+    /**
+     * Starts refresh again after [pause], or loads if the first load never finished. Does nothing
+     * before [setup]: the host's first onResume usually comes before the config is here.
+     */
     fun resume() {
-        if (!isSetUp("resume") || background.holds(SellwildBackgroundHold.Action.RESUME)) return
+        if (!isSetUp || background.holds(SellwildBackgroundHold.Action.RESUME)) return
         when {
             needsReloadOnResume -> {
                 needsReloadOnResume = false
@@ -499,21 +503,15 @@ open class SellwildAdView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Whether [setup] ran. [load] or [resume] before it used to crash the host (the config is
-     * lateinit); now the call is reported (ad.setup.missing), the listener hears it, and
-     * nothing loads.
-     */
-    private fun isSetUp(call: String): Boolean {
-        if (isSetUp) return true
+    /** [load] came before [setup]: it is reported (ad.setup.missing), the listener hears it, and nothing loads. */
+    private fun reportNoSetup() {
         SellwildFailures.log(
             code = SellwildFailureCode.AD_SETUP_MISSING,
             component = SellwildFailureComponent.BANNER,
             severity = SellwildFailureSeverity.ERROR,
-            message = "$call() called before setup()",
+            message = "load() called before setup()",
         )
-        listener?.onAdFailed(this, "SellwildAdView.$call() called before setup()")
-        return false
+        listener?.onAdFailed(this, "SellwildAdView.load() called before setup()")
     }
 
     /**

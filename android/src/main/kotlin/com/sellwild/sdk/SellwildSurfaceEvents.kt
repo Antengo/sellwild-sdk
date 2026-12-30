@@ -149,9 +149,10 @@ internal object SellwildEventDetail {
         return number.coerceIn(0.0, ALL)
     }
 
-    fun isOn(remoteJson: String?, uid: String): Boolean {
+    /** [uid] is read only when some installs send the details: it reads storage. */
+    fun isOn(remoteJson: String?, uid: () -> String): Boolean {
         val percent = percent(remoteJson)
-        return percent > 0 && bucket(uid) < percent
+        return percent > 0 && bucket(uid()) < percent
     }
 
     /** 0 to 99.99 from the install ID (FNV-1a), the same on iOS. */
@@ -180,7 +181,7 @@ internal inline fun SellwildEventQueue.trackDetail(fields: () -> SellwildEventFi
 
 /** Take the event switches and partner code from [config]. Before any event is sent. */
 internal fun SellwildEventQueue.applySettings(config: SellwildConfig) {
-    enabled = SellwildEvents.isEnabled(config.remoteJson)
-    detail = SellwildEventDetail.isOn(config.remoteJson, uid)
+    remoteEnabled = SellwildEvents.isEnabled(config.remoteJson)
+    detail = SellwildEventDetail.isOn(config.remoteJson) { uid }
     partnerCode = config.partnerCode
 }

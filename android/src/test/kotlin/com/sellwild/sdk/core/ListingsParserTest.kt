@@ -109,6 +109,9 @@ class ListingsParserTest {
         assertThrows(JSONException::class.java) {
             ListingsParser.parse(FixtureLoader.text("samples/app-config/acme_acme-main.403.xml"))
         }
+        // org.json quotes the body in its message, and that goes in a failure report.
+        val quoted = assertThrows(JSONException::class.java) { ListingsParser.parse("[\"a seller's words\"]") }
+        assertEquals("not a JSON object", quoted.message)
         val badItem = ListingsResponseFactory.offSchema(
             mapOf(
                 "result" to org.json.JSONObject().put(

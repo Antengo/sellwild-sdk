@@ -619,7 +619,7 @@
     "clients": [
       "android"
     ],
-    "description": "The ad view was loaded or resumed before setup()."
+    "description": "The ad view was loaded before setup()."
   },
   {
     "code": "ad.size.invalid",

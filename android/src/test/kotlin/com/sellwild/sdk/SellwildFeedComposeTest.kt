@@ -64,7 +64,7 @@ class SellwildFeedComposeTest {
     fun setUp() {
         CapturedEvents().install()
         SellwildFeedView.apiClient = { ctx ->
-            SellwildAPIClient(ctx, Dispatchers.Unconfined) { }.apply { delayMs = {} }
+            SellwildAPIClient(ctx, Dispatchers.Unconfined) { }.apply { delayMs = noRetryWait }
         }
         FeedImages.io = Dispatchers.Unconfined
         FeedImages.fetch = { pixel() }

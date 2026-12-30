@@ -73,8 +73,9 @@ internal object SellwildFeedEvents {
  * attributes of its `src/failures/perf.ts`), sent as `feedView`. Thread-safe.
  *
  * - pf_fx / pf_fr / pf_fv / pf_fc once a card of the feed was viewable, with
- *   pf_fk (clicks on non-local cards) and pf_fo (of them, the ones that left
- *   sellwild.com).
+ *   pf_fk (clicks on non-local cards), pf_fo (of them, the ones that left
+ *   sellwild.com) and pf_ids (the listings whose cards were viewable, house
+ *   cards apart).
  * - Per local kind (cars pf_c*, sports pf_l*), once a card of that kind was
  *   drawn: f the first file drawn, s its listings seen (viewable, each once),
  *   k its clicks, o its off-site clicks; x the next files seen or clicked as
@@ -82,15 +83,12 @@ internal object SellwildFeedEvents {
  * - pf_cr / pf_lr: why the load's slice of a kind was or was not shown,
  *   whether or not a card was drawn.
  */
-internal class SellwildFeedExposure(tag: SellwildFeedTag?, private val feedUrl: String) {
-
-    /**
-     * The feed the counts go under. The load's slices can answer after its first cards are up
-     * (spec 8.3): their tag takes over once the reader has seen one of their cards, and the
-     * counts so far stay.
-     */
-    @get:Synchronized @set:Synchronized
-    var tag: SellwildFeedTag? = tag
+internal class SellwildFeedExposure(
+    private val tag: SellwildFeedTag?,
+    private val feedUrl: String,
+    /** The load's own, which fills up while its local files answer: read when the event is sent. */
+    private val sliceReads: SellwildSliceReads = SellwildSliceReads(),
+) {
 
     private class LocalCounts(val file: String) {
         val seen = HashSet<String>()
@@ -101,10 +99,15 @@ internal class SellwildFeedExposure(tag: SellwildFeedTag?, private val feedUrl: 
     private var feedSeen = false
     private var feedClicks = 0
     private var feedClicksOffsite = 0
+    private val idsSeen = LinkedHashSet<String>()
     private val locals = HashMap<SellwildLocalKind, MutableList<LocalCounts>>()
-    private val sliceReads = HashMap<SellwildLocalKind, String>()
 
     @Synchronized fun noteFeedSeen() { feedSeen = true }
+
+    /** A listing card of the feed (not a house card) was viewable: one of pf_ids, in the order seen. */
+    @Synchronized fun noteListingSeen(id: String) {
+        if (idsSeen.size < MAX_IDS && LISTING_ID.matches(id)) idsSeen += id
+    }
 
     @Synchronized fun noteFeedClick(offsite: Boolean) {
         feedClicks++
@@ -128,11 +131,6 @@ internal class SellwildFeedExposure(tag: SellwildFeedTag?, private val feedUrl: 
         if (offsite) c.offsite++
     }
 
-    /** Why the load's slice of a kind was or was not shown; the last read wins. */
-    @Synchronized fun noteSliceRead(kind: SellwildLocalKind, why: String) {
-        sliceReads[kind] = why
-    }
-
     /** Whether the reader has seen or tapped anything the `feedView` counts. */
     @get:Synchronized
     val hasCounts: Boolean get() = feedSeen || locals.values.any { files -> files.any { it.clicks > 0 } }
@@ -150,10 +148,11 @@ internal class SellwildFeedExposure(tag: SellwildFeedTag?, private val feedUrl: 
             if (code.isNotEmpty()) out["pf_fc"] = code
             out["pf_fk"] = count(feedClicks)
             out["pf_fo"] = count(feedClicksOffsite)
+            if (idsSeen.isNotEmpty()) out["pf_ids"] = idsSeen.joinToString(",")
         }
         for (kind in SellwildLocalKind.values()) {
             val p = kind.prefix
-            sliceReads[kind]?.let { out["${p}r"] = it }
+            sliceReads.of(kind)?.let { out["${p}r"] = it }
             val files = locals[kind].orEmpty()
             if (files.isEmpty()) continue
             val first = files[0]
@@ -175,6 +174,10 @@ internal class SellwildFeedExposure(tag: SellwildFeedTag?, private val feedUrl: 
 
     companion object {
         const val MAX_COUNT = 9999
+
+        /** The most listings pf_ids names. */
+        const val MAX_IDS = 40
+        private val LISTING_ID = Regex("^[0-9]{1,20}$")
     }
 }
 

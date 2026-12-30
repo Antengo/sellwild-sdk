@@ -1,5 +1,10 @@
 package com.sellwild.sdk
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.json.JSONObject
 
 /**
@@ -15,6 +20,12 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
 
     /** URLs whose fetch never answers: it waits until the load is cancelled. */
     var hangFor: Set<String> = emptySet()
+
+    /** How long each URL takes to answer, in virtual time (others: at once); past the time limit it is a timeout. */
+    val takes = HashMap<String, Long>()
+
+    /** The fetches that were dropped before they answered. */
+    val dropped = mutableListOf<String>()
 
     init {
         for ((url, a) in routes) set(url, a)
@@ -34,10 +45,18 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
         else -> error("bad answer $a")
     }
 
+    @Suppress("ReturnCount") // a timeout, an unknown URL, then the answer
     override suspend fun fetch(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch {
         calls += Call(url, timeoutMs, noCache)
         check(url !in throwFor) { "boom" }
-        if (url in hangFor) kotlinx.coroutines.awaitCancellation()
+        try {
+            if (url in hangFor) awaitCancellation()
+            delay(minOf(takes[url] ?: 0L, timeoutMs))
+        } catch (e: CancellationException) {
+            dropped += url
+            throw e
+        }
+        if ((takes[url] ?: 0L) > timeoutMs) return SellwildFetch.Timeout
         val list = answers[url] ?: return SellwildFetch.Http(404)
         return if (list.size > 1) list.removeAt(0) else list[0]
     }
@@ -46,6 +65,7 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : SellwildFetcher {
 }
 
 /** The feed, its local files and a load over a [FakeFetcher], shared by the loader tests. */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal object FeedLoaderFixture {
 
     const val uid = "2f1c6a0e-8f4b-4c3e-9d2a-1b7e5c9a3f10"
@@ -69,6 +89,7 @@ internal object FeedLoaderFixture {
             remoteJson = remote.toString()
         )
 
+    @Suppress("LongParameterList") // the loader's seams
     class Rig(
         val fetcher: FakeFetcher,
         val store: MapStore = MapStore(),
@@ -76,19 +97,28 @@ internal object FeedLoaderFixture {
         val readerId: String? = null,
         val state: String? = null,
         rng: Double = 0.0,
+        clock: TestCoroutineScheduler? = null,
     ) {
-        val delays = mutableListOf<Long>()
+        /** The waits before a retry. */
+        var retries = 0
         val headers = mutableListOf<Map<String, String>>()
         val steps = SellwildSliceSteps(store)
+        private var seededState: String? = null
         val loader = SellwildFeedLoader(
             fetcher = fetcher,
             steps = steps,
             readerId = readerId,
-            geoState = { state },
+            geoState = { state ?: seededState },
             rng = { rng },
-            nowMs = { 0L },
-            delayMs = { delays += it },
-            onPrimaryHeaders = { headers += it },
+            nowMs = { clock?.currentTime ?: 0L },
+            delayMs = {
+                if (it == SellwildAPIClient.RETRY_DELAY_MS) retries++
+                delay(it)
+            },
+            onPrimaryHeaders = {
+                headers += it
+                seededState = seededState ?: it["cloudfront-viewer-country-region"]
+            },
         )
     }
 
@@ -99,6 +129,8 @@ internal object FeedLoaderFixture {
         true
     ).apply { if (count != null) put("SLICE_COUNT", count) }
 
+    const val slicesManifest = """{"slices":["s-a1"]}"""
+
     const val sportsBase = "https://cache.sellwild.com/"
     fun sportsRemote(template: String = SellwildLocalFeeds.SPORTS_TEMPLATE, extra: String = "") =
         JSONObject(
@@ -108,6 +140,7 @@ internal object FeedLoaderFixture {
     val sportsManifest = "${sportsBase}sports-slices/states/tx.json"
     fun sportsSlice(id: String) = "${sportsBase}sports-slices/s/$id.json"
 
+    fun carLight(id: String) = "https://cache.sellwild.com/vehicles/examplecars/s/$id-webp.json"
     val lanes = JSONObject("""{"LOCAL_CAR_LANES":[{"lane":"examplecars","percent":50}]}""")
     const val carManifest = "https://cache.sellwild.com/vehicles/examplecars/states/tx.json"
     fun carSlice(id: String) = "https://cache.sellwild.com/vehicles/examplecars/s/$id.json"

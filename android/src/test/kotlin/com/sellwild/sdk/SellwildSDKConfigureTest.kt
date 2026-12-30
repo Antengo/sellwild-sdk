@@ -292,6 +292,81 @@ class SellwildSDKConfigureTest {
         assertEquals("acme", event.attributes["code"])
     }
 
+    // ── The last run's switches ──────────────────────────────────────────────
+
+    /** Runs [work] with an app whose files dir holds [saved] as the last good config of [slug]. */
+    private fun withSaved(saved: JSONObject, slug: String = "acme-main", work: () -> Unit) =
+        withSaved(saved.toString(), slug, work)
+
+    private fun withSaved(saved: String, slug: String = "acme-main", work: () -> Unit) {
+        val files = java.nio.file.Files.createTempDirectory("sellwild-saved").toFile()
+        val app = io.mockk.mockk<android.content.Context> { io.mockk.every { filesDir } returns files }
+        SellwildConfigCache.write(SellwildConfigCache.directory(files), "acme", slug, saved)
+        SellwildSDK.appContext = app
+        io.mockk.mockkObject(SellwildPrebidMobile)
+        io.mockk.mockkConstructor(android.os.Handler::class)
+        io.mockk.every { anyConstructed<android.os.Handler>().post(any()) } returns true
+        try {
+            work()
+        } finally {
+            io.mockk.unmockkConstructor(android.os.Handler::class)
+            io.mockk.unmockkObject(SellwildPrebidMobile)
+            SellwildSDK.appContext = null
+            files.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a kill switch saved by the last run holds before this run's config is in`() {
+        val killSwitches = listOf(
+            AppConfigFactory.withFailureFlags(false, null),
+            AppConfigFactory.withFailureFlags(null, 0),
+            AppConfigFactory.withFailureFlags(null, null, eventsEnabled = false),
+        )
+
+        for (saved in killSwitches) {
+            withSaved(saved) { configure(StubResponse(500, "")) }
+        }
+
+        assertEquals(emptyList<String>(), sink.pushed.map { it.action })
+    }
+
+    @Test
+    fun `the React Native bridge's failed download is under the saved switches too`() {
+        withSaved(AppConfigFactory.withFailureFlags(false, null), slug = "acme-acme") {
+            assertEquals("the saved config stands in", true, bridgeJson(StubResponse(500)) != null)
+        }
+
+        assertEquals(emptyList<String>(), sink.pushed.map { it.action })
+    }
+
+    @Test
+    fun `saved switches are this partner and slug's own`() {
+        val off = AppConfigFactory.withFailureFlags(false, null)
+        withSaved(off, slug = "acme-other") { configure(StubResponse(500, "")) }
+        assertEquals(listOf(SellwildFailureCode.CONFIG_FETCH_HTTP), sink.pushed.map { it.action })
+        assertNull(SellwildFailures.context.failuresEnabled)
+    }
+
+    @Test
+    fun `a saved file that is not JSON has no switches, and the download's failure is reported`() {
+        withSaved("""{"FAILURES_ENABLED":false""") { configure(StubResponse(500, "")) }
+        assertTrue(sink.pushed.toString(), SellwildFailureCode.CONFIG_FETCH_HTTP in sink.pushed.map { it.action })
+        assertNull(SellwildFailures.context.failuresEnabled)
+    }
+
+    @Test
+    fun `an app that turned failure reports off stays off when the remote config turns them on`() {
+        SellwildFailures.setContext { it.copy(failuresEnabledOverride = false) }
+
+        configure(StubResponse(200, AppConfigFactory.withFailureFlags(true, 1).toString()))
+        SellwildFailures.log(SellwildFailureCode.FEED_IMAGE_INVALID, "feed")
+        configure(StubResponse(500, ""))
+
+        assertEquals(emptyList<String>(), sink.pushed.map { it.action })
+        assertEquals(false, SellwildFailures.context.failuresEnabledOverride)
+    }
+
     @Test
     fun `thrown errors map to the registry reasons`() {
         assertEquals(SellwildFailureCode.CONFIG_FETCH_TIMEOUT, SellwildSDK.configFailureCode(SocketTimeoutException("read")))

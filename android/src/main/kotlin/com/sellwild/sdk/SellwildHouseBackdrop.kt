@@ -37,12 +37,12 @@ internal class SellwildHouseBackdrop(
                 heightDp = size.height,
             )
         ) {
-            is AdDecisions.House.Image -> shown().apply {
+            is AdDecisions.House.Image -> shown(size).apply {
                 onTap = { SellwildHouseAdLink.open(slot.context, zoneId(), content.image.clickUrl) }
                 showImage(content.image)
                 listingId = null
             }
-            is AdDecisions.House.Listing -> shown().apply {
+            is AdDecisions.House.Listing -> shown(size).apply {
                 onTap = { openListing(content.listing) }
                 showListing(content.listing, config)
                 listingId = content.listing.id
@@ -55,12 +55,13 @@ internal class SellwildHouseBackdrop(
         view?.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
-    /** The backdrop, created once behind any paid creative, made visible. */
-    private fun shown(): SellwildHouseAdView {
+    /** The backdrop for a slot of [size], created once behind any paid creative, made visible. */
+    private fun shown(size: AdSize): SellwildHouseAdView {
         val house = view ?: SellwildHouseAdView(slot.context).also {
             view = it
             slot.addView(it, 0) // behind any paid creative
         }
+        house.slotSize = size
         house.visibility = View.VISIBLE
         return house
     }

@@ -34,6 +34,9 @@ import kotlin.random.Random
 
 object SellwildLocalizedListings {
 
+    /** More numbered files per state than this reads as this many. */
+    private const val MAX_SLICES = 10_000
+
     /** A fully-resolved localized-listings integration (config validated). */
     data class Integration @JvmOverloads constructor(
         /** Optional label for the source, e.g. "sports". */
@@ -99,7 +102,7 @@ object SellwildLocalizedListings {
         }
         val enabled = RemoteValues.optAny(raw, "enabled")
         if (enabled is Boolean && !enabled) return Resolved(null)
-        val slices = Math.floor(RemoteValues.number(RemoteValues.optAny(raw, "slices")) ?: 0.0).toInt()
+        val slices = RemoteValues.wholeNumber(RemoteValues.optAny(raw, "slices"), 2..MAX_SLICES)
         return complete(
             make(
                 source = RemoteValues.optText(raw, "source"),
@@ -107,7 +110,7 @@ object SellwildLocalizedListings {
                 urlTemplate = RemoteValues.optText(raw, "urlTemplate"),
                 frequency = RemoteValues.number(RemoteValues.optAny(raw, "frequency"))?.toInt(),
                 forceState = RemoteValues.optText(raw, "forceState"),
-            )?.copy(slices = slices.takeIf { it > 1 }),
+            )?.copy(slices = slices),
             "LOCALIZED_LISTINGS",
         )
     }

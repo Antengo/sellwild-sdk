@@ -5,9 +5,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicReference
 
 /** What one GET gave: a 2xx body, another status, no answer, or no answer in time. */
 internal sealed class SellwildFetch {
@@ -27,8 +29,9 @@ internal fun interface SellwildFetcher {
 
 /**
  * The real [SellwildFetcher]: HttpURLConnection on an IO thread. The deadline
- * is the caller's: past it the call returns [SellwildFetch.Timeout] at once,
- * and the connection's own timeouts end the blocked thread soon after.
+ * is the caller's: past it the call returns [SellwildFetch.Timeout] at once.
+ * A call that is over before its answer (that, or a load that was replaced)
+ * drops its connection, so nothing more is downloaded for it.
  */
 @Suppress("InjectDispatcher") // the default; tests and the API client pass their own through on()
 internal object SellwildHttpFetcher : HttpFetcher(Dispatchers.IO) {
@@ -42,15 +45,32 @@ internal open class HttpFetcher(dispatcher: CoroutineDispatcher) : SellwildFetch
     private val io = CoroutineScope(SupervisorJob() + dispatcher)
 
     override suspend fun fetch(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch {
-        val call = io.async { blockingGet(url, timeoutMs, noCache) }
-        val result = withTimeoutOrNull(timeoutMs) { call.await() }
-        if (result == null) call.cancel()
-        return result ?: SellwildFetch.Timeout
+        val open = AtomicReference<HttpURLConnection>()
+        val call = io.async { blockingGet(url, timeoutMs, noCache, open) }
+        try {
+            return withTimeoutOrNull(timeoutMs) { call.await() } ?: SellwildFetch.Timeout
+        } finally {
+            if (!call.isCompleted) {
+                call.cancel()
+                io.launch { drop(open.get()) }
+            }
+        }
+    }
+
+    /** Ends a GET nobody waits for. It has no answer left to give, so one that does not close well changes nothing. */
+    private fun drop(connection: HttpURLConnection?) {
+        runCatching { connection?.disconnect() }
     }
 
     @Suppress("SwallowedException") // a socket timeout is the Timeout answer, which the caller reports
-    private fun blockingGet(url: String, timeoutMs: Long, noCache: Boolean): SellwildFetch = try {
+    private fun blockingGet(
+        url: String,
+        timeoutMs: Long,
+        noCache: Boolean,
+        open: AtomicReference<HttpURLConnection>,
+    ): SellwildFetch = try {
         val connection = URL(url).openConnection() as HttpURLConnection
+        open.set(connection)
         connection.requestMethod = "GET"
         connection.connectTimeout = timeoutMs.toInt()
         connection.readTimeout = timeoutMs.toInt()
