@@ -149,6 +149,9 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         let feed = (1...8).map(String.init)
         let out = SellwildStateSlices.insertEveryNth(feed, ["a", "a", "3", "b"], everyN: 3, id: { $0 })
         XCTAssertEqual(out, ["1", "2", "a", "3", "4", "b", "5", "6", "7", "8"])
+        XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1", "2", "3", "4"], ["a", "b"], everyN: 2, kept: 2,
+                                                          id: { $0 }),
+                       ["1", "2", "3", "a", "4"], "the first 2 places stay as they are")
         XCTAssertEqual(SellwildStateSlices.insertEveryNth([String](), ["a"], everyN: 1, id: { $0 }), [])
         XCTAssertEqual(SellwildStateSlices.insertEveryNth(["1"], [String](), everyN: 1, id: { $0 }), ["1"])
         // A secondary item with no id is left out.

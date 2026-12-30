@@ -1,6 +1,6 @@
 {
   "platform": "ios",
-  "generatedAt": "2026-12-29T23:31:58.832Z",
+  "generatedAt": "2026-12-30T01:47:14.121Z",
   "tool": "xccov+llvm-cov",
   "commands": [
     "bash scripts/coverage/ios.sh",
@@ -16,20 +16,20 @@
       "ios/Sources/SellwildSDK/**"
     ],
     "lines": {
-      "covered": 8081,
-      "total": 8081,
+      "covered": 8294,
+      "total": 8294,
       "pct": 100
     },
     "branches": null,
     "regions": {
-      "covered": 4384,
-      "total": 4401,
-      "pct": 99.61
+      "covered": 4534,
+      "total": 4551,
+      "pct": 99.63
     },
     "functions": {
-      "covered": 1817,
-      "total": 1824,
-      "pct": 99.62
+      "covered": 1885,
+      "total": 1892,
+      "pct": 99.63
     },
     "unmeasured": []
   },
@@ -39,20 +39,20 @@
     ],
     "target": "SellwildSDK",
     "lines": {
-      "covered": 8082,
-      "total": 8141,
-      "pct": 99.28
+      "covered": 8295,
+      "total": 8354,
+      "pct": 99.29
     },
     "branches": null,
     "regions": {
-      "covered": 4384,
-      "total": 4430,
-      "pct": 98.96
+      "covered": 4534,
+      "total": 4580,
+      "pct": 99
     },
     "functions": {
-      "covered": 1817,
-      "total": 1849,
-      "pct": 98.27
+      "covered": 1885,
+      "total": 1917,
+      "pct": 98.33
     },
     "unmeasured": []
   },
@@ -74,7 +74,7 @@
       "reason": "crash-guard: init(coder:) traps by design (storyboards are not supported)."
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedView.swift:170-170",
+      "path": "ios/Sources/SellwildSDK/SellwildFeedView.swift:174-174",
       "reason": "crash-guard: init(coder:) traps by design (storyboards are not supported)."
     },
     {
@@ -98,16 +98,16 @@
       "reason": "fetch-demand: BannerAdUnit.fetchDemand sends the Prebid Server request."
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:33-37",
-      "reason": "network-call: Safari loads the page; tests replace the environment."
-    },
-    {
       "path": "ios/Sources/SellwildSDK/SellwildAdNetwork.swift:59-62",
       "reason": "third-party-object: only Prebid's auction creates a winning bid."
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildAdNetwork.swift:66-81",
       "reason": "network-call: GAM, Prebid Server, Safari; tests replace the environment."
+    },
+    {
+      "path": "ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:33-37",
+      "reason": "network-call: Safari loads the page; tests replace the environment."
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildFeedCells.swift:53-53",
@@ -118,7 +118,7 @@
       "reason": "crash-guard: init(coder:) traps by design; the feed registers this cell by class."
     },
     {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedCells.swift:193-193",
+      "path": "ios/Sources/SellwildSDK/SellwildFeedCells.swift:197-197",
       "reason": "crash-guard: init(coder:) traps by design; the feed registers this cell by class."
     },
     {
@@ -524,8 +524,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 32,
-      "linesTotal": 32,
+      "linesCovered": 36,
+      "linesTotal": 36,
       "missedLines": ""
     },
     {
@@ -634,16 +634,16 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 260,
-      "linesTotal": 260,
+      "linesCovered": 283,
+      "linesTotal": 283,
       "missedLines": "",
-      "excludedLines": "53,100,193",
+      "excludedLines": "53,100,197",
       "whole": {
-        "lines": 98.86,
-        "regions": 95.95,
-        "functions": 93.75,
-        "linesCovered": 260,
-        "linesTotal": 263
+        "lines": 98.95,
+        "regions": 96.51,
+        "functions": 94.55,
+        "linesCovered": 283,
+        "linesTotal": 286
       }
     },
     {
@@ -683,8 +683,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 125,
-      "linesTotal": 125,
+      "linesCovered": 143,
+      "linesTotal": 143,
       "missedLines": ""
     },
     {
@@ -727,8 +727,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 124,
-      "linesTotal": 124,
+      "linesCovered": 134,
+      "linesTotal": 134,
       "missedLines": ""
     },
     {
@@ -738,8 +738,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 250,
-      "linesTotal": 250,
+      "linesCovered": 260,
+      "linesTotal": 260,
       "missedLines": ""
     },
     {
@@ -760,27 +760,38 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 401,
-      "linesTotal": 401,
+      "linesCovered": 346,
+      "linesTotal": 346,
       "missedLines": "",
-      "excludedLines": "170",
+      "excludedLines": "174",
       "whole": {
-        "lines": 99.75,
-        "regions": 99.04,
-        "functions": 98.02,
-        "linesCovered": 401,
-        "linesTotal": 402
+        "lines": 99.71,
+        "regions": 98.94,
+        "functions": 97.83,
+        "linesCovered": 346,
+        "linesTotal": 347
       }
+    },
+    {
+      "path": "ios/Sources/SellwildSDK/SellwildFeedView+Load.swift",
+      "lines": 100,
+      "branches": null,
+      "regions": 100,
+      "functions": 100,
+      "inGate": true,
+      "linesCovered": 107,
+      "linesTotal": 107,
+      "missedLines": ""
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildFeedView+Rows.swift",
       "lines": 100,
       "branches": null,
-      "regions": 98.18,
-      "functions": 96.15,
+      "regions": 99.07,
+      "functions": 97.87,
       "inGate": true,
-      "linesCovered": 117,
-      "linesTotal": 117,
+      "linesCovered": 206,
+      "linesTotal": 206,
       "missedLines": ""
     },
     {
@@ -886,8 +897,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 7,
-      "linesTotal": 7,
+      "linesCovered": 13,
+      "linesTotal": 13,
       "missedLines": ""
     },
     {
@@ -916,8 +927,8 @@
       "regions": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 152,
-      "linesTotal": 152,
+      "linesCovered": 153,
+      "linesTotal": 153,
       "missedLines": ""
     },
     {
@@ -1169,7 +1180,7 @@
     "exitCode": 0,
     "passed": true,
     "result": "Passed",
-    "passedTests": 920,
+    "passedTests": 954,
     "failedTests": 0,
     "skippedTests": 0,
     "expectedFailures": 1,

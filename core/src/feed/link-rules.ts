@@ -32,7 +32,7 @@ export interface LinkRules {
 /** The app config key. Lower-case: older SDKs pass UPPER_CASE object keys to Prebid Server. */
 export const LINK_RULES_KEY = 'linkRules'
 
-/** No rules: every link opens as it is. */
+/** No rules: every link opens as it is, data source 31's `remote_url` too (links.ts). */
 export const NO_LINK_RULES: LinkRules = Object.freeze({ dealer: null, shop: null })
 
 const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/

@@ -120,11 +120,6 @@
       "note": "fv 2 guards (2026-10-30)"
     },
     {
-      "code": "sdk.memory.killed",
-      "date": "2026-10-30",
-      "note": "fv 2 guards (2026-10-30)"
-    },
-    {
       "code": "config.fetch.slow",
       "date": "2026-10-30",
       "note": "fv 2 guards (2026-10-30)"

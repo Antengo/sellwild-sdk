@@ -5,6 +5,16 @@ import Foundation
 
 extension SellwildAPIClient {
 
+    /// Fetches the partner's listings feed. Each failure is reported here,
+    /// once (FAILURES.md 9), and then passed to `completion`; callers do not
+    /// report it again.
+    public func fetchListings(
+        config: SellwildConfig,
+        completion: @escaping (Result<SellwildListingsResponse, Error>) -> Void
+    ) {
+        fetchListings(config: config, onFirstMiss: nil, completion: completion)
+    }
+
     /// One feed fetch. A failure (no answer, a 5xx, a body that is not a
     /// feed) is tried once more after `feedRetryDelay`, ignoring caches. A
     /// 4xx is a settled answer and is not retried (spec 8.1). Only the last
@@ -21,6 +31,7 @@ extension SellwildAPIClient {
             if retriesLeft > 0, let self {
                 let delay = self.feedRetryDelay
                 retry = { [weak self] in
+                    if let missed = pending.onFirstMiss { DispatchQueue.main.async(execute: missed) }
                     var again = request
                     again.cachePolicy = .reloadIgnoringLocalCacheData
                     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in

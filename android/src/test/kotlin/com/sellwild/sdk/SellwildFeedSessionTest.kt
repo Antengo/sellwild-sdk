@@ -31,6 +31,8 @@ class SellwildFeedSessionTest {
         tag: SellwildFeedTag = SellwildFeedTag("slices", "s-a1", "r1", "examplepub"),
         hasCarLanes: Boolean = true,
         remote: String = ExampleLinkRules.remote(),
+        reads: Map<SellwildLocalKind, String> =
+            mapOf(SellwildLocalKind.CARS to "ok", SellwildLocalKind.LOCAL to "mto"),
     ) {
         val store = MapStore()
         val sink = ListSink()
@@ -45,7 +47,7 @@ class SellwildFeedSessionTest {
             tag = tag,
             localTags = tags,
             sliceOfListing = mapOf("10" to "s-a1"),
-            sliceReads = mapOf(SellwildLocalKind.CARS to "ok", SellwildLocalKind.LOCAL to "mto"),
+            sliceReads = reads,
             hasCarLanes = hasCarLanes,
             moreCars = null,
         )
@@ -156,6 +158,103 @@ class SellwildFeedSessionTest {
         assertEquals(1, views.size)
         assertEquals("slices", views[0].attributes["pf_fx"])
         assertEquals("r1", views[0].attributes["pf_fv"])
+    }
+
+    @Test
+    fun `a finish with nothing to say sends nothing and leaves the feedView for later`() {
+        val r = Rig(reads = emptyMap())
+        // The reader opens the feed, leaves within a second and comes back.
+        r.session.finish()
+        assertEquals(emptyList<String>(), r.sink.sent.map { it.event })
+
+        r.session.cardViewable(feed1)
+        r.session.tap(feed1)
+        r.session.finish()
+        r.session.finish()
+        val sent = r.sink.sent.single { it.event == "feedView" }.attributes
+        assertEquals("slices", sent["pf_fx"])
+        assertEquals("1", sent["pf_fk"])
+    }
+
+    @Test
+    fun `local files that answer later join the same load's counts`() {
+        val r = Rig(tag = SellwildFeedTag.fallback("examplepub"), reads = emptyMap())
+        r.session.cardViewable(feed1)
+        r.session.tap(feed1)
+        assertEquals("fallback", r.sink.sent.single().attributes["swr"])
+        val whole = Rig()
+
+        r.session.mixIn(whole.load)
+        r.session.cardDrawn(car1.also { whole.tags.tag(listOf(it), SellwildLocalKind.CARS, "examplecars-tx-a") })
+        r.session.cardViewable(car1)
+        r.session.cardViewable(slice1)
+        r.session.finish()
+
+        val sent = r.sink.sent.single { it.event == "feedView" }.attributes
+        assertEquals("s-a1", sent["pf_fr"])
+        assertEquals("the tap before it still counts", "1", sent["pf_fk"])
+        assertEquals("ok", sent["pf_cr"])
+        assertEquals("examplecars-tx-a", sent["pf_cf"])
+        assertEquals("1", sent["pf_cs"])
+    }
+
+    /** A slices reader whose slices came after the first cards. */
+    private fun lateSlices(): Rig = Rig(tag = SellwildFeedTag.fallback("examplepub"), reads = emptyMap()).also {
+        it.session.mixIn(Rig(reads = emptyMap()).load)
+    }
+
+    @Test
+    fun `slices that answer later are credited from their first card seen`() {
+        val r = lateSlices()
+        r.session.cardDrawn(slice1)
+        r.session.cardViewable(feed1)
+        r.session.tap(feed1)
+        assertEquals("drawn is not seen", "fallback", r.sink.sent.single().attributes["swr"])
+        assertEquals("fallback", r.session.exposure.attributes()["pf_fr"])
+
+        r.session.cardViewable(slice1)
+
+        assertEquals("s-a1", r.session.exposure.attributes()["pf_fr"])
+        r.session.cardViewable(feed1)
+        r.session.tap(feed1)
+        assertEquals("the feed file's own card", "fallback", r.sink.sent.last().attributes["swr"])
+        assertEquals("the slice was seen all the same", "s-a1", r.session.exposure.attributes()["pf_fr"])
+        r.session.tap(slice1)
+        assertEquals("s-a1", r.sink.sent.last().attributes["swr"])
+    }
+
+    @Test
+    fun `a tap on a card of a late slice is the slice's, even before the card counts as seen`() {
+        val r = lateSlices()
+        val sliceTag = SellwildFeedHash.feedTag("slices", "s-a1", "r1")
+        assertTrue(r.session.urlFor(slice1).contains("&sw=$sliceTag&"))
+        assertFalse(r.session.urlFor(feed1).contains("&sw=$sliceTag&"))
+
+        val opened = r.session.tap(slice1)
+
+        assertTrue(opened, opened.contains("&sw=$sliceTag&"))
+        assertEquals("s-a1", r.sink.sent.single().attributes["swr"])
+        assertEquals("s-a1", r.session.exposure.tag?.swr)
+    }
+
+    @Test
+    fun `leaving sends the feedView only once something was seen or tapped`() {
+        val r = Rig()
+        r.session.cardDrawn(car1)
+        r.session.leave()
+        assertEquals("a pf_cr alone waits", emptyList<String>(), r.sink.sent.map { it.event })
+        r.session.cardViewable(car1)
+        r.session.leave()
+        r.session.leave()
+        val sent = r.sink.sent.single().attributes
+        assertEquals("ok", sent["pf_cr"])
+        assertEquals("1", sent["pf_cs"])
+
+        val tapped = Rig()
+        tapped.session.cardDrawn(car1)
+        tapped.session.tap(car1)
+        tapped.session.leave()
+        assertEquals("1", tapped.sink.sent.single { it.event == "feedView" }.attributes["pf_ck"])
     }
 
     @Test

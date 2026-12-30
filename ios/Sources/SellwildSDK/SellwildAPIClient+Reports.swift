@@ -78,6 +78,9 @@ extension SellwildAPIClient {
         var url: String
         var cacheKey: NSString
         var fetchTimer: () -> Double
+        /// Runs on the main queue when the first try missed and a retry is on
+        /// its way (spec 8.3: the feed draws its ads without waiting for it).
+        var onFirstMiss: (() -> Void)?
     }
 
     /// What URLSession handed back for it.

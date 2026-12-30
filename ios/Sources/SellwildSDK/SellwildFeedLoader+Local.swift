@@ -30,9 +30,11 @@ private struct SliceLane {
 extension SellwildFeedLoader {
 
     /// The sports listings, then the cars, each fetched beside the other and
-    /// mixed in. Runs on `queue`.
-    func mixLocal(_ input: SellwildFeedLoad, config: SellwildConfig, remote: [String: Any]?, geoState: String?,
-                  done: @escaping (SellwildFeedLoad) -> Void) {
+    /// mixed in below `top`, the listings the reader has already seen (asked
+    /// for when every file has answered). Runs on `queue`; `top` and `done`
+    /// on the callback queue.
+    func mixLocal(_ input: SellwildFeedLoad, config: SellwildConfig, geoState: String?,
+                  top: @escaping () -> [SellwildListing], done: @escaping (SellwildFeedLoad) -> Void) {
         var load = input
         let steps = load.steps
         let group = DispatchGroup()
@@ -52,7 +54,8 @@ extension SellwildFeedLoader {
         }
 
         var cars: LocalFile = (nil, nil)
-        let carsIntegration = SellwildStateSlices.localCarsIntegration(remote?["LOCAL_CAR_LANES"], rng: rng)
+        let lanes = config.remoteValues?["LOCAL_CAR_LANES"]
+        let carsIntegration = SellwildStateSlices.localCarsIntegration(lanes, rng: rng)
         if let carsIntegration, let state = SellwildLocalizedListings.normState(geoState) {
             group.enter()
             let more = carSide(carsIntegration, state: state, steps: steps, reads: { load.sliceReads[.cars] = $0 },
@@ -63,22 +66,34 @@ extension SellwildFeedLoader {
             load.houseCars = SellwildHouseCars(fetch: more)
         }
 
-        group.notify(queue: queue) {
+        group.notify(queue: callbackQueue) {
             let id = SellwildJSValue.listingId
+            let top = top()
+            Self.keep(top, in: &load)
             if let list = sports.list {
                 let before = Set(load.listings.compactMap(id))
                 load.listings = SellwildStateSlices.insertShuffled(load.listings, list, everyN: sportsEveryN,
-                                                                   rng: self.rng, id: id)
+                                                                   kept: top.count, rng: self.rng, id: id)
                 Self.noteInserted(&load, from: list, before: before, kind: .local, arm: sports.arm)
             }
             if let list = cars.list, let carsIntegration {
                 let before = Set(load.listings.compactMap(id))
                 let everyN = SellwildStateSlices.everyNth(carsIntegration.frequency)
-                load.listings = SellwildStateSlices.insertEveryNth(load.listings, list, everyN: everyN, id: id)
+                load.listings = SellwildStateSlices.insertEveryNth(load.listings, list, everyN: everyN,
+                                                                   kept: top.count, id: id)
                 Self.noteInserted(&load, from: list, before: before, kind: .cars, arm: cars.arm)
             }
             done(load)
         }
+    }
+
+    /// Slices take the feed file's place below `top`, what the reader saw of
+    /// it. Without slices the feed file is still there, `top` first.
+    private static func keep(_ top: [SellwildListing], in load: inout SellwildFeedLoad) {
+        guard !top.isEmpty, !load.origins.isEmpty else { return }
+        let seen = Set(top.compactMap(SellwildJSValue.listingId))
+        load.listings = top + load.listings.filter { !seen.contains($0.id) }
+        load.origins = load.origins.filter { !seen.contains($0.key) }
     }
 
     /// Mark the listings of `list` that the mix put in as local.

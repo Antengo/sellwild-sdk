@@ -82,7 +82,15 @@ internal object SellwildFeedEvents {
  * - pf_cr / pf_lr: why the load's slice of a kind was or was not shown,
  *   whether or not a card was drawn.
  */
-internal class SellwildFeedExposure(private val tag: SellwildFeedTag?, private val feedUrl: String) {
+internal class SellwildFeedExposure(tag: SellwildFeedTag?, private val feedUrl: String) {
+
+    /**
+     * The feed the counts go under. The load's slices can answer after its first cards are up
+     * (spec 8.3): their tag takes over once the reader has seen one of their cards, and the
+     * counts so far stay.
+     */
+    @get:Synchronized @set:Synchronized
+    var tag: SellwildFeedTag? = tag
 
     private class LocalCounts(val file: String) {
         val seen = HashSet<String>()
@@ -124,6 +132,10 @@ internal class SellwildFeedExposure(private val tag: SellwildFeedTag?, private v
     @Synchronized fun noteSliceRead(kind: SellwildLocalKind, why: String) {
         sliceReads[kind] = why
     }
+
+    /** Whether the reader has seen or tapped anything the `feedView` counts. */
+    @get:Synchronized
+    val hasCounts: Boolean get() = feedSeen || locals.values.any { files -> files.any { it.clicks > 0 } }
 
     private fun counts(kind: SellwildLocalKind, file: String) = locals[kind]?.firstOrNull { it.file == file }
 

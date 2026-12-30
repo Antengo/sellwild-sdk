@@ -155,6 +155,10 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
     private var row = 0
     /// The placement's own size, whatever creative rendered in it.
     private var placementSize: CGSize = .zero
+    /// The ad did not fill and there was nothing to show in its place yet.
+    private var isBlank = false
+    /// Inside `configure`: the table measures the row after it, by itself.
+    private var isConfiguring = false
     /// Drops a house card answer that came after the slot moved on.
     private var houseToken = 0
     // A CMS house IMAGE renders in-slot via the ad view (MREC), so when one is
@@ -200,6 +204,8 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
 
     func configure(adSize: AdSize, zoneId: String, owner: SellwildFeedView, row: Int,
                    houseListing: SellwildListing?) {
+        isConfiguring = true
+        defer { isConfiguring = false }
         let config = owner.config
         let gpid = owner.gpid(forRow: row)
         self.owner = owner
@@ -221,11 +227,11 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
             }
             // Refresh the fallback content if it's currently showing.
             if !fallbackCard.isHidden { showHouseCard() }
+            fillBlank()
             return
         }
-        houseToken += 1
+        dropAd()
         boundZoneId = zoneId
-        adView?.removeFromSuperview()
 
         let ad = owner.environment.makeAdView(config, adSize, zoneId)
         // Share the feed's surface guard so firstAdViewed fires once for the whole
@@ -254,6 +260,46 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
         showAdSlot()   // start on the fixed ad slot; swap to the card only on no-fill
         ad.load()
     }
+
+    /// Let go of the ad and what the slot waits for.
+    func dropAd() {
+        houseToken += 1
+        isBlank = false
+        boundZoneId = nil
+        adView?.removeFromSuperview()
+        adView = nil
+    }
+
+    /// The local files changed rows below this one: it stays as it is, a house
+    /// card it shows included. Only its pick for a no-fill is new.
+    func keep(houseListing: SellwildListing?) {
+        self.houseListing = houseListing
+        fillBlank()
+    }
+
+    /// An ad that did not fill before there was a listing to show (the ads can
+    /// be drawn alone, spec 8.3) shows one now, not at a refresh that may
+    /// never come.
+    func fillBlank() {
+        if isBlank { showNoFill() }
+    }
+
+    /// The ad has no fill. A CMS house image (if any) renders in-slot via the
+    /// ad view, so keep the fixed slot; otherwise show the full-width listing
+    /// fallback. A car lane can supply the house card even when the feed has
+    /// no listing to spare.
+    private func showNoFill() {
+        let hasListing = houseListing != nil || owner?.hasHouseCars == true
+        if SellwildFeedLayout.noFillView(hasHouseImage: hasHouseImage, hasListing: hasListing) == .fallbackCard {
+            showHouseCard()
+        } else {
+            isBlank = !hasHouseImage
+            showAdSlot()
+        }
+    }
+
+    /// Whether the house card is up, which has its own height.
+    var showsHouseCard: Bool { !fallbackCard.isHidden }
 
     /// The ad slot at `adSlotSize`.
     private func slotConstraints(for ad: SellwildAdView) -> [NSLayoutConstraint] {
@@ -304,6 +350,7 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
         let token = houseToken
         owner?.resolveHouseListing(row: row, fallback: houseListing) { [weak self] listing in
             guard let self, token == self.houseToken else { return }
+            self.isBlank = listing == nil
             guard let listing, let owner = self.owner else { return self.showAdSlot() }
             self.showFallbackCard(listing, owner: owner)
         }
@@ -322,7 +369,7 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
         SellwildAPIClient.shared.sendDetail(owner.firstAdViewedGuard.houseAdImpression(
             row: row, zoneId: zone, size: placementSize, listingId: listing.id
         ))
-        owner.reflowRowHeights()
+        if !isConfiguring { owner.reflowRowHeights() }
     }
 
     // MARK: SellwildAdViewDelegate
@@ -332,6 +379,7 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
         // back if a fallback card had grown it).
         let wasCard = !fallbackCard.isHidden
         houseToken += 1
+        isBlank = false
         showAdSlot()
         if wasCard { owner?.reflowRowHeights() }
     }
@@ -357,18 +405,11 @@ final class SellwildFeedAdRowCell: UITableViewCell, SellwildFeedReusableCell, Se
     }
 
     func sellwildAdView(_ adView: SellwildAdView, didFailWithError error: Error) {
-        // No-fill. A CMS house image (if any) renders in-slot via the ad view, so
-        // keep the fixed slot; otherwise show the full-width listing fallback.
-        // A car lane can supply the house card even when the feed has no
-        // listing to spare.
-        let hasListing = houseListing != nil || owner?.hasHouseCars == true
         if shownHouseListing != nil && !fallbackCard.isHidden {
             // Another no-fill while the house card shows: it stays, and counts again.
             owner?.handleHouseAdImpression(zone)
-        } else if SellwildFeedLayout.noFillView(hasHouseImage: hasHouseImage, hasListing: hasListing) == .fallbackCard {
-            showHouseCard()
         } else {
-            showAdSlot()
+            showNoFill()
         }
     }
 

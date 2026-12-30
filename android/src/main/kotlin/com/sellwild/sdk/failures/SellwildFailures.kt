@@ -4,6 +4,7 @@ import android.content.Context
 import com.sellwild.sdk.SellwildEvent
 import com.sellwild.sdk.SellwildEventQueue
 import com.sellwild.sdk.SellwildSDK
+import org.json.JSONException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -372,7 +373,7 @@ object SellwildFailures {
         component = component,
         severity = severity,
         errName = error?.let { it.javaClass.simpleName },
-        errMessage = capInput(error?.message, MESSAGE_INPUT_MAX),
+        errMessage = capInput(messageOf(error), MESSAGE_INPUT_MAX),
         message = capInput(message, MESSAGE_INPUT_MAX),
         stack = capInput(error?.let(::stackOf), STACK_INPUT_MAX),
         httpStatus = httpStatus,
@@ -380,6 +381,25 @@ object SellwildFailures {
         zoneId = zoneId,
         context = context,
     )
+
+    /**
+     * The message of [error], without the text it quotes: Android's org.json puts the value,
+     * the name or the whole text it could not read in its messages, and a body is never sent
+     * (FAILURES.md 7.6). What was wrong and where stays.
+     */
+    private fun messageOf(error: Throwable?): String? {
+        val message = error?.message
+        if (error !is JSONException || message == null) return message
+        val type = message.substringAfterLast(" cannot be converted to ", "")
+        return when {
+            type.isNotEmpty() -> "Value cannot be converted to $type"
+            message.startsWith(JSON_NAMES) -> JSON_NAMES
+            else -> JSON_POSITION.find(message)?.let { message.substring(0, it.range.last + 1) } ?: message
+        }
+    }
+
+    private const val JSON_NAMES = "Names must be strings"
+    private val JSON_POSITION = Regex(" at character \\d+")
 
     /**
      * Input cap (FAILURES.md 3.3 item 4): the most UTF-16 units of message and error message

@@ -128,16 +128,16 @@ describe('taps and links', () => {
     expect(sink.events.filter((e) => e.event.startsWith('click'))).toHaveLength(1)
   })
 
-  it('tap: with no linkRules the dealer listing opens its product page and sends click', async () => {
+  it('tap: with no linkRules the dealer listing opens its remote_url as given and sends click', async () => {
     const { s, r, sink } = await loaded({})
-    expect(s.tap(r.listings[2])).toMatch(/^https:\/\/sellwild\.com\/product\/3\?p=examplepub/)
+    expect(s.tap(r.listings[2])).toBe('https://www.dealer.example/?ad=3')
     expect(sink.named('click').length).toBe(1)
     expect(feedFailures()).toEqual([])
   })
 
   it('tap: a malformed linkRules is the same as none, and not a failure', async () => {
     const { s, r, sink } = await loaded({ linkRules: { dealer: { ...EXAMPLE_LINK_RULES.dealer, hosts: [] } } })
-    expect(s.tap(r.listings[2])).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+    expect(s.tap(r.listings[2])).toBe('https://www.dealer.example/?ad=3')
     expect(sink.named('click').length).toBe(1)
     expect(feedFailures()).toEqual([])
   })
@@ -258,6 +258,51 @@ describe('view and feedView', () => {
     const { s, sink } = await loaded()
     s.finish()
     expect(sink.named('feedView').length).toBe(0)
+  })
+
+  it('feedView: a reader who leaves before anything counts and comes back still gets one', async () => {
+    const { s, r, sink } = await loaded()
+    s.setForeground(false)
+    expect(sink.named('feedView')).toEqual([])
+    s.setForeground(true)
+    s.reportVisibility(r.listings[0], 1, 1000)
+    s.reportVisibility(r.listings[0], 1, 2000)
+    s.tap(r.listings[0])
+    s.setForeground(false)
+    s.finish()
+    expect(sink.named('feedView').map((e) => e.attributes?.pf_fk)).toEqual(['1'])
+  })
+
+  it('feedView: with only a read result to say, going to the background waits for the reader; the end of the load sends it', async () => {
+    const cars = { [CAR_MANIFEST]: { kind: 'http' as const, status: 503 } }
+    const remote = { LOCAL_CAR_LANES: [{ lane: LANE, percent: 10 }] }
+    const back = await loaded(remote, cars, {}, { geo: { state: 'TX' } })
+    back.s.setForeground(false)
+    expect(back.sink.named('feedView')).toEqual([])
+    back.s.setForeground(true)
+    back.s.cardViewable(back.r.listings[0])
+    back.s.tap(back.r.listings[0])
+    back.s.setForeground(false)
+    back.s.finish()
+    expect(back.sink.named('feedView').map((e) => e.attributes)).toEqual([expect.objectContaining({ pf_fx: 'base', pf_fk: '1', pf_cr: 'm5xx' })])
+
+    const gone = await loaded(remote, cars, {}, { geo: { state: 'TX' } })
+    gone.s.setForeground(false)
+    gone.s.finish()
+    expect(gone.sink.named('feedView').map((e) => e.attributes?.pf_cr)).toEqual(['m5xx'])
+    feedFailures('localized.slice.http')
+  })
+
+  it('exposure: a card seen or a local card tapped is the reader\'s doing; a read result or a card drawn is not', () => {
+    const e = new sdk.FeedExposure(null, FEED)
+    e.noteSliceRead('cars', 'ok')
+    e.noteLocalDrawn('cars', 'f0')
+    expect(e.hasCounts()).toBe(false)
+    e.noteLocalClick('cars', 'f0', true)
+    expect(e.hasCounts()).toBe(true)
+    const seen = new sdk.FeedExposure(null, FEED)
+    seen.noteFeedSeen()
+    expect(seen.hasCounts()).toBe(true)
   })
 
   it('feedView: sent once, with pf_f* and the clicks, after a viewable card', async () => {

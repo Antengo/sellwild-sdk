@@ -5,6 +5,7 @@ import com.sellwild.sdk.SellwildSDK
 import com.sellwild.sdk.support.ContractSchemas
 import io.mockk.every
 import io.mockk.mockk
+import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -232,6 +233,29 @@ class SellwildFailuresTest {
         assertEquals(16000, (input.stack as String).length)
         assertEquals(SellwildFailures.stackOf(long).substring(0, 16000), input.stack)
     }
+
+    @Test
+    fun `a report never quotes the text org json could not read`() {
+        // The words of Android's own org.json; the one these tests run on quotes nothing.
+        val words = mapOf(
+            "Unterminated object at character 9 of {\"name\": Ada at character 3 of x" to
+                "Unterminated object at character 9",
+            "Value <html>Ada of type java.lang.String cannot be converted to JSONObject" to
+                "Value cannot be converted to JSONObject",
+            "Names must be strings, but Ada is of type java.lang.Integer at character 5 of {5" to
+                "Names must be strings",
+            "No value for listings" to "No value for listings",
+        )
+        for ((said, sent) in words) {
+            assertEquals(sent, errMessageOf(JSONException(said)))
+        }
+        assertNull(errMessageOf(JSONException(null as String?)))
+        val other = "x at character 1 of y"
+        assertEquals("other errors keep theirs", other, errMessageOf(IOException(other)))
+    }
+
+    private fun errMessageOf(error: Exception): Any? =
+        SellwildFailures.toInput("listings.fetch.parse", "listings", null, error, null, null, null, null).errMessage
 
     @Test
     fun `capInput keeps short text and cuts long text to the first units`() {

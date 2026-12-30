@@ -94,7 +94,7 @@ class SellwildListingLinksTest {
     }
 
     @Test
-    fun `with no rules links open as they are and remote_url is not used`() {
+    fun `with no rules links open as they are, the dealer feed's remote_url too`() {
         val none = SellwildLinkRules.NONE
         assertEquals(
             "https://www.dealer.example/?ad=1",
@@ -114,10 +114,17 @@ class SellwildListingLinksTest {
             dataSourceId = "31",
             remoteUrl = "https://www.dealer.example/?ad=1"
         )
-        assertTrue(url(remote, rules = none).url.startsWith(SellwildListingLinks.PRODUCT_URL + "/1?"))
-        assertFalse(
+        assertEquals("https://www.dealer.example/?ad=1", url(remote, rules = none).url)
+        assertTrue(url(remote.copy(dataSourceId = "7"), rules = none).url.startsWith("${links.PRODUCT_URL}/1?"))
+        assertTrue(url(remote.copy(dataSourceId = null), rules = none).url.startsWith("${links.PRODUCT_URL}/1?"))
+        assertTrue(url(remote.copy(remoteUrl = "javascript:x"), rules = none).url.startsWith("${links.PRODUCT_URL}/1?"))
+        assertTrue(
             links.canOpen(SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example"), none)
         )
+        // Rules without a dealer are rules: they decide, and open the product page.
+        val shopOnly = SellwildLinkRules(shop = rules.shop)
+        assertTrue(url(remote, rules = shopOnly).url.startsWith("${links.PRODUCT_URL}/1?"))
+        assertTrue(url(remote.copy(dataSourceId = null), rules = shopOnly).url.startsWith("${links.PRODUCT_URL}/1?"))
         assertTrue(
             links.canOpen(SellwildListingLinks.Input("", dataSourceId = "31", remoteUrl = "https://x.example"), rules)
         )
@@ -228,8 +235,11 @@ class SellwildListingLinksTest {
         assertNull(SellwildListing(id = "", status = "1", title = "t").tapUrl(code))
         val remoteOnly =
             SellwildListing(id = "", status = "1", title = "t", dataSourceId = "31", remoteUrl = "https://x.example/c")
-        assertNull(remoteOnly.tapUrl(code))
+        assertEquals("https://x.example/c", remoteOnly.tapUrl(code))
         assertEquals("https://x.example/c", remoteOnly.tapUrl(code, remoteJson = ExampleLinkRules.remote()))
+        val anotherSource = ExampleLinkRules.json().apply { getJSONObject("dealer").put("dataSource", "77") }
+        val rules = org.json.JSONObject().put(SellwildLinkRules.KEY, anotherSource).toString()
+        assertNull("rules that name another source decide", remoteOnly.tapUrl(code, remoteJson = rules))
     }
 }
 

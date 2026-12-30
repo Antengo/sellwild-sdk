@@ -123,11 +123,23 @@ describe('links', () => {
     expect(sdk.listingUrl({ id: 2, url: null, dataSourceId: 35 }, null, 'examplepub', null, exampleRules()).url).toMatch(/^https:\/\/sellwild\.com\/product\/2\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}$/)
   })
 
-  it('listingUrl: with no rules, dealer and shop links open as given and a remote_url is not used', () => {
+  it('listingUrl: with no rules, dealer and shop links open as given, and so does a data source 31 remote_url', () => {
     expect(sdk.listingUrl({ id: 1, url: 'https://www.dealer.example/?a=1' }, null, 'examplepub').url).toBe('https://www.dealer.example/?a=1')
     expect(sdk.listingUrl({ id: 2, url: 'https://shop.example/p?utm_a=1' }, null, 'examplepub').url).toBe('https://shop.example/p?utm_a=1')
-    expect(sdk.listingUrl({ id: 3, dataSourceId: '31', remote_url: 'https://dealer.example/car' }, null, 'examplepub').url).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+    expect(sdk.listingUrl({ id: 3, dataSourceId: '31', remote_url: 'https://dealer.example/car' }, null, 'examplepub', 'bh-20').url).toBe('https://dealer.example/car')
+    expect(sdk.listingUrl({ id: 8, dataSourceId: '7', remote_url: 'https://dealer.example/car' }, null, 'examplepub').url).toMatch(/^https:\/\/sellwild\.com\/product\/8\?/)
+    expect(sdk.listingUrl({ id: 9, dataSourceId: '31', remote_url: 'javascript:alert(1)' }, null, 'examplepub')).toMatchObject({
+      url: expect.stringMatching(/^https:\/\/sellwild\.com\/product\/9\?/) as string,
+      failures: [{ code: 'listings.item_url.invalid' }],
+    })
     expect(sdk.listingUrl({ id: 4, dataSourceId: '35' }, null, 'examplepub').url).toMatch(/^https:\/\/sellwild\.com\/product\/4\?p=examplepub&utm_source=examplepub&sw=[0-9a-z]{6}$/)
+  })
+
+  it('listingUrl: with rules, the rules decide: only the dealer rule\'s data source opens its remote_url', () => {
+    const car = { id: 3, dataSourceId: '31', remote_url: 'https://dealer.example/car' }
+    const { dealer, shop } = exampleRules()
+    expect(sdk.listingUrl(car, null, 'examplepub', null, { dealer: null, shop }).url).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
+    expect(sdk.listingUrl(car, null, 'examplepub', null, { dealer: { ...dealer!, dataSource: '40' }, shop: null }).url).toMatch(/^https:\/\/sellwild\.com\/product\/3\?/)
   })
 
   it('listingUrl: a shop data source product page gets the product query; a dealer listing with no remote_url opens its product page', () => {

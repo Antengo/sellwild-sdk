@@ -321,8 +321,9 @@ class SellwildFeedViewTest {
         show(feed)
 
         // The state's one listing goes in at every 2nd slot, beside the feed's, never twice
-        // and never in place of a feed listing (spec/FEED-PARITY.md 4.3).
-        assertEquals(listOf("load", "ready:5"), calls.calls.filter { it != "height" })
+        // and never in place of a feed listing (spec/FEED-PARITY.md 4.3). The host is told of the
+        // feed's own four, which do not wait for the state's file (8.3).
+        assertEquals(listOf("load", "ready:4"), calls.calls.filter { it != "height" })
         assertEquals("NCAA Tee", feed.rows()[2].texts().first())
         assertNotEquals("NCAA Tee", feed.rows()[4].texts().first())
         assertEquals(emptyList<String>(), events.codes)

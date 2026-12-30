@@ -2,7 +2,28 @@ import Foundation
 
 extension SellwildListing {
 
-    /// The URL a listing card should open when tapped, as the web widget's
+    /// The URL a listing card should open when tapped, for an app that passes
+    /// no link rules:
+    ///   1. `listing.url` (tagged with `bhTag`, when there is one)
+    ///   2. data source 31's `remote_url`, as it is
+    ///   3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw={tag}`
+    /// A link that is not http(s) gives the product page instead. Pass
+    /// `config.linkRules` as well to get the link the feed itself opens.
+    ///
+    /// Every https sellwild.com result also carries the SDK's stored reader
+    /// id (`SellwildSession.shared.uid`) as `sw_wuid`, so sellwild.com can
+    /// match this reader to their visit.
+    public func tapURL(partnerCode: String?, bhTag: String? = nil) -> String? {
+        tapURL(partnerCode: partnerCode, bhTag: bhTag, readerId: SellwildSession.shared.uid)
+    }
+
+    /// The same with another `readerId` as `sw_wuid`; an empty one adds
+    /// nothing.
+    public func tapURL(partnerCode: String?, bhTag: String? = nil, readerId: String?) -> String? {
+        tapURL(partnerCode: partnerCode, bhTag: bhTag, linkRules: .none, readerId: readerId)
+    }
+
+    /// The URL the feed opens for a listing, as the web widget's
     /// `getListingUrl()` builds it (spec/FEED-PARITY.md section 5, see
     /// `SellwildListingLinks`), with the dealer and shop rules in
     /// `linkRules` (pass `config.linkRules`):
@@ -10,18 +31,12 @@ extension SellwildListing {
     ///      link through the shop's click tracker, any other tagged with
     ///      `bhTag`)
     ///   2. the dealer data source's `remote_url`
-    ///   3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw={tag}`
-    /// A link that is not http(s) gives the product page instead. With no
-    /// rules, a listing's own url opens as given.
-    ///
-    /// Every https sellwild.com result also carries `readerId` as `sw_wuid`,
-    /// so sellwild.com can match this reader to their visit. It defaults to
-    /// the SDK's stored reader id, `SellwildSession.shared.uid`; an empty id
-    /// adds nothing.
+    ///   3. the sellwild.com product page
+    /// With no rules in them, data source 31's `remote_url` opens as it is.
     public func tapURL(
         partnerCode: String?,
         bhTag: String? = nil,
-        linkRules: SellwildLinkRules = .none,
+        linkRules: SellwildLinkRules,
         readerId: String? = SellwildSession.shared.uid
     ) -> String? {
         if !SellwildListingLinks.hasOwnLink(self, rules: linkRules), id.isEmpty { return nil }

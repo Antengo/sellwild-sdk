@@ -194,8 +194,10 @@ enum SellwildStateSlices {
 
     /// Put each of `secondary` (in its order, once, none already in
     /// `primary`) at every Nth place, keeping every listing of `primary` in
-    /// order: the list grows.
-    static func insertEveryNth<T>(_ primary: [T], _ secondary: [T], everyN: Int, id: (T) -> String?) -> [T] {
+    /// order: the list grows. The first `kept` places stay as they are (rows
+    /// the reader has already seen, spec section 8.3).
+    static func insertEveryNth<T>(_ primary: [T], _ secondary: [T], everyN: Int, kept: Int = 0,
+                                  id: (T) -> String?) -> [T] {
         if everyN <= 0 || secondary.isEmpty || primary.isEmpty { return primary }
         var ids = Set(primary.compactMap(id))
         var pool: [T] = []
@@ -209,7 +211,7 @@ enum SellwildStateSlices {
         var p = 0
         var s = 0
         while p < primary.count {
-            if (out.count + 1) % everyN == 0 && s < pool.count {
+            if out.count >= kept && (out.count + 1) % everyN == 0 && s < pool.count {
                 out.append(pool[s]); s += 1
             } else {
                 out.append(primary[p]); p += 1
@@ -219,9 +221,9 @@ enum SellwildStateSlices {
     }
 
     /// Shuffle `secondary`, then `insertEveryNth`.
-    static func insertShuffled<T>(_ primary: [T], _ secondary: [T], everyN: Int, rng: () -> Double,
+    static func insertShuffled<T>(_ primary: [T], _ secondary: [T], everyN: Int, kept: Int = 0, rng: () -> Double,
                                   id: (T) -> String?) -> [T] {
-        insertEveryNth(primary, shuffle(secondary, rng: rng), everyN: everyN, id: id)
+        insertEveryNth(primary, shuffle(secondary, rng: rng), everyN: everyN, kept: kept, id: id)
     }
 
     /// Fisher-Yates with an injectable rng.

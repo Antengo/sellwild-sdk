@@ -31,4 +31,15 @@ internal object SellwildFeedDiff {
             inserted = new.indices.filter { new[it] !in oldSet },
         )
     }
+
+    /**
+     * [changes] for local files mixed in below the first [kept] rows, which are the same in both
+     * lists. A slice can hold the feed's listings in another order: then every listing below is
+     * put in anew ([isListing] tells one by its key), and the ad rows between them still stay.
+     */
+    fun changesBelow(old: List<String>, new: List<String>, kept: Int, isListing: (String) -> Boolean): Changes? {
+        fun named(keys: List<String>, list: String) =
+            keys.mapIndexed { i, key -> if (i >= kept && isListing(key)) "$list $key" else key }
+        return changes(old, new) ?: changes(named(old, "old"), named(new, "new"))
+    }
 }

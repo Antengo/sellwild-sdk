@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { AppState } from 'react-native'
 import type {
   SellwildConfig,
@@ -7,7 +7,7 @@ import type {
   FeedCardLook,
   SellwildFeedOptions,
 } from '@sellwild/sdk-core'
-import { FeedSurface, loadSellwildFeed } from '@sellwild/sdk-core'
+import { FeedSurface, eventQueue, feedRemoteKey, listingIdOf, loadSellwildFeed } from '@sellwild/sdk-core'
 
 export interface UseSellwildListingsOptions {
   /**
@@ -27,6 +27,13 @@ export interface UseSellwildListingsOptions {
 /** A FlatList viewable item, as much of it as the hook reads. */
 interface ViewToken { item: unknown, isViewable: boolean }
 
+/**
+ * A card on screen, as last reported. `carried`: from before the last load
+ * ended, and not confirmed since. The host may have hidden its list for the
+ * load, and a FlatList that unmounts says nothing.
+ */
+interface VisibleCard { card: SellwildListing | string, fraction: number, carried: boolean }
+
 export interface UseSellwildListingsResult {
   listings: SellwildListing[]
   /** The feed file's own config (layout, rv). */
@@ -45,7 +52,8 @@ export interface UseSellwildListingsResult {
   urlFor: (listing: SellwildListing) => string
   /**
    * Report how much of a card is on screen (0..1). A card at 50% or more for
-   * one second counts as viewable once per load.
+   * one second counts as viewable once per load. Report 0 when it leaves the
+   * screen, also when your app hides the whole list.
    */
   reportVisibility: (listing: SellwildListing | string, visibleFraction: number) => void
   /** For FlatList: pass with `viewabilityConfig`; both are stable across renders. */
@@ -85,6 +93,10 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
   // One per mounted hook: a refresh or a new listings URL sends no second `view`.
   const [surface] = useState(() => new FeedSurface())
   const sessionRef = useRef<FeedSession | null>(null)
+  // The cards on screen by listing id. A list reports only changes, so these
+  // are reported again when the app comes back and when a load replaces another.
+  const visibleRef = useRef(new Map<string, VisibleCard>())
+  const inBackgroundRef = useRef(AppState.currentState === 'background')
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const configRef = useRef(sdkConfig)
   configRef.current = sdkConfig
@@ -108,13 +120,50 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
       return
     }
     if (timerRef.current !== null) return
-    // Ticks this load's session: the effect's cleanup stops the timer before
-    // it drops or replaces the session.
+    // Ticks this load's session: the timer stops before the session is
+    // dropped or replaced.
     timerRef.current = setInterval(() => {
       s.tick()
       if (!s.viewability.pending()) stopTicking()
     }, TICK_MS)
   }, [stopTicking])
+
+  const reportCard = useCallback((s: FeedSession, card: SellwildListing | string, fraction: number) => {
+    const id = typeof card === 'string' ? card : listingIdOf(card)
+    if (id !== null) {
+      if (fraction > 0) visibleRef.current.set(id, { card, fraction, carried: false })
+      else visibleRef.current.delete(id)
+    }
+    s.reportVisibility(card, fraction)
+  }, [])
+
+  const reportVisibleAgain = useCallback((s: FeedSession) => {
+    visibleRef.current.forEach(({ card, fraction }) => s.reportVisibility(card, fraction))
+    keepTicking()
+  }, [keepTicking])
+
+  // A load succeeded: the last one sends its feedView and the new session
+  // takes over, with the cards of its own that are already on screen.
+  const showSession = useCallback((s: FeedSession) => {
+    stopTicking()
+    sessionRef.current?.finish()
+    sessionRef.current = s
+    const ids = new Set(s.load.listings.map(listingIdOf))
+    // By id, so the new session counts its own listing, not the old load's copy.
+    visibleRef.current.forEach((seen, id) => {
+      if (ids.has(id)) seen.card = id
+      else visibleRef.current.delete(id)
+    })
+    if (inBackgroundRef.current) {
+      s.viewability.setForeground(false)
+      eventQueue.flush()
+    } else {
+      reportVisibleAgain(s)
+    }
+  }, [stopTicking, reportVisibleAgain])
+
+  // By content: a new object with the same settings loads nothing.
+  const remoteKey = useMemo(() => feedRemoteKey(sdkConfig.remote), [sdkConfig.remote])
 
   useEffect(() => {
     let cancelled = false
@@ -128,11 +177,12 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
           if (result.ok) result.session.finish()
           return
         }
+        visibleRef.current.forEach((seen) => { seen.carried = true })
         if (!result.ok) {
           setError(new Error(result.error))
           return
         }
-        sessionRef.current = result.session
+        showSession(result.session)
         setSession(result.session)
         setUid(result.uid)
         setListings(result.listings)
@@ -150,29 +200,41 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
         if (!cancelled) setLoading(false)
       })
 
+    // The last load's cards stay on screen until a new load succeeds, so its
+    // session stays too.
     return () => {
       cancelled = true
-      stopTicking()
-      // The feed leaves the screen (or reloads): this load's feedView goes now.
-      sessionRef.current?.finish()
-      sessionRef.current = null
     }
-  }, [sdkConfig.listingsUrl, sdkConfig.partnerCode, refreshKey, stopTicking, surface])
+  }, [sdkConfig.listingsUrl, sdkConfig.partnerCode, remoteKey, refreshKey, showSession, surface])
 
-  // The app going to the background stops every viewable timer and sends the load's feedView.
+  // The feed leaves the screen: its feedView, and any click still waiting, go now.
+  useEffect(() => () => {
+    stopTicking()
+    sessionRef.current?.finish()
+    sessionRef.current = null
+    eventQueue.flush()
+  }, [stopTicking])
+
+  // The app going to the background stops every viewable timer and sends the
+  // load's feedView at once, with any click still waiting: a tap usually opens
+  // the browser, and the reader may not come back.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       const s = sessionRef.current
-      if (!s) return
       if (state === 'active') {
+        inBackgroundRef.current = false
+        if (!s) return
         s.setForeground(true)
+        reportVisibleAgain(s)
       } else if (state === 'background') {
+        inBackgroundRef.current = true
         stopTicking()
-        s.setForeground(false)
+        s?.setForeground(false)
+        eventQueue.flush()
       }
     })
     return () => sub.remove()
-  }, [stopTicking])
+  }, [stopTicking, reportVisibleAgain])
 
   const onListingTap = useCallback((listing: SellwildListing): string => {
     const s = sessionRef.current
@@ -187,19 +249,28 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
   const reportVisibility = useCallback((listing: SellwildListing | string, visibleFraction: number) => {
     const s = sessionRef.current
     if (!s) return
-    s.reportVisibility(listing, visibleFraction)
+    reportCard(s, listing, visibleFraction)
     keepTicking()
-  }, [keepTicking])
+  }, [keepTicking, reportCard])
 
   const onViewableItemsChanged = useCallback((info: { viewableItems: ViewToken[], changed: ViewToken[] }) => {
     const s = sessionRef.current
     if (!s) return
-    for (const token of info.changed || []) {
-      const item = token.item as SellwildListing | undefined
-      if (item && typeof item === 'object' && item.id != null) s.reportVisibility(item, token.isViewable ? 1 : 0)
+    const changed = info.changed || []
+    const shown = new Set([...info.viewableItems, ...changed].filter((t) => t.isViewable).map((t) => listingIdOf(t.item)))
+    for (const { item, isViewable } of changed) {
+      const id = listingIdOf(item)
+      // With numColumns a whole row changes: a card that moved to another row
+      // is in `changed` twice, and the row it left comes last.
+      if (id !== null && (isViewable || !shown.has(id))) reportCard(s, item as SellwildListing, isViewable ? 1 : 0)
     }
+    // A list mounted again after a load never says the old one's cards left.
+    visibleRef.current.forEach((seen, id) => {
+      if (shown.has(id)) seen.carried = false
+      else if (seen.carried) reportCard(s, id, 0)
+    })
     keepTicking()
-  }, [keepTicking])
+  }, [keepTicking, reportCard])
 
   const cardLook = useCallback((listing: SellwildListing): FeedCardLook => {
     const s = sessionRef.current

@@ -22,6 +22,13 @@ internal data class SellwildFeedTag(
 
         /** A feed with no test: base, control, the file's rv. */
         fun base(rv: String?): SellwildFeedTag = SellwildFeedTag(BASE, CONTROL, rv.orEmpty())
+
+        /** A slices reader who is shown the feed file: under the pub's code when it is one. */
+        fun fallback(pubCode: String): SellwildFeedTag = SellwildFeedTag(
+            SellwildFeedSlices.EXPERIMENT,
+            FALLBACK,
+            swc = if (SellwildFeedSlices.isPubCode(pubCode)) pubCode else "",
+        )
     }
 }
 

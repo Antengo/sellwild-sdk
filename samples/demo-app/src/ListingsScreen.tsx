@@ -7,7 +7,7 @@ import {
 import type {SellwildConfig} from '@sellwild/react-native-sdk';
 import {listingsStatus} from './sampleModel';
 import {SampleId} from './sampleIds';
-import {colors, openListing, ScreenHeader, StatusLine} from './widgets';
+import {colors, openLink, ScreenHeader, StatusLine} from './widgets';
 
 /** How many loads finished this launch: counts each loading -> done. */
 function useFinishedLoads(loading: boolean): number {
@@ -24,11 +24,20 @@ function useFinishedLoads(loading: boolean): number {
 
 /**
  * Listings: useSellwildListings, drawn by the app as its own list of
- * SellwildListingCard. Refresh clears the listings cache and fetches again
- * (the hook's refresh).
+ * SellwildListingCard. Refresh fetches again (the hook's refresh). The hook
+ * gives each tap its link and counts the tap, and counts the cards seen.
  */
 export function ListingsScreen({config}: {config: SellwildConfig}) {
-  const {listings, loading, error, refresh} = useSellwildListings(config);
+  const {
+    listings,
+    loading,
+    error,
+    refresh,
+    onListingTap,
+    onViewableItemsChanged,
+    viewabilityConfig,
+    cardLook,
+  } = useSellwildListings(config);
   const loads = useFinishedLoads(loading);
 
   return (
@@ -58,12 +67,15 @@ export function ListingsScreen({config}: {config: SellwildConfig}) {
         numColumns={2}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.list}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
         renderItem={({item}) => (
           <View testID={SampleId.listingCard} style={styles.cell}>
             <SellwildListingCard
               listing={item}
               config={config}
-              onPress={openListing}
+              place={cardLook(item).place}
+              onPress={listing => openLink(onListingTap(listing))}
             />
           </View>
         )}

@@ -2,9 +2,9 @@ import XCTest
 import UIKit
 @testable import SellwildSDK
 
-/// A local car's counts in the feedView when its cell was made for an earlier
-/// feed load. MOBILE_FEED_ADS_BEFORE_LISTINGS keeps the cells of rows a reload
-/// did not change, so the table does not ask for them again.
+/// A local car's counts in the feedView of the load that shows it: when a
+/// reload mixes the same car in again, and when its cell was made before it
+/// was shown.
 final class SellwildFeedKeptRowsTests: FeedViewTestCase {
 
     /// The feed file, and this hour's car file for Texas with the car `c1`.
@@ -28,6 +28,14 @@ final class SellwildFeedKeptRowsTests: FeedViewTestCase {
         return try feedConfig(lanes.merging(overrides) { $1 }, col1: "LLLLLLL")
     }
 
+    /// The car's card, scrolled to the top.
+    private func scrollToTheCar(_ feed: SellwildFeedView) throws -> UITableViewCell {
+        let row = try XCTUnwrap(feed.rowKeys.firstIndex(of: "listing:c1#1"), "\(feed.rowKeys)")
+        feed.tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
+        feed.tableView.layoutIfNeeded()
+        return try shown(feed, row)
+    }
+
     private func tapTheCar(_ feed: SellwildFeedView) throws {
         feed.handleListingTap(try makeListing("c1", ["url": "https://dealer.example/c1"]))
     }
@@ -43,19 +51,17 @@ final class SellwildFeedKeptRowsTests: FeedViewTestCase {
         return sent.first?["attributes"] as? [String: String] ?? [:]
     }
 
-    func testACarCardKeptThroughAReloadCountsInTheNewLoad() throws {
+    func testACarMixedInAgainByAReloadCountsInTheNewLoad() throws {
         try answerOneCar()
-        let (feed, delegate) = loadedFeed(try carConfig(["MOBILE_FEED_ADS_BEFORE_LISTINGS": true]))
-        let row = try XCTUnwrap(SellwildFeedLayout.keys(feed.rows).firstIndex(of: "listing:c1#1"))
+        let (feed, delegate) = loadedCarFeed(try carConfig(["MOBILE_FEED_ADS_BEFORE_LISTINGS": true]))
         let host = display(feed)
-        feed.tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
-        feed.tableView.layoutIfNeeded()
-        let kept = try shown(feed, row)
+        _ = try scrollToTheCar(feed)
 
         feed.load()
         spin { delegate.calls.filter { $0.hasPrefix("ready") }.count == 2 }
-        feed.tableView.layoutIfNeeded()
-        XCTAssertTrue(try shown(feed, row) === kept, "the row did not change: its cell stays")
+        spin { feed.hasHouseCars }
+        let card = try scrollToTheCar(feed)
+        XCTAssertNotNil(card.window)
 
         spin(timeout: SellwildViewableTracker.duration + 1) { false }
         try tapTheCar(feed)
@@ -71,7 +77,7 @@ final class SellwildFeedKeptRowsTests: FeedViewTestCase {
     func testACellMadeEarlierCountsWhenItIsShown() throws {
         try answerOneCar()
         // Not on screen: the table has asked for no cell of this load.
-        let (feed, _) = loadedFeed(try carConfig())
+        let (feed, _) = loadedCarFeed(try carConfig())
         for row in 0...feed.rows.count {
             feed.tableView(feed.tableView, willDisplay: UITableViewCell(), forRowAt: IndexPath(row: row, section: 0))
         }

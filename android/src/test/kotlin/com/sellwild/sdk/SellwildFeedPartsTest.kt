@@ -212,6 +212,12 @@ class SellwildFeedPartsTest {
         assertEquals("reset", (broken as SellwildFetch.Network).error?.message)
     }
 
+    @Test
+    fun `a body too big for memory (an Error) is a network miss, not a crash`() {
+        val tooBig = HttpStub.install { throw OutOfMemoryError("Failed to allocate") }.use { get() }
+        assertTrue((tooBig as SellwildFetch.Network).error is OutOfMemoryError)
+    }
+
     private fun get(): SellwildFetch =
         runBlocking {
             SellwildHttpFetcher.on(

@@ -35,7 +35,7 @@ import kotlin.random.Random
 object SellwildLocalizedListings {
 
     /** A fully-resolved localized-listings integration (config validated). */
-    data class Integration(
+    data class Integration @JvmOverloads constructor(
         /** Optional label for the source, e.g. "sports". */
         val source: String?,
         /** Cache base URL (required). */
@@ -52,7 +52,17 @@ object SellwildLocalizedListings {
          * config.
          */
         val slices: Int? = null,
-    )
+    ) {
+        /** The `copy` of 1.15 and older, for code already built against it. */
+        @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+        fun copy(
+            source: String? = this.source,
+            baseUrl: String = this.baseUrl,
+            urlTemplate: String = this.urlTemplate,
+            frequency: Int = this.frequency,
+            forceState: String? = this.forceState,
+        ): Integration = Integration(source, baseUrl, urlTemplate, frequency, forceState, slices)
+    }
 
     /**
      * Resolve the active integration: local `config.localizedListings` wins

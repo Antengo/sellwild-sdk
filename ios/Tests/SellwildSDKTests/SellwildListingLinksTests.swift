@@ -44,8 +44,12 @@ final class SellwildListingLinksTests: XCTestCase {
         XCTAssertEqual(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil,
                                                        rules: rules).url,
                        "https://dealer.example/x?tag=examplepub")
-        XCTAssertTrue(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil).url
-            .hasPrefix("https://sellwild.com/product/23"), "no dealer rule: the remote_url is not opened")
+        XCTAssertEqual(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil).url,
+                       "https://dealer.example/x", "no rules at all: as it is, as before there were rules")
+        let shopOnly = SellwildLinkRules(dealer: nil, shop: rules.shop)
+        XCTAssertTrue(SellwildListingLinks.listingUrl(dealer, tag: nil, partnerCode: "examplepub", bhTag: nil,
+                                                      rules: shopOnly).url.hasPrefix("https://sellwild.com/product/23"),
+                      "rules, but no dealer rule: the remote_url is not opened")
         let empty = try makeListing("26", ["dataSourceId": "31", "remote_url": ""])
         XCTAssertTrue(SellwildListingLinks.listingUrl(empty, tag: nil, partnerCode: "examplepub", bhTag: nil,
                                                       rules: rules).url.hasPrefix("https://sellwild.com/product/26"))

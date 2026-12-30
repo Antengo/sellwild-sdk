@@ -261,9 +261,9 @@ import { FlatList, Linking, Text } from 'react-native';
 import { SellwildListingCard, useSellwildListings, type SellwildConfig } from '@sellwild/react-native-sdk';
 
 function Listings({ config }: { config: SellwildConfig }) {
-  const { listings, loading, error, refresh } = useSellwildListings(config);
+  const { listings, loading, error, refresh, onListingTap } = useSellwildListings(config);
 
-  if (error) return <Text>Couldn't load listings.</Text>;
+  if (error && listings.length === 0) return <Text>Couldn't load listings.</Text>;
 
   return (
     <FlatList
@@ -275,7 +275,7 @@ function Listings({ config }: { config: SellwildConfig }) {
         <SellwildListingCard
           listing={item}
           config={config}
-          onPress={(listing) => Linking.openURL(listing.url)}
+          onPress={(listing) => Linking.openURL(onListingTap(listing))}
         />
       )}
     />
@@ -283,28 +283,33 @@ function Listings({ config }: { config: SellwildConfig }) {
 }
 ```
 
+`onListingTap` is not in 1.15.0. There, open `listing.url` when the listing has one, else `https://sellwild.com/product/${listing.id}`.
+
 `useSellwildListings(config)` returns:
 
 | Field | Type | Description |
 |---|---|---|
 | `listings` | `SellwildListing[]` | The listings. |
 | `loading` | `boolean` | `true` while a request is running. |
-| `error` | `Error \| null` | The last error, if any. |
+| `error` | `Error \| null` | Why the last load failed, or `null`. After a failed refresh the earlier listings stay. |
 | `refresh` | `() => void` | Fetches the listings again from the network. |
 | `config` | `Record<string, unknown>` | Display settings returned with the listings. |
 
-Versions after 1.12.1 add these, so your list opens and counts listings as the feed does:
+Versions after 1.15.0 add these, so your list opens and counts listings as the feed does:
 
 | Field | Type | Description |
 |---|---|---|
-| `onListingTap` | `(listing) => string` | Call it on every tap. It counts the tap and returns the URL to open. |
+| `onListingTap` | `(listing) => string` | Call it on every tap. It counts the tap and returns the URL to open. Some listings have no `url` of their own, so open this one. |
 | `urlFor` | `(listing) => string` | The same URL, without counting a tap. |
 | `onViewableItemsChanged`, `viewabilityConfig` | | Pass both to a `FlatList` of listings to count the cards that were seen. |
-| `reportVisibility` | `(listing, visibleFraction) => void` | For other lists: how much of a card is on screen, 0 to 1. |
+| `reportVisibility` | `(listing, visibleFraction) => void` | For other lists: how much of a card is on screen, 0 to 1. Report 0 when it leaves the screen, also when your app hides the list, for example while `loading`. |
 | `cardLook` | `(listing) => { carLook, place }` | Pass `place` to `<SellwildListingCard place={...}>` to show where a local car is. |
-| `uid` | `string \| null` | The anonymous reader ID the listings were loaded for. |
+| `uid` | `string \| null` | The random install ID the listings were loaded for. |
+| `session` | `FeedSession \| null` | The loaded feed itself, for advanced use. |
 
-They also take a second argument: `useSellwildListings(config, { storage: AsyncStorage })` keeps the reader's place in the listings between app launches. `storage` is anything with `getItem` and `setItem`; without it the place lasts until the app closes.
+They also take a second argument: `useSellwildListings(config, { storage: AsyncStorage })` keeps the install ID and the reader's place in the listings between app launches. `storage` is anything with `getItem` and `setItem`; without it both last until the app closes. See [Privacy](/guide/privacy#what-the-sdk-stores-on-the-device).
+
+The hook loads again when you call `refresh`, and when a new `config` changes the listings URL, the partner code or the listing settings Sellwild manages. Until the new listings arrive, the old ones stay on screen and their taps still count.
 
 ```tsx
 const feed = useSellwildListings(config, { storage: AsyncStorage });
@@ -325,7 +330,7 @@ const feed = useSellwildListings(config, { storage: AsyncStorage });
 />
 ```
 
-`<SellwildListingCard>` props: `listing` and `config` (required), `onPress?: (listing) => void`, `style?: ViewStyle`. The card does nothing on tap unless you pass `onPress`.
+`<SellwildListingCard>` props: `listing` and `config` (required), `onPress?: (listing) => void`, `style?: ViewStyle`, and after 1.15.0 `place?: string`. The card does nothing on tap unless you pass `onPress`.
 
 ## Audience signals
 

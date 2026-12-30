@@ -2116,7 +2116,7 @@
     "clients": [
       "android"
     ],
-    "description": "Reading the OS record of how earlier processes ended (ApplicationExitInfo) threw, so their crashes, ANRs and low-memory kills are not reported."
+    "description": "Reading the OS record of how earlier processes ended (ApplicationExitInfo) threw, so their crashes and ANRs are not reported."
   },
   {
     "code": "sdk.hang.timeout",
@@ -2130,18 +2130,6 @@
       "android"
     ],
     "description": "The main thread hung (iOS hang, Android ANR) with a Sellwild SDK frame on its stack, as the OS reported it on the next launch."
-  },
-  {
-    "code": "sdk.memory.killed",
-    "area": "sdk",
-    "operation": "memory",
-    "reason": "killed",
-    "component": "sdk",
-    "severity": "error",
-    "clients": [
-      "android"
-    ],
-    "description": "The OS ended the previous process for low memory while the Sellwild SDK was in it (ApplicationExitInfo LOW_MEMORY)."
   },
   {
     "code": "sdk.memory.warning",

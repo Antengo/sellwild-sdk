@@ -28,6 +28,43 @@ internal class SellwildLocalTags {
     @Synchronized fun of(listing: SellwildListing): SellwildLocalTag? = tags[listing]
 }
 
+/** The feed's own listings (or its slices'), and the local files that go between them, in order. */
+internal class SellwildFeedMix(
+    private val base: List<SellwildListing>,
+    private val locals: List<Local> = emptyList(),
+) {
+    /** One local file's listings, in at every [everyN]th place. */
+    class Local(val listings: List<SellwildListing>, val everyN: Int)
+
+    /**
+     * The whole feed with [kept], the listings the reader has already seen, first and as they
+     * are, and the ones of ids [last] at the end.
+     */
+    fun after(kept: List<SellwildListing>, last: Set<String> = emptySet()): List<SellwildListing> {
+        val ids = kept.mapNotNullTo(HashSet()) { SellwildFeedLoader.idOf(it) }
+        val rest = base.filter { l -> SellwildFeedLoader.idOf(l) !in ids && kept.none { it === l } }
+        val (late, soon) = rest.partition { SellwildFeedLoader.idOf(it) in last }
+        return locals.fold(kept + soon + late) { feed, local ->
+            SellwildLocalFeeds.insertEveryNth(feed, local.listings, local.everyN, kept.size, SellwildFeedLoader::idOf)
+        }
+    }
+}
+
+/** What a load draws before all of it is in (spec 8.3). Each call returns when the view has drawn it. */
+internal interface SellwildFeedDraws {
+    /** The main feed has no listing so far: the ad rows can go up alone. */
+    suspend fun adsAlone()
+
+    /** The main feed is in, its local files are not: [feed] has the listings without them. */
+    suspend fun feed(feed: SellwildFeedLoad)
+
+    /** Draws nothing: the caller waits for the whole load. */
+    object None : SellwildFeedDraws {
+        override suspend fun adsAlone() = Unit
+        override suspend fun feed(feed: SellwildFeedLoad) = Unit
+    }
+}
+
 /** One feed load's result: the listings in order, and what the view needs to count and tag them. */
 @Suppress("LongParameterList") // a plain result holder, one field per thing the view reads
 internal class SellwildFeedLoad(
@@ -44,7 +81,25 @@ internal class SellwildFeedLoad(
     val hasCarLanes: Boolean,
     /** The extra car files for house cards, fetched on first call; null with no lane on. */
     val moreCars: (suspend () -> List<SellwildListing>)?,
+    private val mix: SellwildFeedMix = SellwildFeedMix(listings),
 ) {
+    /**
+     * This load under [kept], the listings of the main feed the reader has already seen (spec
+     * 8.3): they stay first, and are the feed's own even when a slice has them too. So are the
+     * [inHouseCards], which go last: a row shows one only when there is nothing else to show.
+     */
+    fun keeping(kept: List<SellwildListing>, inHouseCards: List<SellwildListing> = emptyList()) = SellwildFeedLoad(
+        listings = mix.after(kept, inHouseCards.mapNotNullTo(HashSet()) { SellwildFeedLoader.idOf(it) }),
+        feedUrl = feedUrl,
+        tag = tag,
+        localTags = localTags,
+        sliceOfListing = sliceOfListing - (kept + inHouseCards).map { it.id }.toSet(),
+        sliceReads = sliceReads,
+        hasCarLanes = hasCarLanes,
+        moreCars = moreCars,
+        mix = mix,
+    )
+
     fun localTagOf(listing: SellwildListing): SellwildLocalTag? = localTags.of(listing)
 
     fun sliceOf(listing: SellwildListing): String? = listing.id.takeIf { it.isNotEmpty() }?.let { sliceOfListing[it] }
@@ -94,10 +149,21 @@ internal class SellwildFeedLoader(
 
     private val sliceReads = HashMap<SellwildLocalKind, String>()
 
+    /** The load's main car file, on its way, and the house cards' extra ones. */
+    private class Cars(val main: Deferred<LocalFile>, val side: CarSide)
+
+    /**
+     * One feed load. [draws] gets what can go on screen before the end: the ads alone when the
+     * main feed is late or empty, and its listings while the local files are still on their way.
+     * With no local file to wait for the result is all there is to draw.
+     */
     @Suppress("CyclomaticComplexMethod", "LongMethod") // the web's load order, step by step (spec 2-4)
-    suspend fun load(config: SellwildConfig): Result<SellwildFeedLoad> {
+    suspend fun load(
+        config: SellwildConfig,
+        draws: SellwildFeedDraws = SellwildFeedDraws.None,
+    ): Result<SellwildFeedLoad> {
         val url = config.effectiveListingsUrl
-        val primary = SellwildAPIClient.fetchPrimaryListings(fetcher, url, onPrimaryHeaders, delayMs)
+        val primary = SellwildAPIClient.fetchPrimaryListings(fetcher, url, onPrimaryHeaders, delayMs, draws::adsAlone)
             .getOrElse { return Result.failure(it) }
         val remote = config.remoteJson
         val code = config.partnerCode
@@ -120,35 +186,60 @@ internal class SellwildFeedLoader(
             val carSide = if (cars != null && carsState != null) carSide(cars, carsState) else null
             // No async inside a stdlib lambda here or below: Android lint's compose detector
             // cannot read the stdlib's metadata there and fails the lint run.
-            val carsMain = if (carSide != null) async { carSide.first() } else null
+            val carFiles = if (carSide != null) Cars(async { carSide.first() }, carSide) else null
             val carsEveryN = if (cars != null) everyNth(cars.frequency) else 0
-
-            val sliced = if (slices != null) slices.await() else SliceResult(primary.listings, baseTag, emptyMap())
-            var listings = sliced.listings
-            if (sports != null) {
-                val ip = sports.await()
-                tags.tag(ip.list, SellwildLocalKind.LOCAL, ip.arm)
-                ip.list?.let { listings = SellwildLocalFeeds.insertShuffled(listings, it, localEveryN, rng, ::idOf) }
-            }
-            if (carsMain != null) {
-                val c = carsMain.await()
-                tags.tag(c.list, SellwildLocalKind.CARS, c.arm)
-                c.list?.let { listings = SellwildLocalFeeds.insertEveryNth(listings, it, carsEveryN, ::idOf) }
-            }
-            val more: (suspend () -> List<SellwildListing>)? = carSide?.let { side ->
+            val more: (suspend () -> List<SellwildListing>)? = carFiles?.let { files ->
                 suspend {
-                    val files = side.more()
+                    // The main file picks the slices; the extra ones are the next after its own.
+                    files.main.await()
+                    val extra = files.side.more()
                     val out = ArrayList<SellwildListing>()
-                    for (f in files) {
+                    for (f in extra) {
                         tags.tag(f.list, SellwildLocalKind.CARS, f.arm)
                         f.list?.let { out.addAll(it) }
                     }
                     out
                 }
             }
+
+            // Every fetch is on its way: draw what there is, then wait for them (spec 8.3).
+            if (slices != null || sports != null || carFiles != null) {
+                if (primary.listings.isEmpty()) {
+                    draws.adsAlone()
+                } else {
+                    // A slices reader sees the feed file for now, which is the fallback.
+                    val tag = if (slicesOn) SellwildFeedTag.fallback(code) else baseTag
+                    draws.feed(
+                        SellwildFeedLoad(
+                            listings = primary.listings,
+                            feedUrl = url,
+                            tag = tag,
+                            localTags = tags,
+                            sliceOfListing = emptyMap(),
+                            sliceReads = emptyMap(),
+                            hasCarLanes = cars != null,
+                            moreCars = more,
+                        ),
+                    )
+                }
+            }
+
+            val sliced = if (slices != null) slices.await() else SliceResult(primary.listings, baseTag, emptyMap())
+            val locals = ArrayList<SellwildFeedMix.Local>()
+            if (sports != null) {
+                val ip = sports.await()
+                tags.tag(ip.list, SellwildLocalKind.LOCAL, ip.arm)
+                ip.list?.let { locals += SellwildFeedMix.Local(SellwildLocalFeeds.shuffle(it, rng), localEveryN) }
+            }
+            if (carFiles != null) {
+                val c = carFiles.main.await()
+                tags.tag(c.list, SellwildLocalKind.CARS, c.arm)
+                c.list?.let { locals += SellwildFeedMix.Local(it, carsEveryN) }
+            }
+            val mix = SellwildFeedMix(sliced.listings, locals)
             Result.success(
                 SellwildFeedLoad(
-                    listings = listings,
+                    listings = mix.after(emptyList()),
                     feedUrl = url,
                     tag = sliced.tag,
                     localTags = tags,
@@ -156,6 +247,7 @@ internal class SellwildFeedLoader(
                     sliceReads = synchronized(sliceReads) { HashMap(sliceReads) },
                     hasCarLanes = cars != null,
                     moreCars = more,
+                    mix = mix,
                 ),
             )
         }
@@ -181,7 +273,6 @@ internal class SellwildFeedLoader(
         pubCode: String,
         count: Int,
     ): SliceResult {
-        val validCode = SellwildFeedSlices.isPubCode(pubCode)
         fun fallback(url: String, reason: String, ms: Long?, error: Throwable? = null): SliceResult {
             logFeedWarning(
                 SellwildFailureCode.FEED_SLICE_MISSING,
@@ -190,17 +281,10 @@ internal class SellwildFeedLoader(
                 mapOf("reason" to reason, "file" to SellwildFeedSlices.urlFileName(url), "ms" to ms),
                 error = error,
             )
-            val tag =
-                SellwildFeedTag(
-                    SellwildFeedSlices.EXPERIMENT,
-                    SellwildFeedTag.FALLBACK,
-                    "",
-                    if (validCode) pubCode else ""
-                )
-            return SliceResult(control, tag, emptyMap())
+            return SliceResult(control, SellwildFeedTag.fallback(pubCode), emptyMap())
         }
         return try {
-            if (!validCode) return fallback(feedUrl, "no-code", null)
+            if (!SellwildFeedSlices.isPubCode(pubCode)) return fallback(feedUrl, "no-code", null)
             val mUrl = SellwildFeedSlices.manifestUrl(feedUrl, pubCode)
             var start = nowMs()
             val manifest = when (val m = fetcher.fetch(mUrl, SellwildFeedSlices.FETCH_MS, false)) {

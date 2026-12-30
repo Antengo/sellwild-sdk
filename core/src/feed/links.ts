@@ -5,7 +5,7 @@
 
 import type { FailureCode } from '../failures'
 import { feedTag } from './hash'
-import { NO_LINK_RULES, dataSourceOf, matchesHosts, type DealerLinkRule, type LinkRules } from './link-rules'
+import { NO_LINK_RULES, dataSourceOf, matchesHosts, type LinkRules } from './link-rules'
 import { FEED_BASE, FEED_CONTROL, type FeedArmTag } from './slices'
 
 export const PRODUCT_URL = 'https://sellwild.com/product'
@@ -16,6 +16,8 @@ const SELLWILD_LINK = /^https:\/\/(www\.)?sellwild\.com(?=[/?#]|$)/i
 const SELLWILD_HOST = /(^|\.)sellwild\.com$/i
 const DEALER_TAG = /^[a-z0-9_-]{1,40}$/i
 const SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
+/** The data source whose listings open their `remote_url` when the app config has no link rules, as before there were rules. */
+const DEALER_SOURCE = '31'
 const HTTP_URL = /^(https?):\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/i
 
 /** What a listing link needs. */
@@ -83,7 +85,8 @@ export function armQuery (tag: Partial<FeedArmTag> | null | undefined): string {
  * 3. else the sellwild.com product page with the partner and `sw=` (and the
  *    shop's product query for a shop data source listing).
  * A link that is not http(s) is refused: the product page instead, and a
- * `listings.item_url.invalid` failure. With no rules, links open as they are.
+ * `listings.item_url.invalid` failure. With no rules at all, links open as
+ * they are, data source 31's `remote_url` too, as every SDK did before rules.
  */
 export function listingUrl (
   listing: ListingLinkInput,
@@ -98,12 +101,15 @@ export function listingUrl (
   return { url: product.url, failures: [{ code: INVALID_LINK, message: 'listing url refused: not an http(s) link' }] }
 }
 
-/** The dealer rule when `listing` is of its data source and has a `remote_url` to open; else null. */
-function dealerRemote (listing: ListingLinkInput, rules: LinkRules): { rule: DealerLinkRule, url: string } | null {
-  const rule = rules.dealer
-  const remote = typeof listing.remote_url === 'string' ? listing.remote_url : ''
-  if (!rule || !remote || dataSourceOf(listing.dataSourceId) !== rule.dataSource) return null
-  return { rule, url: remote }
+/**
+ * The `remote_url` a listing with no url of its own opens, or null. The
+ * dealer rule names the data source that has one; with no rules at all it is
+ * DEALER_SOURCE.
+ */
+function dealerRemote (listing: ListingLinkInput, { dealer, shop }: LinkRules): string | null {
+  const source = dealer ? dealer.dataSource : shop ? null : DEALER_SOURCE
+  if (source === null || dataSourceOf(listing.dataSourceId) !== source) return null
+  return typeof listing.remote_url === 'string' && listing.remote_url ? listing.remote_url : null
 }
 
 function resolve (
@@ -124,10 +130,7 @@ function resolve (
     return { url: tagged, failures: [] }
   }
   const remote = dealerRemote(listing, rules)
-  if (remote) {
-    const { rule, url: link } = remote
-    return { url: matchesHosts(link, rule.hosts) ? dealerTaggedUrl(link, partnerCode, rule.tagParam) : link, failures: [] }
-  }
+  if (remote) return { url: dealer && matchesHosts(remote, dealer.hosts) ? dealerTaggedUrl(remote, partnerCode, dealer.tagParam) : remote, failures: [] }
   const productQuery = shop && dataSourceOf(listing.dataSourceId) === shop.dataSource ? shop.productQuery : ''
   return { url: `${PRODUCT_URL}/${listing.id}?p=${partnerCode}&utm_source=${partnerCode}${armQuery(tag)}${productQuery}`, failures: [] }
 }

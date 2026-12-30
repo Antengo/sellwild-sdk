@@ -175,8 +175,11 @@ final class SellwildFeedStateTests: XCTestCase {
         XCTAssertEqual(SellwildViewableTracker.visibleRatio(card: below, visible: visible), 0)
         XCTAssertEqual(SellwildViewableTracker.visibleRatio(card: .zero, visible: visible), 0)
     }
+}
 
-    // MARK: Events
+// MARK: Events
+
+extension SellwildFeedStateTests {
 
     private func exposureLoad(tag: SellwildFeedTag, origins: [String: SellwildListingOrigin] = [:],
                               reads: [SellwildLocalKind: String] = [:],
@@ -229,6 +232,66 @@ final class SellwildFeedStateTests: XCTestCase {
         ])
         XCTAssertNil(exposure.takeFeedView(), "at most once")
         XCTAssertTrue(exposure.feedViewSent)
+    }
+
+    /// A pf_cr or pf_lr alone is not a reader's doing: a reader who only
+    /// leaves keeps the feedView for when they come back.
+    func testOnlyACardSeenOrALocalTapCountsAsTheReadersDoing() {
+        let origins = ["c1": SellwildListingOrigin.local(.cars, "car-1")]
+        let load = exposureLoad(tag: .base(rv: "d0"), origins: origins, reads: [.cars: "ok"])
+        let tapped = SellwildFeedExposure(load: load)
+        tapped.notePainted("c1")
+        XCTAssertFalse(tapped.hasCounts, "drawn and read, not seen")
+        tapped.noteClick("c1", url: "https://dealer.example/x")
+        XCTAssertTrue(tapped.hasCounts)
+
+        let seen = SellwildFeedExposure(load: load)
+        seen.noteViewable("1")
+        XCTAssertTrue(seen.hasCounts)
+    }
+
+    func testWhatWasCountedBeforeTheLocalFilesCameStaysInTheOneFeedView() {
+        let exposure = SellwildFeedExposure(load: exposureLoad(tag: .base(rv: "d0")))
+        exposure.noteViewable("1")
+        exposure.noteClick("1", url: "https://sellwild.com/product/1")
+        let origins = ["c1": SellwildListingOrigin.local(.cars, "car-1")]
+        exposure.mixed(exposureLoad(tag: .base(rv: "d0"), origins: origins, reads: [.cars: "ok"]))
+        exposure.notePainted("c1")
+        exposure.noteViewable("c1")
+        XCTAssertEqual(exposure.takeFeedView(), [
+            "pf_fx": "base", "pf_fr": "control", "pf_fv": "d0", "pf_fc": "examplepub", "pf_fk": "1", "pf_fo": "0",
+            "pf_cf": "car-1", "pf_cs": "1", "pf_ck": "0", "pf_co": "0", "pf_cr": "ok"
+        ])
+    }
+
+    func testAFeedViewNamesTheSlicesOnceOneOfTheirCardsWasSeenOrTapped() {
+        let fallback = SellwildFeedTag(swx: "slices", swr: "fallback", swv: "", swc: "examplepub")
+        let slices = SellwildFeedTag(swx: "slices", swr: "s-a1", swv: "r12", swc: "examplepub")
+        let mixed = exposureLoad(tag: slices, origins: ["a": .slice("s-a1"), "c1": .local(.cars, "car-1")])
+        func exposure() -> SellwildFeedExposure {
+            let exposure = SellwildFeedExposure(load: exposureLoad(tag: fallback))
+            exposure.noteViewable("1")
+            exposure.mixed(mixed)
+            return exposure
+        }
+
+        let seen = exposure()
+        seen.noteViewable("c1")
+        seen.noteClick("1", url: "https://sellwild.com/product/1")
+        XCTAssertEqual(seen.tag(of: "1"), fallback)
+        XCTAssertEqual(seen.tag(of: "c1"), fallback, "a car names the feed seen so far")
+        XCTAssertEqual(seen.tag(of: "a"), slices)
+        XCTAssertEqual(seen.fields["pf_fr"], "fallback", "no slice card was seen")
+        seen.noteViewable("a")
+        XCTAssertEqual(seen.tag(of: "1"), fallback, "still the feed file's card")
+        XCTAssertEqual(seen.tag(of: "c1"), slices)
+        XCTAssertEqual(seen.fields["pf_fr"], "s-a1")
+        XCTAssertEqual(seen.fields["pf_fv"], "r12")
+        XCTAssertEqual(seen.fields["pf_fk"], "1", "one feedView: what was counted stays")
+
+        let tapped = exposure()
+        tapped.noteClick("a", url: "https://sellwild.com/product/a")
+        XCTAssertEqual(tapped.fields["pf_fr"], "s-a1")
     }
 
     func testSliceReaderFieldsCarryThePubCodeAndMoveTheStep() {

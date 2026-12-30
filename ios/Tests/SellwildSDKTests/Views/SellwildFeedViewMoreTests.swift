@@ -76,6 +76,14 @@ class FeedViewTestCase: ViewTestCase {
 
     static var delegateKey: UInt8 = 0
 
+    /// `loadedFeed` for a feed with a car lane, once its cars have answered
+    /// and are mixed in (they come after `ready`, spec section 8.3).
+    func loadedCarFeed(_ config: SellwildConfig) -> (SellwildFeedView, FeedDelegateRecorder) {
+        let (feed, delegate) = loadedFeed(config)
+        spin { feed.hasHouseCars }
+        return (feed, delegate)
+    }
+
     func cell(_ feed: SellwildFeedView, _ row: Int) -> UITableViewCell {
         feed.tableView(feed.tableView, cellForRowAt: IndexPath(row: row, section: 0))
     }

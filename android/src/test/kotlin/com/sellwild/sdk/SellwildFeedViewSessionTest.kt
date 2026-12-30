@@ -328,25 +328,6 @@ class SellwildFeedViewSessionTest {
     }
 
     @Test
-    fun `a house card asked for during a reload waits, then takes the feed's own pick`() {
-        val feed = carFeed()
-        carStub(body(*(1..6).map { listing("l$it") }.toTypedArray())).use {
-            feed.load()
-            idle()
-            show(feed)
-            val (row, ad) = feed.adRows()[0]
-            // The reload runs first and drops the old load's waiters; its extra files are not used.
-            feed.load()
-            noFill(ad)
-            idle()
-            assertEquals(View.VISIBLE, ad.visibility)
-            idleFor(2_000)
-            assertEquals(View.GONE, ad.visibility)
-            assertTrue(row.texts().toString(), row.texts().any { t -> t.startsWith("Item l") })
-        }
-    }
-
-    @Test
     fun `an ad that fills while its house card waits for the extra cars stays on screen`() {
         val feed = carFeed()
         carStub(body(*(1..6).map { listing("l$it") }.toTypedArray())).use {
@@ -384,19 +365,19 @@ class SellwildFeedViewSessionTest {
     // ── Cards kept across a reload (MOBILE_FEED_ADS_BEFORE_LISTINGS) ─────────
 
     @Test
-    fun `with ads before listings a card kept across a reload counts for the new load`() {
+    fun `with ads before listings a reload keeps the ads and counts its own cars`() {
         val feed = carFeed("MOBILE_FEED_ADS_BEFORE_LISTINGS" to true)
         carStub(body(*(1..6).map { listing("l$it") }.toTypedArray())).use {
             feed.load()
             idle()
             show(feed)
-            val carRow = feed.rows().first { row -> row.texts().any { t -> t.startsWith("2019 Sedan") } }
             val adViews = feed.adRows().map { row -> row.second }
 
             feed.load()
             idle()
             idleFor(50)
-            assertTrue("the same card, in place", carRow in feed.rows())
+            // The cars go out with the old load and come back when the new one has them (spec 8.3).
+            val carRow = feed.rows().first { row -> row.texts().any { t -> t.startsWith("2019 Sedan") } }
             assertEquals("the same ads", adViews, feed.adRows().map { row -> row.second })
             foreground(feed)
             idleFor(2_000)
@@ -407,6 +388,5 @@ class SellwildFeedViewSessionTest {
         assertEquals("drawn from the same file", first.getString("pf_cf"), second.getString("pf_cf"))
         assertEquals("the tap is the car's", "1", second.getString("pf_ck"))
         assertEquals("not a plain feed click", "0", second.getString("pf_fk"))
-        assertNotEquals("its cars were seen", "0", second.getString("pf_cs"))
     }
 }

@@ -152,10 +152,17 @@ class SellwildLocalFeedsTest {
     }
 
     @Test
-    fun `insertShuffled shuffles with the rng, then inserts each once`() {
+    fun `shuffle follows the rng`() {
         assertEquals(listOf("b", "c", "a"), feeds.shuffle(listOf("a", "b", "c")) { 0.0 })
-        val out = feeds.insertShuffled(listOf("1", "2", "3", "4"), listOf("a", "b"), 2, { 0.0 }) { it }
-        assertEquals(listOf("1", "b", "2", "a", "3", "4"), out)
+    }
+
+    @Test
+    fun `insertEveryNth keeps the first listings and goes on counting places after them`() {
+        val feed = listOf("1", "2", "3", "4", "5")
+        fun mixed(kept: Int) = feeds.insertEveryNth(feed, listOf("a", "2", "b", "c"), 2, kept) { it }
+        assertEquals(listOf("1", "a", "2", "b", "3", "c", "4", "5"), mixed(0))
+        assertEquals(listOf("1", "2", "3", "a", "4", "b", "5"), mixed(3))
+        assertEquals(feed, mixed(5))
     }
 
     @Test

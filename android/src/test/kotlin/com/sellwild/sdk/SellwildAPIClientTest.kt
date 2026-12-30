@@ -344,30 +344,30 @@ class SellwildAPIClientTest {
         assertEquals(
             "with no link rules a shop link opens as it is, with the tag setting",
             "https://$shopHost/products/ncaa-tee?utm_source=sellwild&tag=sw-bh",
-            localized.tapUrl("examplepub", "sw-bh", reader),
+            localized.tapUrl("examplepub", "sw-bh", reader, null),
         )
         assertEquals(
             "https://go.example/item1?tag=example-20",
-            bargain.tapUrl("examplepub", readerId = reader),
+            bargain.tapUrl("examplepub", readerId = reader, remoteJson = null),
         )
         assertEquals("$dealerTagged&tag=examplepub", remote.tapUrl("examplepub", "", reader, rules))
         assertEquals(
-            "with no dealer rule remote_url is not opened",
-            "https://sellwild.com/product/100000028?p=examplepub&utm_source=examplepub&sw=$baseTag&sw_wuid=$reader",
-            remote.tapUrl("examplepub", "", reader),
+            "with no link rules remote_url opens as it is",
+            remoteUrl,
+            remote.tapUrl("examplepub", ""),
         )
         assertEquals(
             "https://sellwild.com/product/100000028?p=a b&utm_source=a b&sw=$baseTag&sw_wuid=$reader",
-            product.tapUrl("a b", readerId = reader),
+            product.tapUrl("a b", readerId = reader, remoteJson = null),
         )
         assertEquals(
             "https://sellwild.com/product/100000028?p=sellwild&utm_source=sellwild&sw=$baseTag&sw_wuid=$reader",
-            product.tapUrl(null, readerId = reader),
+            product.tapUrl(null, readerId = reader, remoteJson = null),
         )
-        assertNull(product.copy(id = "").tapUrl("examplepub", readerId = reader))
+        assertNull(product.copy(id = "").tapUrl("examplepub", readerId = reader, remoteJson = null))
         assertEquals(
             "https://sellwild.com/product/100000028?p=sellwild&utm_source=sellwild&sw=$baseTag&sw_wuid=$reader",
-            product.copy(url = "").tapUrl("", readerId = reader),
+            product.copy(url = "").tapUrl("", readerId = reader, remoteJson = null),
         )
     }
 
@@ -380,20 +380,21 @@ class SellwildAPIClientTest {
         assertEquals(
             "the product page fallback gets the id",
             "https://sellwild.com/product/100000028?p=examplepub&utm_source=examplepub&sw=$baseTag&sw_wuid=$reader",
-            product.tapUrl("examplepub", readerId = reader),
+            product.tapUrl("examplepub", readerId = reader, remoteJson = null),
         )
         assertEquals(
             "a www.sellwild.com direct url gets it, the tag still set",
             "https://www.sellwild.com/product/7?x=1&tag=bh&sw_wuid=$reader",
-            product.copy(url = "https://www.sellwild.com/product/7?x=1").tapUrl("p", "bh", reader),
+            product.copy(url = "https://www.sellwild.com/product/7?x=1").tapUrl("p", "bh", reader, null),
         )
         assertEquals(
             "an old sw_wuid is replaced and the fragment kept",
             "https://sellwild.com/product/7?a=1&b=2&sw_wuid=$reader#photos",
             product.copy(url = "https://sellwild.com/product/7?a=1&sw_wuid=old&b=2#photos")
-                .tapUrl("p", readerId = reader),
+                .tapUrl("p", readerId = reader, remoteJson = null),
         )
-        assertEquals("https://go.example/item1?tag=example-20", bargain.tapUrl("p", readerId = reader))
+        val bargainUrl = bargain.tapUrl("p", readerId = reader, remoteJson = null)
+        assertEquals("https://go.example/item1?tag=example-20", bargainUrl)
         val rules = ExampleLinkRules.remote(dealerHosts = listOf(ExampleLinkRules.hostOf(remote.remoteUrl!!)))
         assertEquals(
             "a dealer link is not on sellwild.com: no reader id",
@@ -401,8 +402,8 @@ class SellwildAPIClientTest {
             remote.tapUrl("p", readerId = reader, remoteJson = rules),
         )
         val noId = "https://sellwild.com/product/100000028?p=p&utm_source=p&sw=$baseTag"
-        assertEquals(noId, product.tapUrl("p", readerId = ""))
-        assertEquals(noId, product.tapUrl("p", readerId = null))
+        assertEquals(noId, product.tapUrl("p", readerId = "", remoteJson = null))
+        assertEquals(noId, product.tapUrl("p", readerId = null, remoteJson = null))
     }
 
     @Test

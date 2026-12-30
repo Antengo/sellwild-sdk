@@ -66,8 +66,62 @@ data class SellwildListing(
      * A place as "City, ST" (`locationText` on local car and slice files).
      * Feed cards show it on the price line for local cars.
      */
-    val locationText: String? = null,
+    val locationText: String?,
 ) {
+    /**
+     * A listing with no [locationText]: the constructor of 1.15 and older, kept so that
+     * Java callers still compile and apps built against those versions still run.
+     */
+    @Suppress("LongParameterList") // one per field, as they were
+    constructor(
+        id: String,
+        status: String,
+        title: String,
+        text: String? = null,
+        url: String? = null,
+        categoryId: String? = null,
+        currency: String? = null,
+        price: String? = null,
+        strikePrice: String? = null,
+        hasPhoto: Boolean = false,
+        photos: List<SellwildPhoto> = emptyList(),
+        createdDate: String? = null,
+        shippable: String? = null,
+        dataSourceId: String? = null,
+        user: SellwildUser? = null,
+        distance: Double? = null,
+        remoteUrl: String? = null,
+    ) : this(
+        id, status, title, text, url, categoryId, currency, price, strikePrice, hasPhoto, photos,
+        createdDate, shippable, dataSourceId, user, distance, remoteUrl, locationText = null,
+    )
+
+    /** The `copy` of 1.15 and older, for code already built against it. New code gets the full one. */
+    @Suppress("LongParameterList") // one per field, as they were
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        id: String = this.id,
+        status: String = this.status,
+        title: String = this.title,
+        text: String? = this.text,
+        url: String? = this.url,
+        categoryId: String? = this.categoryId,
+        currency: String? = this.currency,
+        price: String? = this.price,
+        strikePrice: String? = this.strikePrice,
+        hasPhoto: Boolean = this.hasPhoto,
+        photos: List<SellwildPhoto> = this.photos,
+        createdDate: String? = this.createdDate,
+        shippable: String? = this.shippable,
+        dataSourceId: String? = this.dataSourceId,
+        user: SellwildUser? = this.user,
+        distance: Double? = this.distance,
+        remoteUrl: String? = this.remoteUrl,
+    ): SellwildListing = SellwildListing(
+        id, status, title, text, url, categoryId, currency, price, strikePrice, hasPhoto, photos,
+        createdDate, shippable, dataSourceId, user, distance, remoteUrl, locationText,
+    )
+
     /**
      * The price as a whole number ("19315"), or null when it is not a positive number. ASCII
      * digits in every locale, as iOS `String(format:)` gives: the device locale would print
@@ -83,6 +137,12 @@ data class SellwildListing(
         get() = photos.firstOrNull()?.url
 
     /**
+     * The URL a listing card should open when tapped, with no link rules: see the
+     * longer [tapUrl]. For the exact link of a feed on screen use [SellwildFeedView.urlFor].
+     */
+    fun tapUrl(partnerCode: String?, bhTag: String? = null): String? = tapUrl(partnerCode, bhTag, remoteJson = null)
+
+    /**
      * The URL a listing card should open when tapped, the same as the web
      * widget's `listingUrl()` + `withWidgetUid()` (spec/FEED-PARITY.md
      * section 5) for a feed with no test, under the link rules of
@@ -95,8 +155,9 @@ data class SellwildListing(
      * 3. `https://sellwild.com/product/{id}?p={partner}&utm_source={partner}&sw=...` fallback
      *
      * With no link rules (no [remoteJson], or none in it) a link opens as it
-     * is and [remoteUrl] is not used. A link that is not http(s) gives the
-     * product page instead. Null only for a listing with no id and no link.
+     * is, and so does the [remoteUrl] of a listing of data source 31, the dealer
+     * feed. A link that is not http(s) gives the product page instead. Null only
+     * for a listing with no id and no link.
      * [SellwildFeedView] adds the feed's own tag; see [SellwildFeedView.urlFor].
      *
      * An https sellwild.com result also carries [readerId] as `sw_wuid`, so sellwild.com can
@@ -108,7 +169,7 @@ data class SellwildListing(
         partnerCode: String?,
         bhTag: String? = null,
         readerId: String? = SellwildEventQueue.sharedUidOrNull(),
-        remoteJson: String? = null,
+        remoteJson: String?,
     ): String? = tapUrl(partnerCode, bhTag, readerId, SellwildLinkRules.of(remoteJson))
 
     /** [tapUrl] under already-read link [rules]. */
@@ -258,7 +319,8 @@ class SellwildAPIClient internal constructor(
          * apart from [fetcher] and [delayMs], so it is unit-tested. [onHeaders] gets the
          * answered fetch's headers (the CloudFront viewer geo). The listings.fetch and
          * listings.decode steps are timed. A failure is reported once, after the retry, as
-         * listings.url.invalid (no request) or listings.fetch.*, and returned.
+         * listings.url.invalid (no request) or listings.fetch.*, and returned. [onFirstMiss]
+         * runs when the first try missed and the retry is still to come.
          */
         @Suppress("ReturnCount") // a bad URL, a listings body, else the miss after the retry
         suspend fun fetchPrimaryListings(
@@ -266,6 +328,7 @@ class SellwildAPIClient internal constructor(
             url: String,
             onHeaders: (Map<String, String>) -> Unit,
             delayMs: suspend (Long) -> Unit,
+            onFirstMiss: suspend () -> Unit = {},
         ): Result<SellwildListingsResponse> {
             Fetch.httpUrl(url).getOrElse { e ->
                 logListings(SellwildFailureCode.LISTINGS_URL_INVALID, error = e)
@@ -274,7 +337,10 @@ class SellwildAPIClient internal constructor(
             val fetchTimer = SellwildTiming.start("listings.fetch")
             var miss: Miss = Miss(SellwildFailureCode.LISTINGS_FETCH_NETWORK, "No answer from $url")
             for (attempt in 0..1) {
-                if (attempt == 1) delayMs(RETRY_DELAY_MS)
+                if (attempt == 1) {
+                    onFirstMiss()
+                    delayMs(RETRY_DELAY_MS)
+                }
                 miss = when (val fetched = fetcher.fetch(url, PRIMARY_TIMEOUT_MS, attempt == 1)) {
                     is SellwildFetch.Body -> {
                         fetchTimer()
@@ -544,18 +610,14 @@ class SellwildEventQueue internal constructor(
      */
     internal val failedPosts = AtomicInteger()
 
+    /** Queues one event without sending it; [track] is the usual way in. */
+    fun push(event: String, action: String? = null, label: String? = null) = push(event, action, label, null)
+
     /**
-     * Queues one event without sending it; [track] is the usual way in. [attributes] ride in
-     * the event's attributes bag. @JvmOverloads keeps the 3-argument Java signature this had
-     * before [attributes].
+     * [push] with [attributes], which ride in the event's attributes bag. A function of its own:
+     * one more optional parameter would have dropped the signature older builds call.
      */
-    @JvmOverloads
-    fun push(
-        event: String,
-        action: String? = null,
-        label: String? = null,
-        attributes: Map<String, Any?>? = null,
-    ) {
+    fun push(event: String, action: String?, label: String?, attributes: Map<String, Any?>?) {
         batcher.add(newEvent(event, action, label, null, attributes))
     }
 

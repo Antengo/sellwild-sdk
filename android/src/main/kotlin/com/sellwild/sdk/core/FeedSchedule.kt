@@ -51,6 +51,8 @@ internal object FeedSchedule {
     /** How many listing stand-ins [placeholderRows] shows. */
     const val PLACEHOLDER_LISTINGS = 4
 
+    private const val LISTING_KEY = "listing:"
+
     /** COL1 upper-cased, or [DEFAULT] when it is unset or blank. */
     fun normalize(col1: String?): String = (col1?.takeIf { it.isNotBlank() } ?: DEFAULT).uppercase()
 
@@ -67,38 +69,43 @@ internal object FeedSchedule {
      * [FeedRow.Placeholder]. An ad token with no zone to fill is dropped and reported as
      * feed.ad_zone.missing, one issue per kind with the count dropped.
      *
+     * [kept] are the first rows of this schedule as the reader has seen them, header included:
+     * they come out the same, a listing slot that was empty among them stays empty, and
+     * [listings] (which starts with their listings) fills the slots below.
+     *
      * GPIDs: [gpidBase] resolves each ad slot's base. A base used by exactly one slot is used
      * as is; a base shared by k slots becomes base#1 … base#k in row order.
      */
+    @Suppress("LongParameterList") // the schedule, what fills its slots, and the rows to keep
     fun build(
         schedule: String,
         listings: List<SellwildListing>?,
         gamZones: List<String>,
         bannerZone: String?,
+        kept: List<FeedRow> = emptyList(),
         gpidBase: (String) -> String?,
     ): Resolved<List<FeedRow>> {
         val rows = mutableListOf<FeedRow>(FeedRow.Header)
-        val listingsLeft = listings.orEmpty().iterator()
-        var placeholders = 0
+        val slots = ListingSlots(listings, kept)
         var gamIdx = 0
         var droppedGam = 0
         var droppedBanner = 0
 
         for (token in schedule) {
             when (token) {
-                'L' -> when {
-                    listings == null -> rows += FeedRow.Placeholder(placeholders++)
-                    listingsLeft.hasNext() -> rows += FeedRow.Listing(listingsLeft.next())
-                }
+                'L' -> slots.next()?.let { rows += it }
                 'G', 'D' -> {
                     val zone = pickZone(gamZones, gamIdx++)
                     when {
                         zone == null -> droppedGam++
-                        token == 'G' -> rows += FeedRow.GamAd(zone)
-                        else -> rows += FeedRow.DirectAd(zone)
+                        token == 'G' -> rows += slots.pass(FeedRow.GamAd(zone))
+                        else -> rows += slots.pass(FeedRow.DirectAd(zone))
                     }
                 }
-                'B' -> if (bannerZone.isNullOrEmpty()) droppedBanner++ else rows += FeedRow.Banner(bannerZone)
+                'B' -> when {
+                    bannerZone.isNullOrEmpty() -> droppedBanner++
+                    else -> rows += slots.pass(FeedRow.Banner(bannerZone))
+                }
             }
         }
 
@@ -107,6 +114,27 @@ internal object FeedSchedule {
             dropped(droppedBanner, "COL1 B rows dropped: no banner zone"),
         )
         return Resolved(withGpids(rows, gpidBase), issues)
+    }
+
+    /** What fills the `L` slots of a [build], in order: the kept rows' own, then the listings left. */
+    private class ListingSlots(listings: List<SellwildListing>?, kept: List<FeedRow>) {
+        private val keptLeft = ArrayDeque(kept.drop(1))
+        private val left = listings?.run { drop(kept.count { it is FeedRow.Listing }).iterator() }
+        private var placeholders = 0
+
+        /** The next `L` slot's row, or null for a slot that stays empty. */
+        fun next(): FeedRow? = when {
+            left == null -> FeedRow.Placeholder(placeholders++)
+            keptLeft.isNotEmpty() -> if (keptLeft.first() is FeedRow.Listing) keptLeft.removeFirst() else null
+            left.hasNext() -> FeedRow.Listing(left.next())
+            else -> null
+        }
+
+        /** An ad slot goes by with [row]. The kept rows hold the same ad there. */
+        fun pass(row: FeedRow): FeedRow {
+            keptLeft.removeFirstOrNull()
+            return row
+        }
     }
 
     /** [rows] with each ad row's GPID: its base when only it uses it, else base#n in row order. */
@@ -141,7 +169,7 @@ internal object FeedSchedule {
         count: Int = PLACEHOLDER_LISTINGS,
         gpidBase: (String) -> String?,
     ): Resolved<List<FeedRow>> {
-        val full = build(schedule, null, gamZones, bannerZone, gpidBase)
+        val full = build(schedule, null, gamZones, bannerZone, gpidBase = gpidBase)
         val top = full.value.takeWhile { it !is FeedRow.Placeholder || it.index < count }
         val hasAd = top.any { it is FeedRow.Ad }
         return full.copy(value = if (hasAd && count > 0) top else listOf(FeedRow.Header))
@@ -161,7 +189,7 @@ internal object FeedSchedule {
                 is FeedRow.Listing -> {
                     val n = (seen[row.listing.id] ?: 0) + 1
                     seen[row.listing.id] = n
-                    "listing:${row.listing.id}#$n"
+                    "$LISTING_KEY${row.listing.id}#$n"
                 }
                 is FeedRow.Placeholder -> "placeholder:${row.index}"
                 is FeedRow.GamAd -> "ad:${ad++}:G:${row.zoneId}"
@@ -170,6 +198,9 @@ internal object FeedSchedule {
             }
         }
     }
+
+    /** Whether a row's name of [keys] is a listing's. */
+    fun isListingKey(key: String): Boolean = key.startsWith(LISTING_KEY)
 
     /**
      * The listing that house-backfills the ad slot at [position] (MREC rows, when no CMS house

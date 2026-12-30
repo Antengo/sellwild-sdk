@@ -11,13 +11,17 @@
 //    `sw=` (and the shop's product query for a shop data source listing).
 // A link that is not http(s) is refused: the product page instead. Every
 // https sellwild.com link carries the reader id as `sw_wuid`. With no rules,
-// links open as given.
+// links open as given, and data source 31 is the dealer data source, as it
+// was before there were rules.
 
 import Foundation
 
 enum SellwildListingLinks {
 
     static let legacyUrl = "https://sellwild.com/product"
+
+    /// The dealer data source when there are no link rules at all.
+    static let dealerSource = "31"
 
     /// The link a tap opens, and the failure code when the listing's own
     /// link was refused or could not be tagged.
@@ -42,7 +46,7 @@ enum SellwildListingLinks {
     /// Whether a listing opens a link of its own: its url, or the remote_url
     /// of a dealer data source listing.
     static func hasOwnLink(_ listing: SellwildListing, rules: SellwildLinkRules) -> Bool {
-        !(listing.url ?? "").isEmpty || remoteLink(listing, dealer: rules.dealer) != nil
+        !(listing.url ?? "").isEmpty || remoteLink(listing, rules: rules) != nil
     }
 
     /// The listing's own link (its url, or a dealer data source listing's
@@ -62,14 +66,16 @@ enum SellwildListingLinks {
             }
             return Resolved(url: tagged)
         }
-        guard let dealer = rules.dealer, let remote = remoteLink(listing, dealer: dealer) else { return nil }
-        return Resolved(url: dealer.owns(remote) ? dealerTaggedUrl(remote, partnerCode: partnerCode, dealer: dealer)
-                                                 : remote)
+        guard let remote = remoteLink(listing, rules: rules) else { return nil }
+        guard let dealer = rules.dealer, dealer.owns(remote) else { return Resolved(url: remote) }
+        return Resolved(url: dealerTaggedUrl(remote, partnerCode: partnerCode, dealer: dealer))
     }
 
     /// A dealer data source listing's remote_url, when it has one.
-    private static func remoteLink(_ listing: SellwildListing, dealer: SellwildLinkRules.Dealer?) -> String? {
-        guard let dealer, listing.dataSourceId == dealer.dataSource,
+    /// The rules name that data source; with none at all it is `dealerSource`.
+    private static func remoteLink(_ listing: SellwildListing, rules: SellwildLinkRules) -> String? {
+        let source = rules == .none ? dealerSource : rules.dealer?.dataSource
+        guard let source, listing.dataSourceId == source,
               let remote = listing.remoteUrl, !remote.isEmpty else { return nil }
         return remote
     }

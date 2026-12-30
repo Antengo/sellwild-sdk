@@ -277,8 +277,8 @@ object SellwildFailureCode {
     const val SDK_CRASH_EXCEPTION = "sdk.crash.exception"
 
     /**
-     * Reading the OS record of how earlier processes ended (ApplicationExitInfo) threw, so their crashes, ANRs and
-     * low-memory kills are not reported.
+     * Reading the OS record of how earlier processes ended (ApplicationExitInfo) threw, so their crashes and ANRs are
+     * not reported.
      */
     const val SDK_EXIT_REASONS_EXCEPTION = "sdk.exit_reasons.exception"
 
@@ -287,12 +287,6 @@ object SellwildFailureCode {
      * next launch.
      */
     const val SDK_HANG_TIMEOUT = "sdk.hang.timeout"
-
-    /**
-     * The OS ended the previous process for low memory while the Sellwild SDK was in it (ApplicationExitInfo
-     * LOW_MEMORY).
-     */
-    const val SDK_MEMORY_KILLED = "sdk.memory.killed"
 
     /**
      * The OS warned the app that memory is low (once per session), with the app footprint and the live Sellwild views.
@@ -386,7 +380,6 @@ object SellwildFailureCode {
         SDK_CRASH_EXCEPTION,
         SDK_EXIT_REASONS_EXCEPTION,
         SDK_HANG_TIMEOUT,
-        SDK_MEMORY_KILLED,
         SDK_MEMORY_WARNING,
         STORAGE_READ_EXCEPTION,
         STORAGE_WRITE_EXCEPTION,

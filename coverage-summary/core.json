@@ -1,6 +1,6 @@
 {
   "platform": "core",
-  "generatedAt": "2026-12-26T19:45:55.353Z",
+  "generatedAt": "2026-12-30T01:37:50.566Z",
   "tool": "vitest 3.2.7 + @vitest/coverage-v8 3.2.7 (experimentalAstAwareRemapping)",
   "commands": [
     "cd core && node_modules/.bin/vitest run --coverage",
@@ -11,19 +11,19 @@
       "src/**"
     ],
     "lines": {
-      "covered": 1909,
-      "total": 1909,
+      "covered": 1974,
+      "total": 1974,
       "pct": 100
     },
     "branches": {
-      "covered": 2087,
-      "total": 2087,
+      "covered": 2147,
+      "total": 2147,
       "pct": 100
     },
     "regions": null,
     "functions": {
-      "covered": 438,
-      "total": 438,
+      "covered": 457,
+      "total": 457,
       "pct": 100
     },
     "unmeasured": [],
@@ -41,19 +41,19 @@
       "src/**"
     ],
     "lines": {
-      "covered": 1909,
-      "total": 1909,
+      "covered": 1974,
+      "total": 1974,
       "pct": 100
     },
     "branches": {
-      "covered": 2087,
-      "total": 2087,
+      "covered": 2147,
+      "total": 2147,
       "pct": 100
     },
     "regions": null,
     "functions": {
-      "covered": 438,
-      "total": 438,
+      "covered": 457,
+      "total": 457,
       "pct": 100
     },
     "unmeasured": []
@@ -152,8 +152,8 @@
       "branches": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 64,
-      "linesTotal": 64,
+      "linesCovered": 73,
+      "linesTotal": 73,
       "missedLines": ""
     },
     {
@@ -182,8 +182,8 @@
       "branches": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 20,
-      "linesTotal": 20,
+      "linesCovered": 21,
+      "linesTotal": 21,
       "missedLines": ""
     },
     {
@@ -202,8 +202,8 @@
       "branches": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 159,
-      "linesTotal": 159,
+      "linesCovered": 157,
+      "linesTotal": 157,
       "missedLines": ""
     },
     {
@@ -212,8 +212,8 @@
       "branches": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 225,
-      "linesTotal": 225,
+      "linesCovered": 232,
+      "linesTotal": 232,
       "missedLines": ""
     },
     {
@@ -232,8 +232,8 @@
       "branches": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 85,
-      "linesTotal": 85,
+      "linesCovered": 81,
+      "linesTotal": 81,
       "missedLines": ""
     },
     {
@@ -342,8 +342,8 @@
       "branches": 100,
       "functions": 100,
       "inGate": true,
-      "linesCovered": 102,
-      "linesTotal": 102,
+      "linesCovered": 156,
+      "linesTotal": 156,
       "missedLines": ""
     },
     {

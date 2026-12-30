@@ -29,7 +29,7 @@ On when `SLICES` is true and the partner code is set.
 5. Each fetch (manifest, slice) times out after 1500 ms.
 6. The step goes up once per slice, the first time a card from that slice is viewable (section 6).
 7. Fallback: any failure (no code, manifest fetch fails or times out, no ids, the first slice fails or times out, the first slice is empty) shows the normal feed from `LISTINGS` and reports `feed.slice.missing` (section 9) with context `reason` one of `no-code`, `manifest`, `no-slices`, `fetch`, `timeout`, `empty`, plus `file` and `ms` (sent as `ctx.reason`, `ctx.file`, `ctx.ms`). An extra slice (2nd and on) that fails is left out, not reported.
-8. Feed config sent with clicks and views (section 7): slices shown `swx=slices`, `swr=<first slice id>`, `swv=<rv from the manifest, else the first slice file's rv, else empty>`, `swc=<partner code>`; fallback `swx=slices`, `swr=fallback`, `swv` empty, `swc=<partner code>` when it is a valid code.
+8. Feed config sent with clicks and views (section 7): slices shown `swx=slices`, `swr=<first slice id>`, `swv=<rv from the manifest, else the first slice file's rv, else empty>`, `swc=<partner code>`; fallback `swx=slices`, `swr=fallback`, `swv` empty, `swc=<partner code>` when it is a valid code. While the slices are out (section 8.3) the load is a fallback load. A click and its link name the feed the card came from: a slice's card the slices, a feed-file card the first draw. The feedView names the slices from the first of their cards seen or tapped; slices that showed no card are not credited.
 
 Web source: `src/utils/slices.ts`, `src/utils/sliceSteps.ts`, `src/core/utils/stateSlices.ts`.
 
@@ -66,7 +66,7 @@ The link rules come from the remote app config's `linkRules` object; the SDKs ho
 }
 ```
 
-A host matches when the link is http(s), its host is one of `hosts` or a subdomain of one, and it has no port or user info. A missing, malformed or partial `linkRules` (or a missing `dealer` or `shop`) turns that rule off: links open as they are and taps send `click`. A bad value is never reported as a failure; it is the same as no rule.
+A host matches when the link is http(s), its host is one of `hosts` or a subdomain of one, and it has no port or user info. A missing, malformed or partial `linkRules` (or a missing `dealer` or `shop`) turns that rule off: links open as they are and taps send `click`. A bad value is never reported as a failure; it is the same as no rule. With no rules at all (neither `dealer` nor `shop`), a data source `31` listing with no `url` still opens its `remote_url` as it is, as every SDK did before there were rules.
 
 1. A dealer link (`dealer.hosts`) gets `<tagParam>=<partner code>` (replacing any). A partner code that is not `^[a-z0-9_-]{1,40}$` after trimming and lower-casing leaves the link alone. A listing with no `url` of its own opens its `remote_url` only for data source `dealer.dataSource`: tagged when it is a dealer link, as it is otherwise.
 2. A shop link (`shop.hosts`) opens `shop.clickUrl` followed by the link, URI-encoded, with its `utm_*` parameters (any case) dropped first. A product page of a `shop.dataSource` listing also gets `shop.productQuery` (empty when the app has no tracker site of its own).
@@ -86,7 +86,7 @@ Sent on the SDK's existing events queue to the events endpoint. Every attribute 
 
 1. **Click**, exactly one on every listing tap, also when the host app handles the tap:
    `{event: "<linkRules.dealer.clickEvent>" | "click", label: "<listing id>", attributes: {target: "listing", dataSourceId, widgetType: "app", widgetName: "<slug>", code: "<partner code>", version: "<sdk version>", release: "<sdk version>", swx, swr, swv}, uid, createdTime}`. `linkRules.dealer.clickEvent` when the listing's `dataSourceId` is `linkRules.dealer.dataSource` (the car dealer feed) and the rule is set; `click` otherwise.
-2. **feedView**, once per feed load, when the app goes to the background, the feed leaves the screen or a new feed load replaces it (and at most once): the web's `blockerCheck` feed fields, with the same names, under `attributes`:
+2. **feedView**, once per feed load, when the app goes to the background, the feed leaves the screen or a new feed load replaces it (and at most once; a load with no field to send yet sends nothing and can still send later): the web's `blockerCheck` feed fields, with the same names, under `attributes`. A reader who only went away may come back, so going to the background, or a feed that left the screen and can return, sends it only once a card was viewable or a local card was tapped, not for a `pf_cr` or `pf_lr` alone; the end of the load sends those too. The fields:
    1. `pf_fx` feed experiment (`slices`, or `base`), `pf_fr` arm (first slice id, `fallback`, or `control`), `pf_fv` rv, `pf_fc` feed code (`swc` for slice readers, else `feedCode(LISTINGS)`, vectors `feedCode`). Sent only once a feed card was viewable.
    2. `pf_fk` clicks on feed cards, `pf_fo` clicks that left the app.
    3. Cars: `pf_cf` first file or slice id drawn, `pf_cs` car cards viewable, `pf_ck` car clicks, `pf_co` car clicks that left sellwild.com, `pf_cx` extra files as `file:seen:clicks:offsite`, comma-joined (at most 4), `pf_cr` read result. Counts cap at 9999.

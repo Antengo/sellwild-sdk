@@ -1,8 +1,8 @@
 // SellwildFeedDiff.swift
 //
 // The smallest change that turns one list of feed rows into another without
-// touching the rows both lists share. Used when listings arrive in a feed
-// whose ad rows are already on screen (MOBILE_FEED_ADS_BEFORE_LISTINGS), so
+// touching the rows both lists share. Used when listings, or the slices, sports
+// and cars after them, arrive in a feed whose ad rows are already on screen, so
 // those ad rows keep their cells and their ads. Pure; unit-tested. Android has
 // the same rule in SellwildFeedDiff.kt.
 

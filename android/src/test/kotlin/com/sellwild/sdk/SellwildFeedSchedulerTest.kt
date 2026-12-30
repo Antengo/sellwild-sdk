@@ -205,6 +205,65 @@ class SellwildFeedSchedulerTest {
         assertEquals(keys.size, keys.toSet().size)
     }
 
+    // ── Local files mixed in below what the reader has seen (spec 8.3) ───────
+
+    private fun mixedRows(schedule: String, kept: List<FeedRow>, listings: List<SellwildListing>): List<FeedRow> =
+        FeedSchedule.build(schedule, listings, listOf("101", "102"), "201", kept) { "/acme/feed" }.value
+
+    @Test
+    fun `kept rows come out the same and the slots below take the new listings`() {
+        val (a, b, c) = listOf("a", "b", "c").map { listing(it) }
+        val x = listing("x")
+        val before = mixedRows("LLGLBL", emptyList(), listOf(a, b, c))
+
+        val after = mixedRows("LLGLBL", before.take(4), listOf(a, b, x, c))
+
+        assertEquals(before.take(4), after.take(4))
+        assertEquals(
+            listOf(
+                FeedRow.Header,
+                FeedRow.Listing(a),
+                FeedRow.Listing(b),
+                FeedRow.GamAd("101", "/acme/feed#1"),
+                FeedRow.Listing(x),
+                FeedRow.Banner("201", "/acme/feed#2"),
+                FeedRow.Listing(c),
+            ),
+            after,
+        )
+    }
+
+    @Test
+    fun `a listing slot that was empty among the kept rows stays empty`() {
+        val (a, x, y) = listOf("a", "x", "y").map { listing(it) }
+        val before = mixedRows("LGLGLL", emptyList(), listOf(a))
+        assertEquals(4, before.size)
+
+        // All four were on screen: x would push the second ad down, so it goes below it.
+        val after = mixedRows("LGLGLL", before, listOf(a, x, y))
+
+        assertEquals(before + FeedRow.Listing(x) + FeedRow.Listing(y), after)
+        // The header alone was: every slot is free.
+        val free = mixedRows("LGLGLL", before.take(1), listOf(a, x, y))
+        assertEquals(listOf(a, x, y), free.filterIsInstance<FeedRow.Listing>().map { it.listing })
+        assertEquals(FeedRow.Listing(x), free[3])
+    }
+
+    @Test
+    fun `listings below that change order are put in anew, and the ad rows still stay`() {
+        val old = listOf("header", "listing:1#1", "ad:0", "listing:2#1", "listing:3#1", "ad:1")
+        val new = listOf("header", "listing:1#1", "ad:0", "listing:3#1", "listing:2#1", "ad:1")
+        fun below(new: List<String>, kept: Int) =
+            SellwildFeedDiff.changesBelow(old, new, kept, FeedSchedule::isListingKey)
+
+        assertNull(SellwildFeedDiff.changes(old, new))
+        assertEquals(SellwildFeedDiff.Changes(removed = listOf(3, 4), inserted = listOf(3, 4)), below(new, 3))
+        // In the same order only what changed is touched.
+        val oneNew = old.take(3) + "listing:9#1" + old[3] + old[5]
+        assertEquals(SellwildFeedDiff.Changes(removed = listOf(4), inserted = listOf(3)), below(oneNew, 3))
+        assertNull("ads in another order", below(listOf("header", "ad:1", "ad:0"), 1))
+    }
+
     @Test
     fun `no diff when shared rows change order or a key repeats`() {
         assertNull(SellwildFeedDiff.changes(listOf("a", "b", "c"), listOf("b", "a", "c")))

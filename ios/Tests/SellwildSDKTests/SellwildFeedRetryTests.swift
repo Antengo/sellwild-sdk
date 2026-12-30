@@ -10,12 +10,22 @@ final class SellwildFeedRetryTests: XCTestCase {
         QueuedURLProtocol.reset()
     }
 
+    /// What happened, in order: a first miss, then the answer.
+    private var steps: [String] = []
+
     private func fetch(_ url: String) -> Result<SellwildListingsResponse, Error> {
         let client = SellwildAPIClient(session: QueuedURLProtocol.session())
         client.feedRetryDelay = 0.01
         let done = expectation(description: "fetched")
         var out: Result<SellwildListingsResponse, Error>?
-        client.fetchListings(config: SellwildConfig(partnerCode: "examplepub", listingsUrl: url)) {
+        steps = []
+        let missed = { [unowned self] in
+            XCTAssertTrue(Thread.isMainThread)
+            self.steps.append("missed")
+        }
+        client.fetchListings(config: SellwildConfig(partnerCode: "examplepub", listingsUrl: url),
+                             onFirstMiss: missed) { [unowned self] in
+            self.steps.append("answered")
             out = $0
             done.fulfill()
         }
@@ -31,6 +41,7 @@ final class SellwildFeedRetryTests: XCTestCase {
         let response = try fetch(url).get()
         XCTAssertEqual(ids(response.listings), ["1"])
         XCTAssertEqual(response.config["rv"] as? String, "d0")
+        XCTAssertEqual(steps, ["answered"])
         XCTAssertEqual(QueuedURLProtocol.requests.count, 1)
     }
 
@@ -42,6 +53,7 @@ final class SellwildFeedRetryTests: XCTestCase {
         let requests = QueuedURLProtocol.requests
         XCTAssertEqual(requests.count, 2)
         XCTAssertEqual(requests.last?.cachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertEqual(steps, ["missed", "answered"], "the feed hears of the miss before the retry")
     }
 
     func testBodyThatIsNotJSONIsRetried() throws {
@@ -59,6 +71,7 @@ final class SellwildFeedRetryTests: XCTestCase {
         QueuedURLProtocol.enqueue(url, status: 200, body: feed)
         XCTAssertThrowsError(try fetch(url).get())
         XCTAssertEqual(QueuedURLProtocol.requests.count, 2)
+        XCTAssertEqual(steps, ["missed", "answered"], "one miss, however many tries")
     }
 
     func testA4xxIsSettledAndNotRetried() {
@@ -67,6 +80,7 @@ final class SellwildFeedRetryTests: XCTestCase {
         QueuedURLProtocol.enqueue(url, status: 200, body: feed)
         XCTAssertThrowsError(try fetch(url).get())
         XCTAssertEqual(QueuedURLProtocol.requests.count, 1)
+        XCTAssertEqual(steps, ["answered"], "nothing to wait for")
     }
 
     func testAClientGoneBeforeItsRetryDeliversTheFirstAnswer() throws {

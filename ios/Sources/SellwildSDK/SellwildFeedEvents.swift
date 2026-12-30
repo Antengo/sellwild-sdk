@@ -76,7 +76,11 @@ final class SellwildFeedExposure {
         var offsite = 0
     }
 
-    private let load: SellwildFeedLoad
+    private var load: SellwildFeedLoad
+    /// The tag of the load's first draw: its feed-file cards keep it.
+    private let firstTag: SellwildFeedTag
+    /// A slice's card was viewable, or tapped.
+    private var sliceSeen = false
     private var extraOrigins: [String: SellwildListingOrigin] = [:]
     private var feedSeen = false
     private var feedClicks = 0
@@ -87,9 +91,35 @@ final class SellwildFeedExposure {
 
     init(load: SellwildFeedLoad) {
         self.load = load
+        firstTag = load.tag
     }
 
-    var tag: SellwildFeedTag { load.tag }
+    /// The feed the reader has seen, which the feedView names: the slices from
+    /// their first card seen or tapped, until then the load's first draw.
+    /// Slices that came too late to show a card are not credited.
+    var tag: SellwildFeedTag { sliceSeen ? load.tag : firstTag }
+
+    /// The feed a listing's card belongs to, which its click and link name: a
+    /// slice's card the slices, a feed-file card the first draw. A local card
+    /// has no feed of its own: the one seen so far.
+    func tag(of listingId: String) -> SellwildFeedTag {
+        switch origin(of: listingId) {
+        case .slice?: return load.tag
+        case .local?: return tag
+        case nil: return firstTag
+        }
+    }
+
+    /// The load's slices, sports and cars are in (spec 8.3): their origins
+    /// count from here on. What was counted so far stays, so the load still
+    /// has one feedView. `shown`, the listings house cards already show, stay
+    /// the feed file's even when a slice has them too.
+    func mixed(_ load: SellwildFeedLoad, shown: Set<String> = []) {
+        self.load = load
+        for id in shown {
+            if case .slice? = load.origins[id] { self.load.origins[id] = nil }
+        }
+    }
 
     func origin(of listingId: String) -> SellwildListingOrigin? {
         load.origins[listingId] ?? extraOrigins[listingId]
@@ -103,7 +133,7 @@ final class SellwildFeedExposure {
     /// The feed's exposure fields: the tag, and the feed code (a slice
     /// reader's pub code, else the feed URL's).
     var feedFields: [String: String] {
-        let t = load.tag
+        let t = tag
         let code = (t.swc ?? "").isEmpty ? SellwildFeedSlices.feedCode(load.feedUrl) : t.swc!
         return [
             "pf_fx": t.swx ?? SellwildFeedSlices.baseExperiment,
@@ -133,6 +163,7 @@ final class SellwildFeedExposure {
         feedSeen = true
         switch origin(of: listingId) {
         case .slice(let id)?:
+            sliceSeen = true
             load.steps.noteSeen(id)
         case .local(let kind, let file)?:
             if let i = index(of: kind, file: file) { locals[kind]?[i].seen.insert(listingId) }
@@ -152,6 +183,7 @@ final class SellwildFeedExposure {
             if offsite { locals[kind]?[i].offsite += 1 }
             return
         }
+        if case .slice? = origin(of: listingId) { sliceSeen = true }
         feedClicks += 1
         if offsite { feedOffsite += 1 }
     }
@@ -183,6 +215,10 @@ final class SellwildFeedExposure {
         }
         return out
     }
+
+    /// Whether the reader has seen a card or tapped a local one: a pf_cr or
+    /// pf_lr alone is not a reader's doing.
+    var hasCounts: Bool { feedSeen || locals.values.joined().contains { $0.clicks > 0 } }
 
     /// The feedView's fields, once per feed load; nil after the first call,
     /// or when there is nothing to say.

@@ -1,6 +1,5 @@
 import React from 'react';
 import {Linking, StyleSheet, Text, View} from 'react-native';
-import type {SellwildListing} from '@sellwild/react-native-sdk';
 
 export const colors = {
   accent: '#2563EB',
@@ -31,11 +30,9 @@ export function StatusLine({id, text}: {id: string; text: string}) {
   );
 }
 
-/** Opens a listing's link in the browser. A link that will not open is ignored. */
-export function openListing(listing: SellwildListing): void {
-  if (listing.url) {
-    Linking.openURL(listing.url).catch(() => undefined);
-  }
+/** Opens a link in the browser. A link that will not open is ignored. */
+export function openLink(url: string): void {
+  Linking.openURL(url).catch(() => undefined);
 }
 
 const styles = StyleSheet.create({

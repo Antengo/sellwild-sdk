@@ -42,7 +42,7 @@ final class SellwildFeedLoader {
     let fileTimeout: TimeInterval
     /// Wait before a numbered or state file's one retry (spec 8.1).
     let fileRetryDelay: TimeInterval
-    private let callbackQueue: DispatchQueue
+    let callbackQueue: DispatchQueue
     /// Every step of a load runs here, so its state needs no lock.
     let queue = DispatchQueue(label: "com.sellwild.sdk.feedloader")
 
@@ -70,22 +70,35 @@ final class SellwildFeedLoader {
         self.callbackQueue = callbackQueue
     }
 
-    /// Build the feed load from the feed file's reply. `geoState` is the
+    /// What a feed load draws at once, before its slices, sports and cars
+    /// have answered (spec section 8.3): the feed file. With slices on it is
+    /// tagged as the fallback, since that is what this reader sees so far.
+    func firstDraw(primary: SellwildListingsResponse, config: SellwildConfig) -> SellwildFeedLoad {
+        let tag = SellwildFeedSlices.isOn(config.remoteValues)
+            ? Self.fallbackTag(code: Self.pubCode(config.partnerCode))
+            : .base(rv: primary.config["rv"] as? String)
+        return SellwildFeedLoad(
+            listings: primary.listings, tag: tag, feedUrl: config.effectiveListingsUrl, origins: [:],
+            sliceReads: [:], steps: SellwildSliceSteps(store: store, reporter: reporter))
+    }
+
+    /// Build the whole feed load from the feed file's reply. `geoState` is the
     /// reader's state as the SDK knows it (partner geo or the CDN header).
+    /// `keeping` says, once every file has answered, how many of the feed
+    /// file's listings the reader has already seen: those stay first, and the
+    /// rest is mixed below them. It and `completion` run on the callback
+    /// queue, one right after the other.
     func load(primary: SellwildListingsResponse, config: SellwildConfig, geoState: String?,
+              keeping: @escaping () -> Int = { 0 },
               completion: @escaping (SellwildFeedLoad) -> Void) {
         let remote = config.remoteValues
         let feedUrl = config.effectiveListingsUrl
         queue.async {
-            let steps = SellwildSliceSteps(store: self.store, reporter: self.reporter)
-            var load = SellwildFeedLoad(
-                listings: primary.listings,
-                tag: .base(rv: primary.config["rv"] as? String),
-                feedUrl: feedUrl, origins: [:], sliceReads: [:], steps: steps)
+            var load = self.firstDraw(primary: primary, config: config)
+            let steps = load.steps
             let local = { (load: SellwildFeedLoad) in
-                self.mixLocal(load, config: config, remote: remote, geoState: geoState) { done in
-                    self.callbackQueue.async { completion(done) }
-                }
+                self.mixLocal(load, config: config, geoState: geoState,
+                              top: { Array(primary.listings.prefix(keeping())) }, done: completion)
             }
             guard SellwildFeedSlices.isOn(remote) else { return local(load) }
             self.withSlices(feedUrl: feedUrl, partnerCode: config.partnerCode,
@@ -101,6 +114,17 @@ final class SellwildFeedLoader {
 
     // MARK: Feed slices (section 2)
 
+    /// The partner code as the slice files name it.
+    private static func pubCode(_ partnerCode: String) -> String {
+        partnerCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// The tag of a slices reader who is shown the feed file.
+    private static func fallbackTag(code: String) -> SellwildFeedTag {
+        SellwildFeedTag(swx: SellwildFeedSlices.experiment, swr: SellwildFeedSlices.fallbackArm, swv: "",
+                        swc: SellwildFeedSlices.isPubCode(code) ? code : "", rv: nil)
+    }
+
     private typealias SlicesDone = ([SellwildListing]?, SellwildFeedTag, [String: SellwildListingOrigin]) -> Void
 
     /// The reader's next `count` slices, joined in pick order with repeated
@@ -109,17 +133,15 @@ final class SellwildFeedLoader {
     /// of an extra slice leaves it out, unreported. Runs on `queue`.
     private func withSlices(feedUrl: String, partnerCode: String, count: Int, steps: SellwildSliceSteps,
                             done: @escaping SlicesDone) {
-        let code = partnerCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let codeOk = SellwildFeedSlices.isPubCode(code)
+        let code = Self.pubCode(partnerCode)
         let fallback = { (reason: String, url: String, ms: Int?) in
             self.reporter?.report(SellwildFailure(
                 code: .feedSliceMissing, component: .feed,
                 message: "slice not used (\(reason)); reader shown the feed file, tagged fallback",
                 context: ["reason": reason, "file": SellwildJSValue.urlFileName(url), "ms": ms.map(String.init) ?? ""]))
-            done(nil, SellwildFeedTag(swx: SellwildFeedSlices.experiment, swr: SellwildFeedSlices.fallbackArm,
-                                      swv: "", swc: codeOk ? code : "", rv: nil), [:])
+            done(nil, Self.fallbackTag(code: code), [:])
         }
-        guard codeOk else { return fallback("no-code", feedUrl, nil) }
+        guard SellwildFeedSlices.isPubCode(code) else { return fallback("no-code", feedUrl, nil) }
         let mUrl = SellwildFeedSlices.manifestUrl(feedUrl: feedUrl, pubCode: code)
         guard let manifestURL = URL(string: mUrl) else { return fallback("manifest", mUrl, nil) }
 

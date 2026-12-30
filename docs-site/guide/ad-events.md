@@ -33,6 +33,8 @@ Callbacks arrive on the main thread. On iOS and Android every method is optional
 | Error | `sellwildFeed(_:didFailWithError:)` (String) | `onError` (String) | `onError(message)` | `onError` (String) | `onError(error)` |
 | Content height changed | `sellwildFeed(_:didChangeContentHeight:)` (points) | none | `onContentHeightChanged(feedView, heightDp)` | none | `onContentSizeChange({ height })` |
 
+After 1.15.0, `onLoad` and the listings count come once per load, when the main listings are drawn. Local car and sports listings can join the feed a moment later and aren't in the count.
+
 The feed's error callback reports a failed listings fetch (on Android, also a listing link that couldn't open). The feed still shows its ad rows. Ad rows that get no ad don't report an error; the feed fills or hides them itself.
 
 ## What each event means

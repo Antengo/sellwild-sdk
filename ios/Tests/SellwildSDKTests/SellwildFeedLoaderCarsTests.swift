@@ -30,6 +30,16 @@ final class SellwildFeedLoaderCarsTests: SellwildFeedLoaderTestCase {
         XCTAssertEqual(fetcher.timeouts, [1.0, 1.0])
     }
 
+    func testCarsAndSportsGoBelowTheListingsAlreadySeen() throws {
+        fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c1", "c2"]))
+        XCTAssertEqual(ids(try run(cars, seen: 3).listings), ["1", "2", "3", "c1", "4", "c2", "5", "6"],
+                       "every 2nd place, from the first one not seen")
+        XCTAssertEqual(ids(try run(cars, seen: 6).listings), ["1", "2", "3", "4", "5", "6"])
+        fetcher[cdn + "sports-img-data-sm-tx.json"] = .json(feedFile(["p1"]))
+        XCTAssertEqual(ids(try run(sports, seen: 4).listings), ["1", "2", "3", "4", "5", "p1", "6"])
+        fetcher[cdn + "sports-img-data-sm-tx.json"] = nil
+    }
+
     func testCarsFallBackToThisHoursNumberedFile() throws {
         // rotationSlice(80, the reader, 0) is 15 (vectors).
         fetcher[cdn + "vehicles/examplecars/vehicles-img-data-sm-tx-15.json"] = .json(feedFile(["c9"]))

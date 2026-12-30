@@ -228,11 +228,11 @@ public final class SellwildAPIClient {
     /// and no error).
     var load: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void
 
-    /// Fetches the partner's listings feed. Each failure is reported here,
-    /// once (FAILURES.md 9), and then passed to `completion`; callers do not
-    /// report it again.
-    public func fetchListings(
+    /// The public `fetchListings(config:completion:)`, which also says when
+    /// the first try missed and will be tried again.
+    func fetchListings(
         config: SellwildConfig,
+        onFirstMiss: (() -> Void)?,
         completion: @escaping (Result<SellwildListingsResponse, Error>) -> Void
     ) {
         let listingsUrlString = config.effectiveListingsUrl
@@ -273,7 +273,7 @@ public final class SellwildAPIClient {
         }
 
         let pending = ListingsRequest(url: url.absoluteString, cacheKey: cacheKey,
-                                      fetchTimer: SellwildTiming.start("listings.fetch"))
+                                      fetchTimer: SellwildTiming.start("listings.fetch"), onFirstMiss: onFirstMiss)
         sendListingsRequest(request, pending: pending, retriesLeft: 1, completion: completion)
     }
 

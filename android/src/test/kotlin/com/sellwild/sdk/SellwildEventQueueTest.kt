@@ -186,12 +186,30 @@ class SellwildEventQueueTest {
     }
 
     @Test
-    fun `an event built elsewhere keeps its uid and createdTime`() {
-        queue.track(SellwildEvent(event = "clientFailure", action = "a.b.c", uid = "core-uid", createdTime = 1_800_000_000_000L))
+    fun `an event built elsewhere keeps its uid, createdTime and attributes, in the next batch`() {
+        val timed = timedQueue()
+        timed.track("view")
+        scheduler.runCurrent()
+        timed.track(
+            SellwildEvent(
+                event = "clientFailure",
+                action = "a.b.c",
+                attributes = mapOf("msg" to "broken", "code" to "acme-own"),
+                uid = "core-uid",
+                createdTime = 1_800_000_000_000L,
+            ),
+        )
+        timed.track("click", label = "43")
+        runFor(9_999)
+        assertEquals("no POST of its own", 1, sender.posts.size)
+        runFor(1)
 
-        val event = sender.batch(0).getJSONObject(0)
+        assertEquals(2, sender.batch(1).length())
+        val event = sender.batch(1).getJSONObject(0)
         assertEquals("core-uid", event.getString("uid"))
         assertEquals(1_800_000_000_000L, event.getLong("createdTime"))
+        assertEquals("broken", event.getJSONObject("attributes").getString("msg"))
+        assertEquals("acme-own", event.getJSONObject("attributes").getString("code"))
     }
 
     @Test

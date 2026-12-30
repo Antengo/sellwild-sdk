@@ -271,9 +271,16 @@ internal object SellwildLocalFeeds {
     /**
      * Put each of [secondary] (in its order, each once, none already in
      * [primary]) at every [everyN]th place, keeping every listing of
-     * [primary] in order: the list grows.
+     * [primary] in order: the list grows. None goes in before or between the
+     * first [kept], which the reader has already seen; they count as places.
      */
-    fun <L> insertEveryNth(primary: List<L>, secondary: List<L>, everyN: Int, idOf: (L) -> String?): List<L> {
+    fun <L> insertEveryNth(
+        primary: List<L>,
+        secondary: List<L>,
+        everyN: Int,
+        kept: Int = 0,
+        idOf: (L) -> String?,
+    ): List<L> {
         if (everyN <= 0 || secondary.isEmpty() || primary.isEmpty()) return primary
         val ids = primary.mapNotNullTo(HashSet()) { idOf(it) }
         val pool = secondary.filter { l ->
@@ -281,7 +288,8 @@ internal object SellwildLocalFeeds {
             id != null && ids.add(id)
         }
         val out = ArrayList<L>(primary.size + pool.size)
-        var p = 0
+        out.addAll(primary.subList(0, kept))
+        var p = kept
         var s = 0
         while (p < primary.size) {
             if ((out.size + 1) % everyN == 0 && s < pool.size) out.add(pool[s++]) else out.add(primary[p++])
@@ -289,17 +297,7 @@ internal object SellwildLocalFeeds {
         return out
     }
 
-    /** The reader's state's listings: shuffled, then each once at every Nth place ([insertEveryNth]). */
-    fun <L> insertShuffled(
-        primary: List<L>,
-        secondary: List<L>,
-        everyN: Int,
-        rng: () -> Double,
-        idOf: (L) -> String?
-    ): List<L> =
-        insertEveryNth(primary, shuffle(secondary, rng), everyN, idOf)
-
-    /** Fisher-Yates with an injectable RNG. */
+    /** Fisher-Yates with an injectable RNG: the reader's state's listings go in shuffled. */
     fun <T> shuffle(list: List<T>, rng: () -> Double): List<T> {
         val a = list.toMutableList()
         for (i in a.size - 1 downTo 1) {

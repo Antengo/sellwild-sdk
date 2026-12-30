@@ -32,10 +32,12 @@ public protocol SellwildFeedViewDelegate: AnyObject {
     func sellwildFeed(_ feed: SellwildFeedView, didRecordAdImpressionForZoneId zoneId: String)
     func sellwildFeed(_ feed: SellwildFeedView, didRecordAdClickForZoneId zoneId: String)
     func sellwildFeedDidLoad(_ feed: SellwildFeedView)
-    /// Fires after a successful fetch with the number of listings bound to the
-    /// feed. `count == 0` ⇒ empty / header-only render. Unlike `sellwildFeedDidLoad`
-    /// (which also fires on empty), this reliably reflects whether listings were
-    /// attached. Parity with Android `Listener.onFeedReady(listingCount)`.
+    /// Fires once per successful fetch, when the listings are on the feed, with
+    /// how many there are. Sports and cars that answer later are mixed in below
+    /// what the reader has seen and are not in the count; they never fill an
+    /// empty feed. Feed slices can: then this waits for them. `count == 0` ⇒ empty / header-only
+    /// render. Unlike `sellwildFeedDidLoad` (which also fires on empty), this
+    /// reliably reflects whether listings were attached. Parity with Android `Listener.onFeedReady(listingCount)`.
     func sellwildFeed(_ feed: SellwildFeedView, didBecomeReadyWithListingCount count: Int)
     func sellwildFeed(_ feed: SellwildFeedView, didFailWithError message: String)
     /// Called whenever the feed's rendered content height changes (deduped
@@ -101,19 +103,21 @@ public final class SellwildFeedView: UIView {
     // MARK: Private
 
     private(set) var schedule: String
-    private(set) var listings: [SellwildListing] = []
+    /// Set by the feed load (SellwildFeedView+Load.swift).
+    var listings: [SellwildListing] = []
     /// Built in SellwildFeedView+Rows.swift.
-    var rows: [Row] = [.header]
-    /// Effective GPID per ad row, keyed by row index. Repopulated on every
-    /// `rebuildRows()` so `base#n` disambiguation reflects the current screen.
-    var gpidByRowIndex: [Int: String] = [:]
+    var rows: [Row] = [.header] { didSet { rowKeys = SellwildFeedLayout.keys(rows) } }
+    /// Each row's name, the same while the row is (`SellwildFeedLayout.keys`).
+    private(set) var rowKeys = ["header"]
+    /// What the rows need beside themselves (SellwildFeedView+Rows.swift).
+    var rowState = RowState()
     /// MOBILE_BANNER_POS, read once per config rather than on every cell.
     private(set) lazy var sendsBannerPos = SellwildAdRules.flag(config.remoteValues, SellwildAdRules.keyBannerPos)
 
     let tableView = UITableView(frame: .zero, style: .plain)
     let refreshControl = UIRefreshControl()
     let environment: Environment
-    private let apiClient: SellwildAPIClient
+    let apiClient: SellwildAPIClient
     /// One guard for the whole feed surface — shared across every ad row so
     /// `view` and `firstAdViewed` fire once per feed mount, not once per row (web
     /// parity). A new feed instance (screen mount) gets a fresh guard and fires
@@ -123,24 +127,24 @@ public final class SellwildFeedView: UIView {
     let viewSeenWatch = SellwildSeenWatch()
     /// `viewSeenWatch` was started.
     var watchesSeen = false
-    /// When the current listings fetch started, for the detailed `listingsLoaded`.
-    private var loadStartedAt = Date()
 
     /// Builds each feed load (slices, sports, cars) from the feed file.
-    private lazy var feedLoader = SellwildFeedLoader(fetcher: environment.makeFeedFetcher(),
-                                                     uid: SellwildSession.shared.uid)
+    private(set) lazy var feedLoader = SellwildFeedLoader(fetcher: environment.makeFeedFetcher(),
+                                                          uid: SellwildSession.shared.uid)
     /// The current feed load's counts for its events; nil before the first.
-    private var exposure: SellwildFeedExposure?
+    var exposure: SellwildFeedExposure?
     /// Which `load()` is current, so a slow older one is dropped.
-    private var loadGeneration = 0
-    private var viewableTracker = SellwildViewableTracker()
+    var loadGeneration = 0
+    /// How far the current `load()` has come (SellwildFeedView+Load.swift).
+    var progress = LoadProgress()
+    var viewableTracker = SellwildViewableTracker()
     private var viewableTimer: Timer?
     private(set) var appActive = true
     private var lifecycleObservers: [NSObjectProtocol] = []
     /// The current feed load's extra car files for house cards.
-    private var houseCars: SellwildHouseCars?
+    var houseCars: SellwildHouseCars?
     /// The listings house cards of this feed load showed, by id.
-    private var houseShown: [String: SellwildListing] = [:]
+    var houseShown: [String: SellwildListing] = [:]
 
     /// KVO token for `tableView.contentSize`, driving the content-height
     /// callback and self-sizing. Torn down in `deinit`.
@@ -181,55 +185,15 @@ public final class SellwildFeedView: UIView {
         rebuildRows()
     }
 
-    /// Fetch listings and render the feed. A failed fetch is reported by the
-    /// API client; the feed only passes it to the delegate (FAILURES.md 9).
-    public func load() {
-        // A new feed load ends the last one: its feedView goes now.
-        sendFeedView()
-        sendView()
-        loadGeneration += 1
-        let generation = loadGeneration
-        // feed.firstListing: from this load to the first listing on screen, once per process.
-        if firstListingTimer == nil { firstListingTimer = SellwildTiming.start("feed.firstListing") }
-        let config = self.config
-        SellwildLog.debug("[Sellwild] feed load() partner=\(config.partnerCode) col1=\(config.col1 ?? "(nil)") listingsUrl=\(config.effectiveListingsUrl)")
-        refreshControl.beginRefreshing()
-        loadStartedAt = Date()
-        apiClient.fetchListings(config: config) { [weak self] result in
-            DispatchQueue.main.async { self?.listingsFetched(result, config: config, generation: generation) }
-        }
-    }
-
-    private var firstListingTimer: (() -> Double)?
+    /// feed.firstListing: from the first load to the first listing on screen,
+    /// once per process.
+    var firstListingTimer: (() -> Double)?
     private var countedInWindow = false
 
-    // The first listing on screen: records feed.firstListing once per process.
     private func firstListingShown() {
         guard let timer = firstListingTimer else { return }
         firstListingTimer = nil
         if SellwildTiming.claimOnce("feed.firstListing") { _ = timer() }
-    }
-
-    private func listingsFetched(_ result: Result<SellwildListingsResponse, Error>, config: SellwildConfig,
-                                 generation: Int) {
-        guard generation == loadGeneration else { return }
-        switch result {
-        case .success(let response):
-            // Slices, sports and cars each fail open to this feed.
-            feedLoader.load(primary: response, config: config,
-                            geoState: SellwildGeoStore.current?.state) { [weak self] load in
-                guard let self = self, generation == self.loadGeneration else { return }
-                self.refreshControl.endRefreshing()
-                self.finishLoad(with: load)
-            }
-        case .failure(let error):
-            refreshControl.endRefreshing()
-            SellwildAPIClient.shared.sendEvent(
-                ifAny: firstAdViewedGuard.listingsErrorEvent(error.localizedDescription)
-            )
-            delegate?.sellwildFeed(self, didFailWithError: error.localizedDescription)
-            renderAdsAfterListingsFailure()
-        }
     }
 
     /// Force a re-fetch. Wired to the pull-to-refresh control.
@@ -260,36 +224,6 @@ public final class SellwildFeedView: UIView {
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
-    // MARK: Feed load
-
-    private func finishLoad(with load: SellwildFeedLoad) {
-        exposure = SellwildFeedExposure(load: load)
-        houseCars = load.houseCars
-        houseShown = [:]
-        viewableTracker.reset()
-        listings = load.listings
-        sendListingsLoaded(since: loadStartedAt)
-        rebuildRows()
-        SellwildLog.debug("[Sellwild] feed rows=\(rows.count) listings=\(listings.count)")
-        delegate?.sellwildFeedDidLoad(self)
-        // Reliable "listings bound" signal (count == 0 ⇒ empty/header-only).
-        delegate?.sellwildFeed(self, didBecomeReadyWithListingCount: listings.count)
-        updateViewableTimer()
-    }
-
-    /// A listings failure must not take the ads down with it. If nothing but
-    /// the header, or listing stand-ins, is on screen (first load failed), build the rows from the
-    /// schedule with whatever listings we hold — none — so the ad rows still
-    /// render. This is NOT a successful load: neither `sellwildFeedDidLoad` nor
-    /// `didBecomeReadyWithListingCount` fires; the delegate has already been
-    /// told `didFailWithError`. If a previous load already rendered rows, they
-    /// stay untouched (no reload, so on-screen ads aren't torn down). The next
-    /// successful `load()` / pull-to-refresh replaces the rows as usual.
-    private func renderAdsAfterListingsFailure() {
-        guard rows.count <= 1 || showsPlaceholders else { return }
-        rebuildRows()
-    }
-
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if (window != nil) != countedInWindow {
@@ -298,7 +232,7 @@ public final class SellwildFeedView: UIView {
         }
         viewSeenWatch.windowChanged()
         // Leaving the screen ends the feed load's feedView.
-        if window == nil { sendFeedView() }
+        if window == nil { readerLeft() } else { cameOnScreen() }
         updateViewableTimer()
     }
 
@@ -390,7 +324,7 @@ extension SellwildFeedView {
 
     /// Every tap sends one event, also one the host handles itself.
     func handleListingTap(_ listing: SellwildListing) {
-        let tag = exposure?.tag ?? .base(rv: nil)
+        let tag = exposure?.tag(of: listing.id) ?? .base(rv: nil)
         let rules = config.linkRules
         SellwildAPIClient.shared.sendEvent(ifAny: SellwildFeedEvents.click(listing: listing, config: config,
                                                                           tag: tag, rules: rules))
@@ -438,18 +372,6 @@ extension SellwildFeedView {
         }
         return nil
     }
-
-    /// A dequeued cell of the registered type, else a blank cell and
-    /// `feed.cell.invalid` (it used to be a force cast that crashed the app).
-    private func dequeue<Cell: UITableViewCell & SellwildFeedReusableCell>(
-        _ type: Cell.Type, for indexPath: IndexPath, in tableView: UITableView
-    ) -> Cell? {
-        let cell = tableView.dequeueReusableCell(withIdentifier: Cell.reuseId, for: indexPath)
-        if let typed = cell as? Cell { return typed }
-        SellwildFailures.log(code: .feedCellInvalid, component: .feed, severity: .fatal,
-                             message: "a dequeued feed cell had an unexpected type; the row is blank")
-        return nil
-    }
 }
 
 // MARK: - Viewability and events
@@ -459,7 +381,7 @@ extension SellwildFeedView {
     private func observeLifecycle() {
         let center = NotificationCenter.default
         let watch: [(Notification.Name, (SellwildFeedView) -> Void)] = [
-            (UIApplication.didEnterBackgroundNotification, { $0.sendFeedView() }),
+            (UIApplication.didEnterBackgroundNotification, { $0.readerLeft() }),
             (UIApplication.willResignActiveNotification, { $0.appActive = false; $0.updateViewableTimer() }),
             (UIApplication.didBecomeActiveNotification, { $0.appActive = true; $0.updateViewableTimer() })
         ]
@@ -472,7 +394,7 @@ extension SellwildFeedView {
 
     /// Sample what is on screen while the feed is in a window, the app is
     /// active and a feed load is shown.
-    private func updateViewableTimer() {
+    func updateViewableTimer() {
         let run = window != nil && appActive && exposure != nil
         if run, viewableTimer == nil {
             let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.sampleViewable() }
@@ -488,6 +410,7 @@ extension SellwildFeedView {
     /// One viewability sample (the timer's tick): each card's share on
     /// screen. Nothing while the feed has no load or no window.
     func sampleViewable() {
+        noteShownRows()
         guard let exposure = exposure, let window = window else { return }
         var ratios: [String: Double] = [:]
         if !isHidden && alpha > 0.01 {
@@ -514,8 +437,15 @@ extension SellwildFeedView {
         return (listing, cell.convert(cell.bounds, to: window))
     }
 
+    /// The app went to the background, or the feed left the screen: the
+    /// feedView goes if the reader has seen or tapped anything. Else it waits:
+    /// a reader who comes back can still count, and a load has one feedView.
+    private func readerLeft() {
+        if exposure?.hasCounts == true { sendFeedView() }
+    }
+
     /// The feed load's feedView, once.
-    private func sendFeedView() {
+    func sendFeedView() {
         guard let fields = exposure?.takeFeedView() else { return }
         SellwildAPIClient.shared.sendEvent(SellwildFeedEvents.feedView(config: config, fields: fields))
         SellwildAPIClient.shared.flushEvents()
@@ -612,7 +542,7 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
             cell.configure()
             return cell
         case .gamAd, .directAd, .banner:
-            guard let cell = dequeue(SellwildFeedAdRowCell.self, for: indexPath, in: tableView) else {
+            guard let cell = dequeueAdCell(for: indexPath, in: tableView) else {
                 return UITableViewCell()
             }
             configureAdCell(cell, row: indexPath.row)
@@ -624,6 +554,7 @@ extension SellwildFeedView: UITableViewDataSource, UITableViewDelegate {
     /// kept its row (SellwildFeedView+Rows.swift), so showing one counts too.
     public func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
         rowDrawn(indexPath.row)
+        noteShown(cell, row: indexPath.row)
     }
 
     public func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

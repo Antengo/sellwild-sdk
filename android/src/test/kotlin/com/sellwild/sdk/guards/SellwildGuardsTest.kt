@@ -117,6 +117,8 @@ class SellwildGuardsTest {
                 "\"main\"\n  at com.sellwild.sdk.SellwildFeedView.load(SellwildFeedView.kt:262)\n"
             ),
         )
+        // Android freed memory while the app was away: no report.
+        manager.addApplicationExitInfo(exit(ApplicationExitInfo.REASON_LOW_MEMORY, 400))
         SellwildGuards.reportExits(app)
 
         assertEquals(

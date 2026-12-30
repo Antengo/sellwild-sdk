@@ -319,7 +319,7 @@ func sellwildFeed(_ feed: SellwildFeedView, didTapListing listing: SellwildListi
 }
 ```
 
-`tapURL(partnerCode:bhTag:)` builds the link the SDK would open. In SwiftUI, return `true` or `false` from `onListingTap`.
+`tapURL(partnerCode:bhTag:)` builds a link that opens the listing. After 1.15.0, add `linkRules: feed.config.linkRules` to use the link rules Sellwild sets for your app, as the SDK's own taps do. In SwiftUI, return `true` or `false` from `onListingTap`.
 
 ## Your own listing UI
 
@@ -338,7 +338,7 @@ func loadListings(config: SellwildConfig) async {
 }
 ```
 
-There is also a completion-handler version, `fetchListings(config:completion:)`. Each `SellwildListing` has `id`, `title`, `price`, `currency`, `photos`, `user` and more; `displayPrice` and `primaryPhoto` are shortcuts. A photo `url` can be an `https` URL or a `data:` URI, so handle both. Open taps with `tapURL(partnerCode:bhTag:)`. Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them. Full list: [API reference](/guide/api-reference).
+There is also a completion-handler version, `fetchListings(config:completion:)`. Each `SellwildListing` has `id`, `title`, `price`, `currency`, `photos`, `user` and more; `displayPrice` and `primaryPhoto` are shortcuts. A photo `url` can be an `https` URL or a `data:` URI, so handle both. Open taps with `tapURL(partnerCode:bhTag:)` (after 1.15.0, add `linkRules: config.linkRules`). Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them. Full list: [API reference](/guide/api-reference).
 
 ## Lifecycle
 

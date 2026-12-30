@@ -1,4 +1,4 @@
-import 'react-native';
+import {Linking} from 'react-native';
 import React from 'react';
 import {act, create} from 'react-test-renderer';
 import type {ReactTestInstance} from 'react-test-renderer';
@@ -7,6 +7,7 @@ import type {SellwildConfig} from '@sellwild/react-native-sdk';
 import {buildConfig} from '@sellwild/sdk-core';
 import type {ClientFailureEvent} from '@sellwild/sdk-core';
 import {DiagnosticsScreen} from '../src/DiagnosticsScreen';
+import {ListingsScreen} from '../src/ListingsScreen';
 import {SampleId} from '../src/sampleIds';
 import {
   configSourceOf,
@@ -125,6 +126,31 @@ describe('sample model', () => {
     expect(flushes).toBe(1);
     await Promise.resolve();
     expect(heard).toEqual([['config.fetch.http']]);
+  });
+});
+
+describe('ListingsScreen', () => {
+  it('opens the link the hook gives a tapped listing, also one with no url of its own', async () => {
+    const realFetch = global.fetch;
+    const answer = {result: {rs: [{id: '7', title: 'Bike', photos: []}]}};
+    global.fetch = () => Promise.resolve(new Response(JSON.stringify(answer)));
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const tree = create(<ListingsScreen config={sampleConfig()} />);
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const card = tree.root.findAll(
+      n => n.props.listing?.id === '7' && n.props.onPress,
+    )[0];
+    act(() => card.props.onPress(card.props.listing));
+    expect(openURL).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^https:\/\/sellwild\.com\/product\/7\?p=sellwild&/,
+      ),
+    );
+    await act(async () => tree.unmount());
+    openURL.mockRestore();
+    global.fetch = realFetch;
   });
 });
 

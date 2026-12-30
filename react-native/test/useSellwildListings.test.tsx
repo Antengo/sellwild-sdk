@@ -150,7 +150,8 @@ describe('useSellwildListings', () => {
     vi.stubGlobal(
       'fetch',
       vi
-        .fn()
+        // Last: the events sent on unmount.
+        .fn(() => Promise.resolve(new Response()))
         .mockImplementationOnce(() => new Promise<Response>((resolve) => { failOld = resolve }))
         .mockImplementationOnce(() => new Promise<Response>((resolve) => { answerNew = resolve })),
     )
@@ -246,6 +247,10 @@ describe('useSellwildListings: taps, links and views', () => {
     expect(r.urlFor(card)).toBe(r.session!.urlFor(card))
     expect(r.onListingTap(card)).toBe(r.session!.urlFor(card))
     expect(r.cardLook(card)).toEqual(r.session!.look(card))
+    // A listing with no id is not counted, now or on the way back.
+    act(() => r.reportVisibility({ title: 'no id' } as unknown as SellwildListing, 1))
+    act(() => emitAppState('active'))
+    expect(r.session!.viewability.pending()).toBe(false)
     expect(events().filter((e) => e.startsWith('click'))).toHaveLength(1)
     act(() => probe.tree.unmount())
   })
@@ -336,5 +341,366 @@ describe('useSellwildListings: taps, links and views', () => {
     act(() => { vi.advanceTimersByTime(1300) })
     expect(r.session!.viewability.pending()).toBe(false)
     act(() => probe.tree.unmount())
+  })
+})
+
+// A load that replaces another, and a reader who leaves and comes back.
+describe('useSellwildListings: sessions, the background and later settings', () => {
+  const FEED = 'https://cache.sellwild.com/listings-hook-steps'
+  type Loaded = Awaited<ReturnType<core.FeedFetcher>>
+
+  const feed = (...ids: string[]): Loaded => ({
+    kind: 'body',
+    text: JSON.stringify({ result: { rs: ids.map((id) => ({ id, title: `item ${id}` })) } }),
+    headers: {},
+  })
+  const gone: Loaded = { kind: 'http', status: 404 }
+
+  /** A fetcher whose every call waits for answer(). */
+  function heldFetcher() {
+    const waiting: Array<(r: Loaded) => void> = []
+    let calls = 0
+    const fetcher = (): Promise<Loaded> => {
+      calls++
+      return new Promise((resolve) => { waiting.push(resolve) })
+    }
+    const answer = async (r: Loaded) => {
+      await act(() => Promise.resolve(waiting.shift()!(r)))
+      await flush()
+    }
+    return { fetcher, answer, calls: () => calls }
+  }
+
+  const config = (remote: Record<string, unknown> = {}): SellwildConfig => ({ ...sellwildConfig({ listingsUrl: FEED }), remote })
+
+  /** The hook with its first load done. */
+  async function started(first: Loaded = feed('1', '2'), remote: Record<string, unknown> = {}) {
+    const sink = vi.fn<(e: SdkEvent) => void>()
+    const net = heldFetcher()
+    const probe = await mount(config(remote), { sink, fetcher: net.fetcher })
+    await net.answer(first)
+    const named = (name: string) => sink.mock.calls.map(([e]) => e).filter((e) => e.event === name)
+    const refresh = async () => {
+      await act(() => Promise.resolve(probe.current().refresh()))
+      await flush()
+    }
+    return { probe, net, named, refresh }
+  }
+
+  const fakeClock = () => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+  const show = (probe: Probe, item: SellwildListing, isViewable = true) =>
+    act(() => probe.current().onViewableItemsChanged({ viewableItems: [], changed: [{ item, isViewable }] }))
+
+  /**
+   * A mounted FlatList, as React Native's ViewabilityHelper and FlatList
+   * report: only rows that changed, newly shown ones first; with numColumns a
+   * row is keyed by all its items and reported item by item. One that
+   * unmounts says nothing; a new one starts with nothing shown.
+   */
+  function flatList(probe: Probe, numColumns = 1) {
+    let rows = new Map<string, string[]>()
+    const tokens = (from: Map<string, string[]>, keep: (key: string) => boolean, isViewable: boolean) =>
+      [...from].filter(([key]) => keep(key)).flatMap(([, ids]) => ids.map((id) => ({
+        item: probe.current().listings.find((l) => l.id === id) ?? { id },
+        isViewable,
+      })))
+    return (...onScreen: string[]) => {
+      const next = new Map<string, string[]>()
+      for (let i = 0; i < onScreen.length; i += numColumns) {
+        const row = onScreen.slice(i, i + numColumns)
+        next.set(row.join(':'), row)
+      }
+      const prev = rows
+      const changed = [...tokens(next, (key) => !prev.has(key), true), ...tokens(prev, (key) => !next.has(key), false)]
+      rows = next
+      if (changed.length) act(() => probe.current().onViewableItemsChanged({ viewableItems: tokens(next, () => true, true), changed }))
+    }
+  }
+  const viewable = (probe: Probe, ...ids: string[]) => ids.filter((id) => probe.current().session!.viewability.isViewable(id))
+
+  it('a host that hides its list while loading: only what the new list shows counts for the new load', async () => {
+    fakeClock()
+    const all = ['1', '2', '20', '21']
+    const { probe, net, refresh } = await started(feed(...all))
+    flatList(probe)('20', '21')
+    await refresh()
+    await net.answer(feed(...all))
+    wait(100)
+    // The new list starts at the top; the old one never said 20 and 21 left.
+    const list = flatList(probe)
+    list('1', '2')
+    wait(1300)
+    expect(viewable(probe, ...all)).toEqual(['1', '2'])
+    // Later reports are changes only, and drop nothing still on screen.
+    list('2', '20')
+    wait(1300)
+    expect(viewable(probe, ...all)).toEqual(['1', '2', '20'])
+    act(() => probe.tree.unmount())
+  })
+
+  it('a list hidden for a refresh that fails, or that ends in the background, brings back only what it shows again', async () => {
+    fakeClock()
+    const all = ['1', '2', '20']
+    const { probe, net, refresh } = await started(feed(...all))
+    flatList(probe)('20')
+    await refresh()
+    await net.answer(gone)
+    expect(takeFailureEvents().map((e) => e.action)).toEqual(['listings.fetch.http'])
+    flatList(probe)('1')
+    wait(1300)
+    expect(viewable(probe, ...all)).toEqual(['1'])
+
+    await refresh()
+    act(() => emitAppState('background'))
+    await net.answer(feed(...all))
+    flatList(probe)('2')
+    act(() => emitAppState('active'))
+    wait(1300)
+    expect(viewable(probe, ...all)).toEqual(['2'])
+    act(() => probe.tree.unmount())
+  })
+
+  it('a list that stayed on screen keeps the cards it still shows after a refresh, when others change', async () => {
+    fakeClock()
+    const { probe, net, refresh } = await started(feed('1', '2', '3'))
+    const list = flatList(probe)
+    list('1', '2')
+    await refresh()
+    await net.answer(feed('1', '2', '3'))
+    wait(500)
+    list('2', '3')
+    wait(600)
+    // 2 was in view all along: its second did not start over.
+    expect(viewable(probe, '1', '2', '3')).toEqual(['2'])
+    wait(700)
+    expect(viewable(probe, '1', '2', '3')).toEqual(['2', '3'])
+    act(() => probe.tree.unmount())
+  })
+
+  it('two lists on screen: a report from one drops no card of the other', async () => {
+    fakeClock()
+    const { probe } = await started(feed('1', '2', '3'))
+    flatList(probe)('1')
+    const second = flatList(probe)
+    second('2')
+    second('3')
+    act(() => emitAppState('background'))
+    act(() => emitAppState('active'))
+    wait(1300)
+    expect(viewable(probe, '1', '2', '3')).toEqual(['1', '3'])
+    act(() => probe.tree.unmount())
+  })
+
+  it('with numColumns, a card that moves to another row stays on screen for the new load', async () => {
+    fakeClock()
+    const { probe, net, refresh } = await started(feed('1', '2', '3', '4'))
+    const list = flatList(probe, 2)
+    list('1', '2')
+    await refresh()
+    await net.answer(feed('1', '3', '2', '4'))
+    list('1', '3')
+    wait(1300)
+    expect(viewable(probe, '1', '2', '3')).toEqual(['1', '3'])
+    act(() => probe.tree.unmount())
+  })
+
+  it('a refresh keeps the last session until the new load succeeds: taps still carry the partner and count, and its feedView goes once', async () => {
+    const { probe, net, named, refresh } = await started()
+    const old = probe.current().session!
+    const [card] = probe.current().listings
+
+    await refresh()
+    expect(net.calls()).toBe(2)
+    expect(probe.current().loading).toBe(true)
+    expect(probe.current().session).toBe(old)
+    expect(probe.current().onListingTap(card)).toContain(`?p=${config().partnerCode}&`)
+    expect(probe.current().urlFor(card)).toBe(old.urlFor(card))
+    expect(named('click').map((e) => e.label)).toEqual(['1'])
+    act(() => old.cardViewable(card))
+    expect(named('feedView')).toEqual([])
+
+    await net.answer(feed('3'))
+    expect(probe.current().session).not.toBe(old)
+    expect(named('feedView').map((e) => e.attributes?.pf_fk)).toEqual(['1'])
+
+    act(() => probe.tree.unmount())
+    expect(named('feedView')).toHaveLength(1)
+  })
+
+  it('a refresh that fails keeps the old session, which still sends one feedView', async () => {
+    const { probe, net, named, refresh } = await started()
+    const old = probe.current().session!
+    const [card] = probe.current().listings
+    act(() => old.cardViewable(card))
+
+    await refresh()
+    await net.answer(gone)
+    expect(takeFailureEvents().map((e) => e.action)).toEqual(['listings.fetch.http'])
+    expect(probe.current().error).toBeInstanceOf(Error)
+    expect(probe.current().session).toBe(old)
+    expect(probe.current().onListingTap(card)).toBe(old.urlFor(card))
+    expect(named('feedView')).toEqual([])
+
+    act(() => probe.tree.unmount())
+    expect(named('feedView').map((e) => e.attributes?.pf_fk)).toEqual(['1'])
+  })
+
+  it('a card waiting out its second when a refresh starts still counts', async () => {
+    fakeClock()
+    const { probe, refresh } = await started()
+    const old = probe.current().session!
+    show(probe, probe.current().listings[0])
+    await refresh()
+    wait(1300)
+    expect(old.viewability.isViewable('1')).toBe(true)
+    act(() => probe.tree.unmount())
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a card on screen before and after a refresh counts for the new load too; one the new load lacks does not', async () => {
+    fakeClock()
+    const { probe, net, named, refresh } = await started()
+    const [one, two] = probe.current().listings
+    show(probe, one)
+    show(probe, two)
+    await refresh()
+    // FlatList says nothing here: the same card is still on screen.
+    await net.answer(feed('9', '2'))
+    const s = probe.current().session!
+    wait(1300)
+    expect(s.viewability.isViewable('2')).toBe(true)
+    expect(s.viewability.isViewable('1')).toBe(false)
+    act(() => probe.tree.unmount())
+    expect(named('feedView')).toHaveLength(1)
+  })
+
+  it.each([
+    ['slices', { SLICES: true }],
+    ['sports', { LOCALIZED_LISTINGS: { baseUrl: 'https://cache.example.com/', urlTemplate: 'sports-img-data-sm-{state}.json', frequency: 10 } }],
+    ['cars', { LOCAL_CAR_LANES: [{ lane: 'examplecars', percent: 10 }] }],
+    ['link rules', { linkRules: appConfig({}, 'link-rules').linkRules }],
+  ])('a config that arrives later with %s loads again; a new object with the same content does not', async (_name, remote) => {
+    const { probe, net } = await started()
+    await probe.rerender(config({}))
+    await flush()
+    expect(net.calls()).toBe(1)
+
+    await probe.rerender(config(remote))
+    await flush()
+    expect(net.calls()).toBe(2)
+
+    for (let i = 0; i < 3; i++) await probe.rerender(config(JSON.parse(JSON.stringify(remote)) as Record<string, unknown>))
+    await flush()
+    expect(net.calls()).toBe(2)
+    act(() => probe.tree.unmount())
+  })
+
+  it('back from the background, the cards still on screen count again without a new report', async () => {
+    fakeClock()
+    const { probe, named } = await started(feed('1', '2', '3'))
+    const s = probe.current().session!
+    const [one, two] = probe.current().listings
+    show(probe, one)
+    show(probe, two)
+    act(() => probe.current().reportVisibility('3', 0.7))
+    wait(500)
+    act(() => emitAppState('background'))
+    // Nothing counted yet, so nothing sent: this load can still send its feedView.
+    expect(named('feedView')).toEqual([])
+    // It left the screen while the app was away.
+    show(probe, two, false)
+    wait(5000)
+    expect(vi.getTimerCount()).toBe(0)
+
+    act(() => emitAppState('active'))
+    wait(750)
+    // A full second in view starts over.
+    expect(s.viewability.isViewable('1')).toBe(false)
+    wait(500)
+    expect(['1', '2', '3'].map((id) => s.viewability.isViewable(id))).toEqual([true, false, true])
+    expect(vi.getTimerCount()).toBe(0)
+    act(() => emitAppState('background'))
+    expect(named('feedView')).toHaveLength(1)
+    act(() => probe.tree.unmount())
+    expect(named('feedView')).toHaveLength(1)
+  })
+
+  it('a load that ends in the background counts nothing until the app is back', async () => {
+    fakeClock()
+    const { probe, net, refresh } = await started()
+    show(probe, probe.current().listings[0])
+    await refresh()
+    act(() => emitAppState('background'))
+    await net.answer(feed('1'))
+    const s = probe.current().session!
+    wait(5000)
+    expect(s.viewability.isViewable('1')).toBe(false)
+    act(() => emitAppState('active'))
+    wait(1300)
+    expect(s.viewability.isViewable('1')).toBe(true)
+    act(() => probe.tree.unmount())
+  })
+
+  it('back from the background before the first load, nothing happens', async () => {
+    const { fetcher } = heldFetcher()
+    const probe = await mount(config(), { sink: vi.fn(), fetcher })
+    act(() => emitAppState('background'))
+    act(() => emitAppState('active'))
+    expect(probe.current()).toMatchObject({ loading: true, session: null })
+    act(() => probe.tree.unmount())
+  })
+
+  describe('with the SDK\'s own events queue', () => {
+    /** The names of the events POSTed so far. */
+    function recordPosts() {
+      const posted: string[] = []
+      vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
+        expect(url).toBe(core.EVENTS_URL)
+        posted.push(...(JSON.parse(init.body as string) as SdkEvent[]).map((e) => e.event))
+        return Promise.resolve(new Response())
+      }))
+      return posted
+    }
+
+    async function loadedWithQueue() {
+      const posted = recordPosts()
+      core.eventQueue.flush()
+      posted.length = 0
+      const net = heldFetcher()
+      const probe = await mount(config(), { fetcher: net.fetcher })
+      await net.answer(feed('1'))
+      return { probe, posted, net }
+    }
+
+    it('a tap that opens the browser sends its click as the app goes to the background', async () => {
+      const { probe, posted } = await loadedWithQueue()
+      act(() => { probe.current().onListingTap(probe.current().listings[0]) })
+      act(() => probe.current().session!.cardViewable('1'))
+      expect(posted).toEqual([])
+      act(() => emitAppState('background'))
+      expect(posted).toEqual(['view', 'click', 'feedView'])
+      act(() => probe.tree.unmount())
+    })
+
+    it('unmounting sends what is waiting', async () => {
+      const { probe, posted } = await loadedWithQueue()
+      act(() => { probe.current().onListingTap(probe.current().listings[0]) })
+      act(() => probe.current().session!.cardViewable('1'))
+      act(() => probe.tree.unmount())
+      expect(posted).toEqual(['view', 'click', 'feedView'])
+    })
+
+    it('a load that ends in the background sends the old load\'s feedView at once', async () => {
+      const { probe, posted, net } = await loadedWithQueue()
+      await act(() => Promise.resolve(probe.current().refresh()))
+      act(() => emitAppState('background'))
+      expect(posted).toEqual(['view'])
+      // A card counted after the app left, before the new load took over.
+      act(() => probe.current().session!.cardViewable('1'))
+      await net.answer(feed('2'))
+      expect(posted).toEqual(['view', 'feedView'])
+      act(() => probe.tree.unmount())
+    })
   })
 })

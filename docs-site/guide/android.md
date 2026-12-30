@@ -338,7 +338,7 @@ fun SellwildBannerSlot(
 `onListingTap` returns a `Boolean`:
 
 - `false`: the SDK opens the listing in Chrome Custom Tabs.
-- `true`: you handle the tap, for example with your own screen. `listing.tapUrl(config.partnerCode, config.bhTag)` gives the link the SDK would open. After 1.12.1, prefer `feedView.urlFor(listing)`: it gives the exact link for the feed on screen, or null when the listing has none.
+- `true`: you handle the tap, for example with your own screen. `listing.tapUrl(config.partnerCode, config.bhTag)` gives a link that opens the listing. After 1.15.0, prefer `feedView.urlFor(listing)`: it gives the exact link the SDK would open, or null when the listing has none.
 
 ## Your own listing UI
 
@@ -367,7 +367,7 @@ fun describe(listing: SellwildListing, config: SellwildConfig): String {
 }
 ```
 
-Useful fields on `SellwildListing`: `id`, `title`, `price`, `currency`, `displayPrice` (whole number, or null when there is no price), `photos`, `primaryPhotoUrl`, `user` (seller), and `tapUrl(...)` for the link to open. Photo addresses can be `https` URLs or inline `data:` images, so use an image loader that handles both.
+Useful fields on `SellwildListing`: `id`, `title`, `price`, `currency`, `displayPrice` (whole number, or null when there is no price), `photos`, `primaryPhotoUrl`, `user` (seller), and `tapUrl(...)` for the link to open. After 1.15.0, use `tapUrl(config.partnerCode, config.bhTag, remoteJson = config.remoteJson)` to apply the link rules Sellwild sets for your app, as the feed does. Photo addresses can be `https` URLs or inline `data:` images, so use an image loader that handles both.
 
 A `SellwildAPIClient` keeps fetched listings in memory; call `clearCache()` to fetch fresh ones. Listings you draw yourself carry no ads; add `SellwildAdView` slots where you want them.
 

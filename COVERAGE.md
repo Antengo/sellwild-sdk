@@ -6,13 +6,13 @@ Suite times and the fastest checks are in [TESTING.md](TESTING.md).
 
 Gate = all runtime code minus the exclusions listed below. Each exclusion has a reason. Branches on iOS are llvm-cov regions, because Swift has no branch data. Enforced in CI.
 
-**CI enforces these numbers.** `.github/workflows/ci.yml` runs each platform's full unit suite with coverage on every pull request that touches that platform, and every job on push to main and nightly (TESTING.md, CI) (core and react-native vitest, Android Gradle + Kover, iOS `xcodebuild test -enableCodeCoverage YES`, and contracts `node --test`, validate and the print gate), and each job fails when its fresh `coverage-summary/<platform>.json` is under its minimums in `tools/coverage-thresholds.json` (`node tools/coverage-gate.mjs --only <platform>`). Those minimums are the numbers below: lines and functions at 100 wherever reached, branches (regions on iOS) at what the tests reach. Raise a minimum when coverage rises; lowering one needs a reason here.
+**CI enforces these numbers.** `.github/workflows/ci.yml` runs each platform's full unit suite with coverage on every pull request that touches that platform, and every job on push to main and nightly (TESTING.md, CI) (core and react-native vitest, Android Gradle + Kover, iOS `xcodebuild test -enableCodeCoverage YES`, and contracts `node --test`, validate and the print gate), and each job fails when its fresh `coverage-summary/<platform>.json` is under its minimums in `tools/coverage-thresholds.json` (`node tools/coverage-gate.mjs --only <platform>`). The table has the numbers of the last full local run; the minimums sit at or just under them: lines and functions at 100 wherever reached, branches (regions on iOS) at what the tests reach. Raise a minimum when coverage rises; lowering one needs a reason here.
 
 | Platform | Gate lines | Gate branches | Gate functions | Whole lines | Whole branches | Whole functions | Exclusions |
 |---|---|---|---|---|---|---|---|
-| android | 100.00 | 98.78 | 100.00 | 99.48 | 98.71 | 97.68 | 3 |
+| android | 100.00 | 98.81 | 100.00 | 99.66 | 98.76 | 98.66 | 3 |
 | core | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 | 1 |
-| ios | 100.00 | 99.50 | 99.47 | 98.93 | 98.49 | 97.31 | 17 |
+| ios | 100.00 | 99.63 | 99.63 | 99.29 | 99.00 | 98.33 | 17 |
 | react-native | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 | 100.00 | 2 |
 
 What the gates cover:
@@ -48,22 +48,22 @@ Each one is code the tests may not or cannot run:
 
 ### ios
 1. `ios/Sources/SellwildSDK/Failures/SellwildFailureCode.swift`: type-only and generated: a String enum of registry raw values, written by contracts/scripts/gen-codes.mjs from contracts/failure-codes.json. No executable regions; SellwildFailureCodeTests checks it against the registry.
-2. `ios/Sources/SellwildSDK/SellwildAdNetwork.swift:58-61`: third-party-object: only Prebid's auction creates a winning bid.
-3. `ios/Sources/SellwildSDK/SellwildAdNetwork.swift:65-80`: network-call: GAM, Prebid Server, Safari; tests replace the environment.
-4. `ios/Sources/SellwildSDK/SellwildPrebidMobile.swift:66-81`: third-party-init: MobileAds.start and SellwildPrebid.initializeSDK need the app's GMA application id and the network; the outcome handlers below are tested.
-5. `ios/Sources/SellwildSDK/SellwildPrebidMobile.swift:85-88`: fetch-demand: BannerAdUnit.fetchDemand sends the Prebid Server request.
-6. `ios/Sources/SellwildSDK/SellwildListingCardView.swift:81-81`: crash-guard: init(coder:) traps by design; the feed builds the card in code.
-7. `ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:31-35`: network-call: Safari loads the page; tests replace the environment.
-8. `ios/Sources/SellwildSDK/SellwildHouseAdView.swift:93-93`: crash-guard: init(coder:) traps by design (storyboards are not supported).
-9. `ios/Sources/SellwildSDK/Guards/SellwildGuards.swift:124-124`: os-report: only MetricKit creates an MXDiagnosticPayload (no public init).
-10. `ios/Sources/SellwildSDK/SellwildNativeAdView.swift:61-61`: crash-guard: init(coder:) traps by design (storyboards are not supported).
-11. `ios/Sources/SellwildSDK/SellwildNativeAdView.swift:271-273`: fetch-demand: NativeRequest.fetchDemand sends the Prebid Server request.
-12. `ios/Sources/SellwildSDK/SellwildSwiftUI.swift:134-145`: preview: Xcode previews run this; the app and the tests never do.
-13. `ios/Sources/SellwildSDK/SellwildFeedView.swift:135-135`: crash-guard: init(coder:) traps by design (storyboards are not supported).
-14. `ios/Sources/SellwildSDK/SellwildFeedView.swift:519-519`: crash-guard: init(coder:) traps by design; the feed registers this cell by class.
-15. `ios/Sources/SellwildSDK/SellwildFeedView.swift:559-559`: crash-guard: init(coder:) traps by design; the feed registers this cell by class.
-16. `ios/Sources/SellwildSDK/SellwildFeedView.swift:614-614`: crash-guard: init(coder:) traps by design; the feed registers this cell by class.
-17. `ios/Sources/SellwildSDK/SellwildAdView.swift:205-208`: crash-guard: init(coder:) traps by design (storyboards are not supported); the report it sends first is tested through reportUnsupportedInit().
+2. `ios/Sources/SellwildSDK/SellwildAdView.swift:217-220`: crash-guard: init(coder:) traps by design (storyboards are not supported); the report it sends first is tested through reportUnsupportedInit().
+3. `ios/Sources/SellwildSDK/Guards/SellwildGuards.swift:124-124`: os-report: only MetricKit creates an MXDiagnosticPayload (no public init).
+4. `ios/Sources/SellwildSDK/SellwildHouseAdView.swift:93-93`: crash-guard: init(coder:) traps by design (storyboards are not supported).
+5. `ios/Sources/SellwildSDK/SellwildFeedView.swift:174-174`: crash-guard: init(coder:) traps by design (storyboards are not supported).
+6. `ios/Sources/SellwildSDK/SellwildListingCardView.swift:95-95`: crash-guard: init(coder:) traps by design; the feed builds the card in code.
+7. `ios/Sources/SellwildSDK/SellwildNativeAdView.swift:61-61`: crash-guard: init(coder:) traps by design (storyboards are not supported).
+8. `ios/Sources/SellwildSDK/SellwildNativeAdView.swift:271-273`: fetch-demand: NativeRequest.fetchDemand sends the Prebid Server request.
+9. `ios/Sources/SellwildSDK/SellwildPrebidMobile.swift:66-81`: third-party-init: MobileAds.start and SellwildPrebid.initializeSDK need the app's GMA application id and the network; the outcome handlers below are tested.
+10. `ios/Sources/SellwildSDK/SellwildPrebidMobile.swift:85-88`: fetch-demand: BannerAdUnit.fetchDemand sends the Prebid Server request.
+11. `ios/Sources/SellwildSDK/SellwildAdNetwork.swift:59-62`: third-party-object: only Prebid's auction creates a winning bid.
+12. `ios/Sources/SellwildSDK/SellwildAdNetwork.swift:66-81`: network-call: GAM, Prebid Server, Safari; tests replace the environment.
+13. `ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:33-37`: network-call: Safari loads the page; tests replace the environment.
+14. `ios/Sources/SellwildSDK/SellwildFeedCells.swift:53-53`: crash-guard: init(coder:) traps by design; the feed registers this cell by class.
+15. `ios/Sources/SellwildSDK/SellwildFeedCells.swift:100-100`: crash-guard: init(coder:) traps by design; the feed registers this cell by class.
+16. `ios/Sources/SellwildSDK/SellwildFeedCells.swift:197-197`: crash-guard: init(coder:) traps by design; the feed registers this cell by class.
+17. `ios/Sources/SellwildSDK/SellwildSwiftUI.swift:134-145`: preview: Xcode previews run this; the app and the tests never do.
 
 ### react-native
 1. `ios/**`: RN native bridge glue: needs an RN host app build

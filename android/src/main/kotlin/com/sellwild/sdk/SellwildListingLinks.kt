@@ -12,6 +12,9 @@ internal object SellwildListingLinks {
 
     const val PRODUCT_URL = "https://sellwild.com/product"
 
+    /** The data source whose listings open their `remote_url` when the app config has no link rules. */
+    private const val DEALER_SOURCE = "31"
+
     /** Codes of the failures a link reports (spec section 9). */
     const val INVALID = com.sellwild.sdk.failures.SellwildFailureCode.LISTINGS_ITEM_URL_INVALID
 
@@ -86,7 +89,8 @@ internal object SellwildListingLinks {
      * 3. else the sellwild.com product page with the partner and `sw=` (and the
      *    shop's product query for a shop data source listing).
      * A link that is not http(s) is refused: the product page instead, and a
-     * `listings.item_url.invalid` failure. With no rules, links open as they are.
+     * `listings.item_url.invalid` failure. With no rules at all, links open as
+     * they are, the `remote_url` of a [DEALER_SOURCE] listing too.
      */
     fun listingUrl(
         listing: Input,
@@ -105,11 +109,14 @@ internal object SellwildListingLinks {
     fun canOpen(listing: Input, rules: SellwildLinkRules): Boolean =
         listing.id.isNotEmpty() || !listing.url.isNullOrEmpty() || dealerRemote(listing, rules) != null
 
-    /** The dealer rule and the `remote_url` a listing of its data source opens; null for any other listing. */
-    private fun dealerRemote(listing: Input, rules: SellwildLinkRules): Pair<SellwildLinkRules.Dealer, String>? {
-        val dealer = rules.dealer?.takeIf { it.dataSource == listing.dataSourceId } ?: return null
-        val remote = listing.remoteUrl
-        return if (remote.isNullOrEmpty()) null else dealer to remote
+    /**
+     * The `remote_url` a listing of the dealer data source opens; null for any other listing.
+     * The rules name that data source; with none at all it is [DEALER_SOURCE], as it was
+     * before there were rules.
+     */
+    private fun dealerRemote(listing: Input, rules: SellwildLinkRules): String? {
+        val source = (if (rules == SellwildLinkRules.NONE) DEALER_SOURCE else rules.dealer?.dataSource) ?: return null
+        return listing.remoteUrl?.takeIf { it.isNotEmpty() && source == listing.dataSourceId }
     }
 
     @Suppress("ReturnCount") // spec 5: one return per link rule, in the web's order
@@ -135,9 +142,8 @@ internal object SellwildListingLinks {
         }
         val remote = dealerRemote(listing, rules)
         if (remote != null) {
-            val (rule, link) = remote
-            val opened = if (rule.matches(link)) dealerTaggedUrl(link, partnerCode, rule.tagParam) else link
-            return Resolved(opened)
+            if (dealer == null || !dealer.matches(remote)) return Resolved(remote)
+            return Resolved(dealerTaggedUrl(remote, partnerCode, dealer.tagParam))
         }
         val productQuery = shop?.takeIf { it.dataSource == listing.dataSourceId }?.productQuery.orEmpty()
         val partner = "p=$partnerCode&utm_source=$partnerCode"

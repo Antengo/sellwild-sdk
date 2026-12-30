@@ -31,10 +31,13 @@ final class SellwildTapURLTests: XCTestCase {
         let dealer = try listing(["dataSourceId": "31", "url": "", "remote_url": "https://www.dealer.example?ad=1"])
         XCTAssertEqual(dealer.tapURL(partnerCode: "p", linkRules: exampleLinkRules, readerId: reader),
                        "https://www.dealer.example/?ad=1&tag=p")
-        XCTAssertEqual(dealer.tapURL(partnerCode: "p", readerId: reader),
-                       "\(product)?p=p&utm_source=p&sw=\(swTag)&sw_wuid=\(reader)", "no dealer rule: the product page")
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p", linkRules: .none, readerId: reader),
+                       "https://www.dealer.example?ad=1", "no rules at all: as it is")
+        let shopOnly = SellwildLinkRules(dealer: nil, shop: exampleLinkRules.shop)
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p", linkRules: shopOnly, readerId: reader),
+                       "\(product)?p=p&utm_source=p&sw=\(swTag)&sw_wuid=\(reader)", "rules, but no dealer")
         let noId = try listing(["id": "", "dataSourceId": "31", "url": "", "remote_url": "https://www.dealer.example"])
-        XCTAssertNil(noId.tapURL(partnerCode: "p", readerId: reader), "no id and no link it may open")
+        XCTAssertNil(noId.tapURL(partnerCode: "p", linkRules: shopOnly, readerId: reader), "no id, no link it may open")
         XCTAssertEqual(noId.tapURL(partnerCode: "p", linkRules: exampleLinkRules, readerId: reader),
                        "https://www.dealer.example/?tag=p")
 
@@ -46,6 +49,27 @@ final class SellwildTapURLTests: XCTestCase {
         XCTAssertEqual(canonical.tapURL(partnerCode: "", readerId: reader),
                        "\(product)?p=sellwild&utm_source=sellwild&sw=\(swTag)&sw_wuid=\(reader)")
         XCTAssertNil(try listing(["id": "", "dataSourceId": "7"]).tapURL(partnerCode: "p", readerId: reader))
+    }
+
+    /// An app that calls `tapURL(partnerCode:bhTag:)`, as the docs show, keeps
+    /// what it had before there were link rules.
+    func testWithNoRulesPassedDataSource31OpensItsRemoteURL() throws {
+        let remote = "https://www.dealer.example/car?ad=1"
+        let dealer = try listing(["dataSourceId": "31", "url": "", "remote_url": remote])
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p"), remote)
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p", bhTag: "bh"), remote, "as it is: no tag")
+        XCTAssertEqual(dealer.tapURL(partnerCode: "p", readerId: reader), remote)
+        let shape: (String?, String?) -> String? = dealer.tapURL(partnerCode:bhTag:)
+        XCTAssertEqual(shape("p", nil), remote, "the old method by name")
+        XCTAssertEqual(try listing(["id": "", "dataSourceId": "31", "url": "", "remote_url": remote])
+            .tapURL(partnerCode: nil), remote, "it needs no id")
+
+        let own = try listing(["dataSourceId": "31", "url": "https://go.example/1", "remote_url": remote])
+        XCTAssertEqual(own.tapURL(partnerCode: "p"), "https://go.example/1", "its own url first")
+        let other = try listing(["dataSourceId": "7", "url": "", "remote_url": remote])
+        XCTAssertEqual(other.tapURL(partnerCode: "p", readerId: ""), "\(product)?p=p&utm_source=p&sw=\(swTag)")
+        let unsafe = try listing(["dataSourceId": "31", "url": "", "remote_url": "tel:5551234"])
+        XCTAssertEqual(unsafe.tapURL(partnerCode: "p", readerId: ""), "\(product)?p=p&utm_source=p&sw=\(swTag)")
     }
 
     func testTapURLCarriesTheReaderIdOnlyToSellwild() throws {

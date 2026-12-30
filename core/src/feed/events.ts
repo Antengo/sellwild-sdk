@@ -166,6 +166,11 @@ export class FeedExposure {
     return files && files.find((f) => f.file === file)
   }
 
+  /** Whether the reader has seen a card or tapped a local one; pf_cr and pf_lr alone are not a reader's doing. */
+  hasCounts (): boolean {
+    return this.feedSeen || KINDS.some((kind) => (this.locals[kind] || []).some((f) => f.clicks > 0))
+  }
+
   attributes (): Record<string, string> {
     const out: Record<string, string> = {}
     if (this.feedSeen) {

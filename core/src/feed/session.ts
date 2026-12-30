@@ -126,10 +126,10 @@ export class FeedSession {
     return ids
   }
 
-  /** The app went to the background (true sends the load's feedView) or came back. */
+  /** The app went to the background (false: see leave) or came back. */
   setForeground (foreground: boolean): void {
     this.viewability.setForeground(foreground)
-    if (!foreground) this.finish()
+    if (!foreground) this.leave()
   }
 
   /** The URL a tap on `card` opens: the web's listing link, with the reader id on sellwild.com links. */
@@ -170,11 +170,25 @@ export class FeedSession {
     return r.url
   }
 
-  /** Sends the load's `feedView` once (the app went to the background, or the feed left the screen). */
+  /**
+   * The reader left but may come back: sends the load's `feedView` once they
+   * have seen or tapped anything. Else it waits, also with only a pf_cr or
+   * pf_lr to say, so what they see and tap once back still counts.
+   */
+  leave (): void {
+    if (this.exposure.hasCounts()) this.finish()
+  }
+
+  /**
+   * The load is over (a new one replaces it, or its list is gone): sends its
+   * `feedView`, once, when there is anything to send.
+   */
   finish (): void {
     if (this.feedViewSent) return
+    const event = feedViewEvent(this.exposure, this.code)
+    if (!event) return
     this.feedViewSent = true
-    this.send(feedViewEvent(this.exposure, this.code))
+    this.send(event)
   }
 
   /** How a card draws `card`: a local car (or a slice card beside the cars) shows its place on the price line. */

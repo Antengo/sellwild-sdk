@@ -40,7 +40,7 @@ class FeedScheduleTest {
 
     @Test
     fun `one row per token after the header, zones round robin, listings until they run out`() {
-        val built = FeedSchedule.build("LGLDBLLLLX", listings, listOf("z1", "z2"), "b1", noGpid)
+        val built = FeedSchedule.build("LGLDBLLLLX", listings, listOf("z1", "z2"), "b1", gpidBase = noGpid)
 
         assertEquals(
             listOf("H", "l1", "G:z1:null", "l2", "D:z2:null", "B:b1:null", "l3", "l4"),
@@ -51,7 +51,7 @@ class FeedScheduleTest {
 
     @Test
     fun `ad tokens with no zone are dropped and counted per kind`() {
-        val built = FeedSchedule.build("GDBG", listings, emptyList(), null, noGpid)
+        val built = FeedSchedule.build("GDBG", listings, emptyList(), null, gpidBase = noGpid)
 
         assertEquals(listOf("H"), ids(built.value))
         assertEquals(
@@ -65,7 +65,7 @@ class FeedScheduleTest {
 
     @Test
     fun `an empty zone in the list and an empty banner zone drop their rows too`() {
-        val built = FeedSchedule.build("GGB", listings, listOf("z1", ""), "", noGpid)
+        val built = FeedSchedule.build("GGB", listings, listOf("z1", ""), "", gpidBase = noGpid)
 
         assertEquals(listOf("H", "G:z1:null"), ids(built.value))
         assertEquals(listOf("COL1 G/D rows dropped: no MOBILE_ZID zone (1)", "COL1 B rows dropped: no banner zone (1)"), built.issues.map { it.message })

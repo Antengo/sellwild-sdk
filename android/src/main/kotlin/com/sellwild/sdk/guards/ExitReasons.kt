@@ -25,8 +25,9 @@ internal data class ExitReport(
  * [Decision.lastSeen].
  */
 internal object ExitReasons {
-    // ApplicationExitInfo.REASON_* (API 30), copied so this stays pure and testable.
-    const val REASON_LOW_MEMORY = 3
+    // ApplicationExitInfo.REASON_* (API 30), copied so this stays pure and testable. Not
+    // REASON_LOW_MEMORY: Android ends background apps to free memory all the time and names no
+    // cause, so it is a normal exit and not an SDK error.
     const val REASON_CRASH = 4
     const val REASON_CRASH_NATIVE = 5
     const val REASON_ANR = 6
@@ -53,12 +54,6 @@ internal object ExitReasons {
         val ours = text.contains(SDK_PACKAGE)
         val detail = record.description?.takeIf { it.isNotBlank() }
         return when (record.reason) {
-            REASON_LOW_MEMORY -> ExitReport(
-                SellwildFailureCode.SDK_MEMORY_KILLED,
-                SellwildFailureSeverity.ERROR,
-                "killed for low memory",
-                null,
-            )
             REASON_CRASH, REASON_CRASH_NATIVE -> if (!ours) {
                 null
             } else {

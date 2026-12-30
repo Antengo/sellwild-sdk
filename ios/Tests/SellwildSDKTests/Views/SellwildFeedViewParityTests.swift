@@ -58,9 +58,9 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
                         2: [try car("c2", "2024 Honda Civic")],
                         3: [try car("c3", "2024 Mazda CX-5", place: "  ")]],
                        feed: try listings(3))
-        let (feed, delegate) = loadedFeed(try carFeed())
+        let (feed, delegate) = loadedCarFeed(try carFeed())
         let host = display(feed)
-        XCTAssertTrue(delegate.calls.contains("ready 4"), "the slice's car is inserted: \(delegate.calls)")
+        XCTAssertEqual(feed.listings.count, 4, "the slice's car is inserted")
         let ad = try XCTUnwrap(adViews.first)
         let adCell = try XCTUnwrap(ad.superview?.superview as? UITableViewCell)
         let adDelegate = try XCTUnwrap(ad.delegate)
@@ -89,7 +89,7 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
                      try car("c4", "2024 Kia Rio", place: "Akron, OH"),
                      try car("c5", "2024 Kia K5", place: " "), try car("c6", "2024 Ford F-150")]
         try answerCars([1: slice, 2: slice, 3: slice], feed: try listings(6))
-        let (feed, _) = loadedFeed(try carFeed("LLLLLLLLLL"))
+        let (feed, _) = loadedCarFeed(try carFeed("LLLLLLLLLL"))
         let decoded = { (id: String, place: String?) in
             try ListingFactory.decoded(try self.car(id, "2024 Kia", place: place))
         }
@@ -107,7 +107,7 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
     func testNoExtraCarAndNoFeedListingKeepsTheSlot() throws {
         // No feed listing to spare, and every car file is missing.
         try answerCars([:], feed: [])
-        let (feed, delegate) = loadedFeed(try carFeed("LGL"))
+        let (feed, delegate) = loadedCarFeed(try carFeed("LGL"))
         XCTAssertTrue(feed.hasHouseCars, "the car lane is on: \(delegate.calls)")
         let host = display(feed)
         let ad = try XCTUnwrap(adViews.first)
@@ -123,7 +123,7 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
     func testAHouseCardAnswerForAnOlderLoadIsDropped() throws {
         try answerCars([1: [try car("c1", "2024 Kia Soul")], 2: [try car("c2", "2024 Honda Civic")]],
                        feed: try listings(3))
-        let (feed, delegate) = loadedFeed(try carFeed())
+        let (feed, delegate) = loadedCarFeed(try carFeed())
         let host = display(feed)
         let ad = try XCTUnwrap(adViews.first)
         ad.delegate?.sellwildAdView?(ad, didFailWithError: SellwildAdError.nativeNoFill)
@@ -212,16 +212,20 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
 
     func testASlowSliceLoadOvertakenByANewOneIsDropped() throws {
         let feedData = try ListingsResponseFactory.data(listings: listings(2))
+        let slice = try file([try car("late", "Late")])
         let lock = NSLock()
         var manifests = 0
         StubURLProtocol.handler = { request in
-            if request.url?.path.contains("/slices/") == true {
+            let path = request.url?.path ?? ""
+            if path.contains("/slices/s-") { return slice }
+            if path.contains("/slices/") {
                 lock.lock()
                 manifests += 1
                 let first = manifests == 1
                 lock.unlock()
-                if first { Thread.sleep(forTimeInterval: 0.5) }
-                return .init(status: 404)
+                guard first else { return .init(status: 404) }
+                Thread.sleep(forTimeInterval: 0.5)
+                return try .json(["slices": ["s-a1"]])
             }
             return .init(status: 200, headers: ["Content-Type": "application/json"], body: feedData)
         }
@@ -231,9 +235,11 @@ final class SellwildFeedViewParityTests: FeedViewTestCase {
         feed.load()
         spin { lock.lock(); defer { lock.unlock() }; return manifests == 1 }
         feed.load()
-        spin { delegate.calls.contains { $0.hasPrefix("ready") } }
-        spin(timeout: 1) { false }
-        XCTAssertEqual(delegate.calls.filter { $0.hasPrefix("ready") }.count, 1, "the first load never renders")
+        spin { StubURLProtocol.requests.contains { $0.url?.path.contains("/slices/s-") == true } }
+        spin(timeout: 0.5) { false }
+        XCTAssertEqual(feed.listings.map(\.id), ["1", "2"], "the first load's slice is never mixed in")
+        XCTAssertEqual(feed.exposure?.tag.swr, "fallback")
+        XCTAssertEqual(delegate.calls.filter { $0.hasPrefix("ready") }.count, 2, "each load drew its feed file")
     }
 
     // MARK: Taps

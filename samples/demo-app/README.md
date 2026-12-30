@@ -6,7 +6,7 @@ The React Native sample app. It has the same four tabs as the iOS and Android sa
 
 1. Feed: `SellwildFeed`, the native feed. Native listing cards with native ads between them. It opens first.
 2. Ads: `SellwildBanner` at 320x50 and 300x250 (native Prebid Mobile + GAM). The label under each slot shows its measured size. The React Native SDK has no native ad or house ad component, and the screen says so.
-3. Listings: `useSellwildListings`, drawn with `SellwildListingCard`. Refresh clears the listings cache and fetches again.
+3. Listings: `useSellwildListings`, drawn with `SellwildListingCard`. Refresh fetches again. Taps open the hook's link (`onListingTap`).
 4. Diagnostics: the SDK version (`SDK_VERSION`), partner and slug, config source (remote or fallback), the listings URL, and the failure codes sent from JS this launch.
 
 ## What it passes to the SDK

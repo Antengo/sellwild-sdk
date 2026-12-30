@@ -30,7 +30,7 @@ class SellwildFeedLoaderTestCase: XCTestCase {
     func run(_ remote: [String: Any], partnerCode: String = "examplepub",
              primary: [String] = (1...6).map(String.init),
              primaryConfig: [String: Any] = [:], geo: String? = "TX", rng: Double = 0,
-             listingsUrl: String? = nil) throws -> SellwildFeedLoad {
+             listingsUrl: String? = nil, seen: Int = 0) throws -> SellwildFeedLoad {
         let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid, rng: { rng },
                                         nowMs: { 0 }, fileRetryDelay: 0.01, callbackQueue: .global())
         let response = SellwildListingsResponse(listings: try primary.map { try makeListing($0) },
@@ -38,10 +38,10 @@ class SellwildFeedLoaderTestCase: XCTestCase {
         let done = expectation(description: "loaded")
         var out: SellwildFeedLoad?
         let config = makeConfig(partnerCode: partnerCode, listingsUrl: listingsUrl ?? feedUrl, remote: remote)
-        loader.load(primary: response, config: config, geoState: geo) {
+        loader.load(primary: response, config: config, geoState: geo, keeping: { seen }, completion: {
             out = $0
             done.fulfill()
-        }
+        })
         wait(for: [done], timeout: 5)
         return try XCTUnwrap(out)
     }
@@ -75,6 +75,35 @@ final class SellwildFeedLoaderTests: SellwildFeedLoaderTestCase {
         XCTAssertTrue(store.values.isEmpty, "the step moves only when a card is seen")
         XCTAssertTrue(reporter.failures.isEmpty)
         XCTAssertEqual(Set(fetcher.timeouts), [1.5])
+    }
+
+    // MARK: What the reader has already seen (section 8.3)
+
+    func testTheFirstDrawIsTheFeedFileAndSaysWhoSeesIt() throws {
+        let loader = SellwildFeedLoader(fetcher: fetcher, store: store, reporter: reporter, uid: uid)
+        let response = SellwildListingsResponse(listings: [try makeListing("1")], config: ["rv": "d0"],
+                                                widgetCacheVersionId: nil)
+        let plain = loader.firstDraw(primary: response, config: makeConfig())
+        XCTAssertEqual(ids(plain.listings), ["1"])
+        XCTAssertEqual(plain.tag, .base(rv: "d0"))
+        XCTAssertEqual(plain.feedUrl, feedUrl)
+        let sliced = loader.firstDraw(primary: response, config: makeConfig(partnerCode: " ExamplePub ",
+                                                                            remote: ["SLICES": true]))
+        XCTAssertEqual(sliced.tag, SellwildFeedTag(swx: "slices", swr: "fallback", swv: "", swc: "examplepub"))
+        let noCode = loader.firstDraw(primary: response, config: makeConfig(partnerCode: "?",
+                                                                            remote: ["SLICES": true]))
+        XCTAssertEqual(noCode.tag.swc, "")
+        XCTAssertTrue(fetcher.requested.isEmpty)
+        XCTAssertTrue(reporter.failures.isEmpty, "nothing has failed yet")
+    }
+
+    func testListingsAlreadySeenStayFirstAndTheSliceGoesBelow() throws {
+        fetcher[manifestUrl] = .json(["slices": ["s-a1"]])
+        fetcher[cdn + "slices/s-a1-avif"] = .json(feedFile(["a", "2", "b"]))
+        let load = try run(["SLICES": true], seen: 2)
+        XCTAssertEqual(ids(load.listings), ["1", "2", "a", "b"], "2 is not shown twice")
+        XCTAssertNil(load.origins["2"], "the reader saw the feed file's")
+        XCTAssertEqual(load.origins["b"], .slice("s-a1"))
     }
 
     func testSlicesStartAtTheReadersStep() throws {

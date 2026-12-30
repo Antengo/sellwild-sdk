@@ -81,6 +81,10 @@ internal open class HttpFetcher(dispatcher: CoroutineDispatcher) : SellwildFetch
     } catch (e: Exception) {
         // Handed to the caller, which reports it with its own code (listings.fetch.network, ...).
         SellwildFetch.Network(e)
+    } catch (e: OutOfMemoryError) {
+        // The whole body is read into memory. One that does not fit is a fetch with no answer,
+        // not a crash: an Error thrown here would reach the main thread.
+        SellwildFetch.Network(e)
     }
 
     /** The response headers the feed reads, by lower-case name. */

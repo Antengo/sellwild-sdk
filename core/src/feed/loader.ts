@@ -9,7 +9,9 @@ import { DEFAULT_LISTINGS_URL } from '../config'
 import { hasListingsArray } from '../api'
 import { logFailure, urlFileName } from '../failures'
 import { parseErrorName } from '../json-kind'
+import { startTiming } from '../timing'
 import { everyNth, normState, resolveLocalizedListings, resolveState, buildCacheUrl, type LocalizedListingsIntegration } from '../localized-listings'
+import { LINK_RULES_KEY } from './link-rules'
 import { defaultDelay, fetchWithRetry, parseJson, safeFetch, type FeedFetcher, type FetchResult } from './fetch'
 import {
   EXTRA_CAR_SLICES,
@@ -92,16 +94,21 @@ function feedFileOf (data: unknown, headers: Record<string, string>): FeedFile {
  * The listings feed with its one retry. Never rejects. A feed that fails
  * (after its retry) is reported here, once, as fetchListings reports it:
  * listings.fetch.network, .timeout, .http or .parse; a JSON body with no
- * listings array is listings.parse.invalid and reads as no listings.
+ * listings array is listings.parse.invalid and reads as no listings. An
+ * answer's listings.fetch (with the retry, when there was one) and
+ * listings.decode are timed, as the native SDKs time theirs.
  */
 export async function fetchPrimaryFeed (
   fetcher: FeedFetcher,
   url: string,
   delay: (ms: number) => Promise<void>,
 ): Promise<{ ok: true, file: FeedFile } | { ok: false, error: string, status?: number }> {
+  const fetchTimer = startTiming('listings.fetch')
   const { result } = await fetchWithRetry(fetcher, url, PRIMARY_TIMEOUT_MS, delay)
   const context = { file: urlFileName(url) }
   if (result.kind === 'body') {
+    fetchTimer()
+    const decodeTimer = startTiming('listings.decode')
     const parsed = parseJson(result.text)
     if (!parsed.ok) {
       // Only the error's name: its message quotes part of the body.
@@ -109,7 +116,9 @@ export async function fetchPrimaryFeed (
       return { ok: false, error: `Listings from ${url} are not JSON` }
     }
     if (!hasListingsArray(parsed.value)) logFailure({ code: 'listings.parse.invalid', component: 'listings', message: 'no result.rs array', url, context })
-    return { ok: true, file: feedFileOf(parsed.value, result.headers || {}) }
+    const file = feedFileOf(parsed.value, result.headers || {})
+    decodeTimer()
+    return { ok: true, file }
   }
   if (result.kind === 'http') {
     logFailure({ code: 'listings.fetch.http', component: 'listings', message: `HTTP ${result.status}`, httpStatus: result.status, url, context })
@@ -208,6 +217,18 @@ export function feedPartnerCode (config: Pick<SellwildConfig, 'partnerCode'>): s
 function remoteValue (config: Pick<SellwildConfig, 'remote'>, key: string): unknown {
   const v = config.remote ? config.remote[key] : undefined
   return v === null ? undefined : v
+}
+
+/** The remote config keys a feed load reads: its slices, sports, cars, and what its links are made with. */
+const FEED_REMOTE_KEYS = ['SLICES', 'SLICE_COUNT', 'LOCALIZED_LISTINGS', 'LOCAL_CAR_LANES', LINK_RULES_KEY, 'BH_TAG']
+
+/**
+ * What a feed load reads of a remote config payload, as text to compare: the
+ * same for a new object with the same content, another when a config that
+ * arrives later needs a new load.
+ */
+export function feedRemoteKey (remote: SellwildConfig['remote']): string {
+  return JSON.stringify(FEED_REMOTE_KEYS.map((key) => remoteValue({ remote }, key)))
 }
 
 /** An on/off remote switch: booleans, numbers, or text such as `on` / `off`. */

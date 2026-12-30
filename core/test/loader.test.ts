@@ -25,7 +25,9 @@ import {
   timeout,
   type TestOptions,
 } from './support/feed'
+import { setTimingContext } from '../src/timing'
 import { resetFailures } from './support/failures'
+import { takeTimingEvents } from './support/timing'
 
 const BASE = 'https://cache.sellwild.com'
 const MANIFEST = `${BASE}/slices/pubs/examplepub.json`
@@ -174,6 +176,41 @@ describe('primary feed', () => {
 // ── Slices (section 2) ───────────────────────────────────────────────────────
 
 const slicesRemote = (extra: Record<string, unknown> = {}) => ({ SLICES: true, ...extra })
+
+describe('load times', () => {
+  /** Every timing sent, on a clock the test moves. */
+  function clock () {
+    let t = 0
+    setTimingContext({ timingSampleRate: 1, monotonic: () => t })
+    return (ms: number) => { t += ms }
+  }
+  const timings = () => takeTimingEvents().map((e) => [e.action, e.attributes.ms])
+
+  it('times the download and the read of the listings, and reports a download over its budget', async () => {
+    const pass = clock()
+    const f = scriptedFetcher({ [FEED]: () => { pass(4200); return body(feedFile([1])) } })
+    await load(config(), options(f))
+    expect(timings()).toEqual([['listings.fetch', '4200'], ['listings.decode', '0']])
+    const [slow, ...more] = feedFailures()
+    expect(more).toEqual([])
+    expect(slow.action).toBe('listings.fetch.slow')
+    expect(slow.attributes).toMatchObject({ 'ctx.ms': '4200', 'ctx.budgetMs': '4000' })
+  })
+
+  it('a retry counts in the time; a feed with no answer has none, and one that is not JSON has no read time', async () => {
+    const pass = clock()
+    const answers = [network(), body(feedFile([1]))]
+    const f = scriptedFetcher({ [FEED]: () => { pass(100); return answers.shift()! } })
+    await load(config(), options(f, { delay: (ms) => { pass(ms); return Promise.resolve() } }))
+    expect(timings()).toEqual([['listings.fetch', '1200'], ['listings.decode', '0']])
+
+    loadFailed(await sdk.loadSellwildFeed(config(), options(scriptedFetcher({ [FEED]: network() }))))
+    expect(timings()).toEqual([])
+    loadFailed(await sdk.loadSellwildFeed(config(), options(scriptedFetcher({ [FEED]: body('<html>') }))))
+    expect(timings()).toEqual([['listings.fetch', '0']])
+    expect(feedFailures().map((e) => e.action)).toEqual(['listings.fetch.network', 'listings.fetch.parse'])
+  })
+})
 
 describe('slices', () => {
   it('slices: the reader\'s slice replaces the feed, tagged with its id, the manifest rv and the pub', async () => {
@@ -839,5 +876,22 @@ describe('lists of slices that change between loads', () => {
       expect(l.sliceReads, name).toEqual({ cars: 'ok', local: 'ok' })
     }
     expect(feedFailures()).toEqual([])
+  })
+})
+
+// ── What a new load is for ───────────────────────────────────────────────────
+
+describe('feedRemoteKey', () => {
+  const remote = { SLICES: true, SLICE_COUNT: 2, LOCAL_CAR_LANES: [{ lane: LANE, percent: 10 }], LOCALIZED_LISTINGS: { baseUrl: BASE }, linkRules: { dealer: { hosts: ['dealer.example'] } }, BH_TAG: 'bh-20' }
+
+  it('is the same for a new object with the same content, and for a key the feed does not read', () => {
+    const copy = JSON.parse(JSON.stringify(remote)) as typeof remote
+    expect(sdk.feedRemoteKey(copy)).toBe(sdk.feedRemoteKey(remote))
+    expect(sdk.feedRemoteKey({ ...remote, AD_REFRESH_MAX: 9 })).toBe(sdk.feedRemoteKey(remote))
+    expect(sdk.feedRemoteKey(undefined)).toBe(sdk.feedRemoteKey({}))
+  })
+
+  it('changes with each value a load reads', () => {
+    for (const key of Object.keys(remote)) expect(sdk.feedRemoteKey({ ...remote, [key]: null }), key).not.toBe(sdk.feedRemoteKey(remote))
   })
 })

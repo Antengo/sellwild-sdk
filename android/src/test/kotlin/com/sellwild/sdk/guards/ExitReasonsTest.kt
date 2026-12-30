@@ -1,5 +1,6 @@
 package com.sellwild.sdk.guards
 
+import android.app.ApplicationExitInfo
 import com.sellwild.sdk.failures.SellwildFailureCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,7 +31,7 @@ class ExitReasonsTest {
     @Test
     fun `the first launch with the SDK reports nothing and remembers the newest exit`() {
         val decision = ExitReasons.decide(
-            listOf(record(ExitReasons.REASON_LOW_MEMORY, 10), record(ExitReasons.REASON_ANR, 20, trace = anr)),
+            listOf(record(ExitReasons.REASON_CRASH, 10), record(ExitReasons.REASON_ANR, 20, trace = anr)),
             null
         )
 
@@ -44,14 +45,14 @@ class ExitReasonsTest {
         val decision = ExitReasons.decide(
             listOf(
                 record(ExitReasons.REASON_ANR, 300, "user request after error: Input dispatching timed out", anr),
-                record(ExitReasons.REASON_LOW_MEMORY, 200),
-                record(ExitReasons.REASON_LOW_MEMORY, 100),
+                record(ExitReasons.REASON_CRASH, 200, "at com.sellwild.sdk.SellwildAdView.load"),
+                record(ExitReasons.REASON_CRASH, 100, "at com.sellwild.sdk.SellwildAdView.load"),
             ),
             lastSeen = 150,
         )
 
         val codes = decision.reports.map { it.code }
-        assertEquals(listOf(SellwildFailureCode.SDK_MEMORY_KILLED, SellwildFailureCode.SDK_HANG_TIMEOUT), codes)
+        assertEquals(listOf(SellwildFailureCode.SDK_CRASH_EXCEPTION, SellwildFailureCode.SDK_HANG_TIMEOUT), codes)
         assertEquals(300L, decision.lastSeen)
         val hang = decision.reports[1]
         assertEquals("error", hang.severity)
@@ -62,8 +63,19 @@ class ExitReasonsTest {
                 "android.os.Handler.dispatchMessage(Handler.java:106)",
             hang.stack,
         )
-        assertEquals("killed for low memory", decision.reports[0].message)
-        assertNull(decision.reports[0].stack)
+    }
+
+    @Test
+    fun `an app ended to free memory is a normal exit, whatever it names, and only moves the last one seen`() {
+        val decision = ExitReasons.decide(
+            listOf(
+                record(ApplicationExitInfo.REASON_LOW_MEMORY, 200),
+                record(ApplicationExitInfo.REASON_LOW_MEMORY, 300, "com.sellwild.sdk", anr),
+            ),
+            lastSeen = 150,
+        )
+
+        assertEquals(ExitReasons.Decision(emptyList(), 300L), decision)
     }
 
     @Test

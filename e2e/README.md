@@ -111,7 +111,7 @@ Flags each app's flow sets in `env` (the string `"true"` turns one on):
 5. What React Native has, so what the app shows:
    1. Feed: `SellwildFeed`, the native SDK feed (iOS `SellwildFeedView`, Android `SellwildFeedView`). The SDK sets `sw.listing.card` and `sw.feed.ad` on its rows.
    2. Ads: `SellwildBanner` at 320x50 and 300x250, native Prebid Mobile + GAM. No native ad or house ad component: the Ads screen says so.
-   3. Listings: `useSellwildListings` with `SellwildListingCard`. Refresh is the hook's `refresh`, which clears the listings cache.
+   3. Listings: `useSellwildListings` with `SellwildListingCard`. Refresh is the hook's `refresh`, which fetches again.
    4. Failure codes: `setFailureContext({ sink })` from `@sellwild/sdk-core` is public. The app records each code and sends the event on to the events queue. The sink sees what React Native JS and core report, not the native SDKs under the bridge, which download the config and report `config.fetch.http` themselves. So Diagnostics shows JS codes, or "none yet".
 6. Ids: `testID`. It is the accessibilityIdentifier on iOS and the resource-id on Android. A `View` around a native view (the feed, the ad slots) also sets `collapsable={false}`.
 7. `rn-ios`:
