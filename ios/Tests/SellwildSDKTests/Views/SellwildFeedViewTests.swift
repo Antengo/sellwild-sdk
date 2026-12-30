@@ -375,3 +375,19 @@ final class SellwildFeedViewTests: FeedViewTestCase {
         XCTAssertNil(gone)
     }
 }
+
+extension SellwildFeedViewTests {
+
+    func testATappedListingOpensWithoutTheReaderIdWhenTrackingWasRefused() throws {
+        let live = SellwildLinkID.trackingStatus
+        addTeardownBlock { SellwildLinkID.trackingStatus = live }
+        SellwildLinkID.trackingStatus = { .denied }
+        try answerListings(listings(1))
+        let (feed, _) = loadedFeed(try feedConfig(col1: "L"))
+        let host = Host()
+        host.add(feed)
+        feed.tableView(feed.tableView, didSelectRowAt: IndexPath(row: 1, section: 0))
+        XCTAssertEqual(presented.map(\.absoluteString), ["https://sellwild.com/listing/1"])
+        capture.none()
+    }
+}
