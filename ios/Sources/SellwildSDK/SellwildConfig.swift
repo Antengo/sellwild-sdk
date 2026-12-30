@@ -420,7 +420,7 @@ public struct WaterfallPartnerConfig: Codable {
 
 // MARK: - Ad Size
 
-public enum AdSize: String, CaseIterable {
+@frozen public enum AdSize: String, CaseIterable {
     case banner320x50  = "320x50"
     case mrec300x250   = "300x250"
     case leaderboard728x90 = "728x90"

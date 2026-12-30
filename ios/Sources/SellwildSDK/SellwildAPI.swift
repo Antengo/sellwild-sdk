@@ -601,7 +601,7 @@ public final class SellwildSession {
 
 // MARK: - Errors
 
-public enum SellwildError: LocalizedError {
+@frozen public enum SellwildError: LocalizedError {
     case invalidURL(String)
     case noData
     case invalidResponse

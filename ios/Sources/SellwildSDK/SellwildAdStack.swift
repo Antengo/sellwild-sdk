@@ -16,7 +16,7 @@ import Foundation
 // `.prebidOnly`, so an unconfigured placement never issues a GAM request.
 // `.both` / `.gamOnly` must be asked for explicitly.
 
-public enum SellwildAdStack: String {
+@frozen public enum SellwildAdStack: String {
     case both
     case gamOnly
     case prebidOnly

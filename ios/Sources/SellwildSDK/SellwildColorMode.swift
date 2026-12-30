@@ -3,7 +3,7 @@ import UIKit
 /// Whether `SellwildFeedView` keeps its header text readable on light and dark
 /// screens, and how it knows which one it is on. Off unless the app sets it.
 /// Same options as the Android SDK's `SellwildColorMode`.
-public enum SellwildColorMode {
+@frozen public enum SellwildColorMode {
     /// Default. Off: the configured header colors are always used as they are.
     case unspecified
     /// Follow the device's (or the view's own) dark mode, and changes to it.
