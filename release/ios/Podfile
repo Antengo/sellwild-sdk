@@ -27,6 +27,9 @@ post_install do |installer|
       # One object file: the linker takes all of it or none, so Objective-C
       # categories are there without the app adding -ObjC.
       config.build_settings['GENERATE_MASTER_OBJECT_FILE'] = 'YES'
+      # The fork logs __FILE__ and #file: keep this machine's folders out of them.
+      config.build_settings['OTHER_CFLAGS'] = '$(inherited) -ffile-prefix-map=$(PODS_TARGET_SRCROOT)/='
+      config.build_settings['OTHER_SWIFT_FLAGS'] = '$(inherited) -enable-upcoming-feature ConciseMagicFile'
       next unless links[target.name]
       config.build_settings['PRELINK_FLAGS'] = %(-add_linker_option "-framework #{links[target.name]}")
     end

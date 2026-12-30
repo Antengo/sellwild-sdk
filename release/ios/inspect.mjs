@@ -24,7 +24,7 @@ for (const [name, needs] of Object.entries(ours)) {
     if (/\.(swift|m|mm|c|map|swiftsourceinfo|swiftdoc|dSYM)$/.test(file)) problems.push(`source or debug file: ${file}`)
   }
   for (const binary of binaries) {
-    const paths = run('strings', ['-', binary]).split('\n').filter((l) => /\/Users\/|\/private\/|\/DerivedData\/|\/home\//.test(l))
+    const paths = run('strings', ['-', binary]).split('\n').filter((l) => /\/Users\/|\/private\/|\/tmp\/|\/DerivedData\/|\/home\/|^\/.*\.(swift|mm?|c|h|o)$/.test(l))
     if (paths.length) problems.push(`${binary}: ${paths.length} build paths, such as ${paths[0]}`)
     const commands = run('otool', ['-l', binary])
     if (/__debug_info|__DWARF/.test(commands)) problems.push(`${binary}: has debug info`)
