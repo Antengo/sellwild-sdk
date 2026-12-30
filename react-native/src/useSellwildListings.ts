@@ -7,17 +7,23 @@ import type {
   FeedCardLook,
   SellwildFeedOptions,
 } from '@sellwild/sdk-core'
-import { FeedSurface, eventQueue, feedRemoteKey, listingIdOf, loadSellwildFeed } from '@sellwild/sdk-core'
+import { FeedDrop, FeedSurface, eventQueue, feedRemoteKey, listingIdOf, loadSellwildFeed } from '@sellwild/sdk-core'
 
+/** Read each time a load starts. */
 export interface UseSellwildListingsOptions {
   /**
    * Where the reader id (`_sw_uid`) and slice steps are kept, so a reader
    * keeps one id and walks through the slices across app launches. Pass
    * AsyncStorage (or anything with getItem / setItem). Default: memory, for
-   * this run only.
+   * this run only. A read is waited for one second, then the load goes on
+   * without it.
    */
   storage?: SellwildFeedOptions['storage']
-  /** The reader's state (two letters) when the app knows it. Default: `config.geo.state`, else the feed's CloudFront region. */
+  /**
+   * The reader's state (two letters) when the app knows it, or a function
+   * that gives it, waited for one second. Default: `config.geo.state`, else
+   * the feed's CloudFront region.
+   */
   geoState?: SellwildFeedOptions['geoState']
   /** Advanced: the GET the feed uses, or where its events go. */
   fetcher?: SellwildFeedOptions['fetcher']
@@ -35,6 +41,12 @@ interface ViewToken { item: unknown, isViewable: boolean }
 interface VisibleCard { card: SellwildListing | string, fraction: number, carried: boolean }
 
 export interface UseSellwildListingsResult {
+  /**
+   * The cards to draw. A load sets them at most twice: as soon as they are in,
+   * then once more, 2 seconds later at the latest, with the reader's local
+   * listings (cars, sports) among them when remote config turns those on. A
+   * card reported as on screen, and all above it, keep their place.
+   */
   listings: SellwildListing[]
   /** The feed file's own config (layout, rv). */
   config: Record<string, unknown>
@@ -61,7 +73,7 @@ export interface UseSellwildListingsResult {
   viewabilityConfig: { itemVisiblePercentThreshold: number }
   /** How a card draws `listing`: a local car shows its place on the price line. */
   cardLook: (listing: SellwildListing) => FeedCardLook
-  /** The reader id the feed used, once loaded. */
+  /** The reader id the feed used, once loaded; null when `storage` did not give it within a second. */
   uid: string | null
   /** The loaded feed's session (advanced). */
   session: FeedSession | null
@@ -100,6 +112,8 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const configRef = useRef(sdkConfig)
   configRef.current = sdkConfig
+  // A new slug or bhTag goes on the next link and tap; it needs no new load.
+  sessionRef.current?.update(sdkConfig)
   const optionsRef = useRef(options)
   optionsRef.current = options
 
@@ -148,6 +162,8 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
     stopTicking()
     sessionRef.current?.finish()
     sessionRef.current = s
+    // The config may have changed while it loaded.
+    s.update(configRef.current)
     const ids = new Set(s.load.listings.map(listingIdOf))
     // By id, so the new session counts its own listing, not the old load's copy.
     visibleRef.current.forEach((seen, id) => {
@@ -164,25 +180,33 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
 
   // By content: a new object with the same settings loads nothing.
   const remoteKey = useMemo(() => feedRemoteKey(sdkConfig.remote), [sdkConfig.remote])
+  const localizedKey = useMemo(() => JSON.stringify(sdkConfig.localizedListings), [sdkConfig.localizedListings])
 
   useEffect(() => {
-    let cancelled = false
+    // Goes off when a newer load or an unmount takes this one's place before
+    // it was shown: its requests are dropped, and it sends no feedView. Once
+    // shown, its session ends it.
+    const drop = new FeedDrop()
+    let shown = false
     setLoading(true)
     setError(null)
     const { storage, geoState, fetcher, sink } = optionsRef.current
 
-    void loadSellwildFeed(configRef.current, { storage, geoState, fetcher, sink, surface })
+    void loadSellwildFeed(configRef.current, { storage, geoState, fetcher, sink, surface, signal: drop })
       .then((result) => {
-        if (cancelled) {
-          if (result.ok) result.session.finish()
-          return
-        }
+        if (drop.aborted) return
+        setLoading(false)
         visibleRef.current.forEach((seen) => { seen.carried = true })
         if (!result.ok) {
           setError(new Error(result.error))
           return
         }
+        shown = true
         showSession(result.session)
+        // Null once the session is over: the cards stay as they are.
+        void result.mixed.then((mixed) => {
+          if (mixed && sessionRef.current === result.session) setListings(mixed)
+        })
         setSession(result.session)
         setUid(result.uid)
         setListings(result.listings)
@@ -194,18 +218,17 @@ export function useSellwildListings (sdkConfig: SellwildConfig, options: UseSell
         // feed's failures (listings.fetch.*, feed.*, localized.*, storage.*)
         // once, at the lowest layer (contracts/FAILURES.md 9). This only
         // hands an error to the host.
-        if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)))
-      })
-      .then(() => {
-        if (!cancelled) setLoading(false)
+        if (drop.aborted) return
+        setLoading(false)
+        setError(err instanceof Error ? err : new Error(String(err)))
       })
 
     // The last load's cards stay on screen until a new load succeeds, so its
-    // session stays too.
+    // session stays too, and its local listings may still come.
     return () => {
-      cancelled = true
+      if (!shown) drop.abort()
     }
-  }, [sdkConfig.listingsUrl, sdkConfig.partnerCode, remoteKey, refreshKey, showSession, surface])
+  }, [sdkConfig.listingsUrl, sdkConfig.partnerCode, remoteKey, localizedKey, refreshKey, showSession, surface])
 
   // The feed leaves the screen: its feedView, and any click still waiting, go now.
   useEffect(() => () => {
