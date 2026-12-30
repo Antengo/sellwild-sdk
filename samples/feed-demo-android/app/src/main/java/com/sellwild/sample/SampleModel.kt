@@ -27,7 +27,7 @@ object SampleSettings {
     const val SLUG = "sellwild-sample"
 
     /** Sellwild's own listings feed, passed as the config's `listingsUrl`. */
-    const val LISTINGS_URL = "https://cache.sellwild.com/listings-img-data-sm-avif-initech"
+    const val LISTINGS_URL = "https://cache.sellwild.com/listings-img-data-sm-avif"
 
     /** Feed rows: L = listing card, G = 300x250 ad, B = 320x50 banner. */
     const val FEED_SCHEDULE = "LGLLBLLGLL"
