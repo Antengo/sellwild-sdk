@@ -11,7 +11,7 @@ enum SampleSettings {
     /// and reports `config.fetch.http` once a launch. That is expected.
     static let slug = "sellwild-sample"
     /// Sellwild's own listings feed, passed with the public `listingsUrl`.
-    static let listingsUrl = "https://cache.sellwild.com/listings-img-data-sm-avif-initech"
+    static let listingsUrl = "https://cache.sellwild.com/listings-img-data-sm-avif"
     /// Feed rows: L = listing card, G = 300x250 ad, B = 320x50 banner.
     static let feedSchedule = "LGLLBLLGLL"
     static let mrecZone = "sellwild-sample-mrec"

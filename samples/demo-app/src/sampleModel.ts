@@ -14,7 +14,7 @@ export const SampleSettings = {
   // expected, and the failure log below does not see it.
   slug: 'sellwild-sample',
   // Sellwild's own listings feed, passed as the public listingsUrl.
-  listingsUrl: 'https://cache.sellwild.com/listings-img-data-sm-avif-initech',
+  listingsUrl: 'https://cache.sellwild.com/listings-img-data-sm-avif',
   // This app's bundle id (iOS) and application id (Android).
   appId: 'com.sellwild.sample.rn',
   // Zone ids for the ad slots when the config has none (the same as the
