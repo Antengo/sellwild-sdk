@@ -61,6 +61,7 @@ for (const pkg of packages) {
     for (const key of ['name', 'version', 'dependencies', 'peerDependencies']) assert.deepEqual(to[key], from[key], key)
     assert.equal(to.scripts, undefined)
     assert.equal(to.devDependencies, undefined)
+    assert.equal(to.private, undefined)
     for (const key of ['main', 'types']) assert.ok(listed[pkg].includes(to[key]), key)
   })
 }
@@ -116,9 +117,25 @@ test('the types compile in an app', () => {
   assert.equal(stdout, '')
 })
 
+test('only files in git go out', () => {
+  const git = (pkg) => execFileSync('git', ['ls-files'], { cwd: path.join(root, pkg), encoding: 'utf8' }).split('\n')
+  for (const pkg of packages) {
+    const others = listed[pkg].filter((f) => !f.startsWith('dist/') && !['package.json', 'LICENSE'].includes(f))
+    assert.ok(others.includes('README.md'))
+    assert.deepEqual(others.filter((f) => !git(pkg).includes(f)), [])
+  }
+})
+
+test('core: Node can import every name from a module', () => {
+  const names = Object.keys(createRequire(path.join(app, 'index.js'))('@sellwild/sdk-core'))
+  fs.writeFileSync(path.join(app, 'app.mjs'), `import { ${names.join(', ')} } from '@sellwild/sdk-core'\nconsole.log(typeof buildConfig)`)
+  assert.equal(execFileSync(process.execPath, [path.join(app, 'app.mjs')], { encoding: 'utf8' }), 'function\n')
+})
+
 test('neither package can be published from its source folder', () => {
   for (const pkg of packages) {
-    const { scripts } = JSON.parse(fs.readFileSync(path.join(root, pkg, 'package.json'), 'utf8'))
+    const { scripts, private: isPrivate } = JSON.parse(fs.readFileSync(path.join(root, pkg, 'package.json'), 'utf8'))
+    assert.equal(isPrivate, true)
     assert.equal(scripts.prepublishOnly, 'node ../release/refuse-publish.mjs')
   }
   assert.throws(() => execFileSync(process.execPath, [path.join(root, 'release/refuse-publish.mjs')], { stdio: 'pipe' }))

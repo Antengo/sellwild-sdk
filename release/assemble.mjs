@@ -1,16 +1,18 @@
 // Writes the files of the public release repo from this checkout and the
-// compiled frameworks: Package.swift, the podspec, the README, the license and
+// compiled frameworks: Package.swift, the podspec, the README, the licenses and
 // the zips to attach to the GitHub release. The version, the fork pin and the
 // dependencies come from this checkout's podspec and Package.swift, so they
-// can't drift.
+// can't drift. built-from.json says which commit it all came from.
 //
-// Usage: node release/assemble.mjs <frameworks dir> <new or empty output dir> [--local]
-//   --local  points Package.swift and the podspec at files on disk, for the checks
+// Usage: node release/assemble.mjs <frameworks dir> <new or empty output dir> [--local | --release]
+//   --local    points Package.swift and the podspec at files on disk, for the checks
+//   --release  refuses a version that is out already, and files that are not in a commit
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { releaseVersion } from './versions.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const REPO = 'https://github.com/Antengo/sellwild-sdk'
@@ -22,10 +24,9 @@ const pick = (text, pattern, what) => {
   return m[1]
 }
 
-/** What the release files need, read from the source podspec and Package.swift. */
-export function readSource (podspecText, packageText) {
+/** What the release files need, read from the source Package.swift. */
+export function readSource (packageText) {
   return {
-    version: pick(podspecText, /^\s*s\.version\s*=\s*'([^']+)'/m, 'podspec version'),
     boltiveUrl: pick(packageText, /url: "([^"]+boltive[^"]+\.zip)"/i, 'Boltive url'),
     boltiveSha: pick(packageText, /boltive[^"]+\.zip",\s*checksum: "([0-9a-f]{64})"/i, 'Boltive checksum'),
     gma: pick(packageText, /google-mobile-ads\.git",\s*("[\d.]+"\.\.<"[\d.]+")/, 'Google Mobile Ads range')
@@ -81,11 +82,31 @@ function emptyDir (dir) {
   if (fs.readdirSync(dir).length) throw new Error(`${dir} is not empty; give a new folder`)
 }
 
+/** Why this can't be released, or null. A tag never moves, so its version is used up. */
+export function releaseProblem (version, tags, changes) {
+  if (tags.trim()) return `${version} is released already; raise the version`
+  if (changes.trim()) return `files that are not in a commit:\n${changes.trimEnd()}`
+  return null
+}
+
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+
 function main () {
-  const local = process.argv.includes('--local')
-  const [from, to] = process.argv.slice(2).filter((a) => a !== '--local').map((p) => path.resolve(p))
-  if (!from || !to) throw new Error('usage: assemble.mjs <frameworks dir> <output dir> [--local]')
+  const flags = process.argv.slice(2).filter((a) => a.startsWith('--'))
+  const [from, to] = process.argv.slice(2).filter((a) => !a.startsWith('--')).map((p) => path.resolve(p))
+  if (!from || !to || flags.length > 1 || flags.some((f) => !['--local', '--release'].includes(f))) {
+    throw new Error('usage: assemble.mjs <frameworks dir> <output dir> [--local | --release]')
+  }
+  const local = flags.includes('--local')
   const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
+  const version = releaseVersion(root)
+  if (flags.includes('--release')) {
+    const problem = releaseProblem(version, git('ls-remote', '--tags', `${REPO}.git`, version), git('status', '--porcelain'))
+    if (problem) throw new Error(problem)
+  }
+
+  const built = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(from, 'SellwildSDK.xcframework/ios-arm64/SellwildSDK.framework/Info.plist')], { encoding: 'utf8' }).trim()
+  if (built !== version) throw new Error(`the frameworks are ${built}, this checkout is ${version}; build them again`)
 
   emptyDir(to)
   const repo = path.join(to, 'repo')
@@ -102,17 +123,20 @@ function main () {
     if (local) fs.cpSync(framework, path.join(repo, `${name}.xcframework`), { recursive: true, verbatimSymlinks: true })
   }
 
-  const source = readSource(read('SellwildSDK.podspec'), read('Package.swift'))
-  const releaseUrl = `${REPO}/releases/download/${source.version}`
+  const source = readSource(read('Package.swift'))
+  const releaseUrl = `${REPO}/releases/download/${version}`
   const manifest = packageSwift(read('release/public/Package.swift'), source, releaseUrl, shas)
   // The check runs the podspec's real prepare_command, against a file: address.
   const podUrl = local ? pathToFileURL(assets).href : releaseUrl
   fs.cpSync(path.join(root, 'release/public/Sources'), path.join(repo, 'Sources'), { recursive: true })
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(repo, 'LICENSE'))
+  fs.copyFileSync(path.join(root, 'release/public/THIRD-PARTY.md'), path.join(repo, 'THIRD-PARTY.md'))
+  fs.cpSync(path.join(from, 'licenses'), path.join(repo, 'licenses'), { recursive: true })
   fs.writeFileSync(path.join(repo, 'README.md'), readme(read('README.md')))
   fs.writeFileSync(path.join(repo, 'Package.swift'), local ? localPackageSwift(manifest) : manifest)
   fs.writeFileSync(path.join(repo, 'SellwildSDK.podspec'), podspec(read('SellwildSDK.podspec'), podUrl, shas.SellwildSDK))
-  console.log(`${source.version}: the public repo's files are in ${repo}\nattach to the GitHub release: ${assets}`)
+  fs.writeFileSync(path.join(to, 'built-from.json'), JSON.stringify({ version, commit: git('rev-parse', 'HEAD').trim(), sha256: shas }, null, 2) + '\n')
+  console.log(`${version}: the public repo's files are in ${repo}\nattach to the GitHub release: ${assets}`)
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()

@@ -83,7 +83,9 @@ if [ "$only" = all ] || [ "$only" = pods ]; then
   (cd "$work/pods" && xcodegen generate --quiet &&
     SELLWILD_SDK_GIT="file://$work/tagged" SELLWILD_SDK_TAG="$version" SELLWILD_FORK_TAG="$fork" pod install --silent)
   test -d "$work/pods/Pods/SellwildSDK/SellwildSDK.xcframework"
-  if find "$work/pods/Pods/SellwildSDK" -name '*.swift' | grep -q .; then echo "check: the pod has Swift source" >&2; exit 1; fi
+  # No `| grep -q`: with pipefail, a find that is cut short reads as "none".
+  source="$(find "$work/pods/Pods/SellwildSDK" -name '*.swift')"
+  [ -z "$source" ] || { echo "check: the pod has Swift source: $source" >&2; exit 1; }
   build pods build -workspace "$work/pods/ReleaseCheck.xcworkspace" -scheme ReleaseCheck -configuration Debug \
     -derivedDataPath "$work/pods/dd"
 fi

@@ -45,3 +45,8 @@ const info = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', p
 info.AvailableLibraries = info.AvailableLibraries.filter((lib) => lib.SupportedPlatform === 'ios')
 fs.writeFileSync(plist, JSON.stringify(info))
 execFileSync('plutil', ['-convert', 'xml1', plist])
+
+// The fork is a changed copy of Prebid Mobile. Its license (Apache 2.0) says
+// that whoever gets the framework also gets the license.
+fs.mkdirSync(path.join(out, 'licenses'))
+fs.copyFileSync(path.join(work, 'Pods/SellwildPrebid/LICENSE'), path.join(out, 'licenses/SellwildPrebidSDK.txt'))

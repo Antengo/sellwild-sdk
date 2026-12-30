@@ -12,12 +12,13 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseVersion } from './versions.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The published package.json: the repo's, without what only the repo uses. */
 export function publishedManifest (manifest, files) {
-  const { scripts, devDependencies, files: _files, ...rest } = manifest
+  const { scripts, devDependencies, files: _files, private: _private, ...rest } = manifest
   return { ...rest, main: 'dist/index.js', types: 'dist/index.d.ts', files, publishConfig: { access: 'public' } }
 }
 
@@ -32,7 +33,9 @@ async function bundle (pkg, out) {
     // Everything a host app installs stays an import: one copy of each.
     packages: 'external',
     format: 'cjs',
-    platform: 'neutral',
+    // Names the exports for Node's own `import { … }`, which can't see into
+    // minified CommonJS. An app's test runner and server code import this way.
+    platform: 'node',
     target: 'es2017',
     jsx: 'transform',
     minify: true,
@@ -82,18 +85,23 @@ function declarations (pkg, out, paths) {
   dropComments(pkg, path.join(out, 'dist'))
 }
 
+/** Only files in git: a local build or a note in the folder must not go out. */
+const tracked = (dir, paths) => execFileSync('git', ['ls-files', '-z', '--', ...paths], { cwd: dir, encoding: 'utf8' })
+  .split('\0').filter(Boolean)
+
 export async function pack (to) {
+  releaseVersion(root)
   fs.mkdirSync(to, { recursive: true })
   if (fs.readdirSync(to).length) throw new Error(`${to} is not empty; give a new folder`)
-  const native = ['android/build.gradle', 'android/src', 'ios', 'SellwildSDK-RN.podspec']
+  const native = ['android/build.gradle', 'android/src/main', 'ios', 'SellwildSDK-RN.podspec']
   for (const [pkg, extra] of [['core', []], ['react-native', native]]) {
     const out = path.join(to, pkg)
     fs.mkdirSync(path.join(out, 'dist'), { recursive: true })
     // React Native's types are checked against core's published ones.
     declarations(pkg, out, pkg === 'react-native' && { '@sellwild/sdk-core': [path.join(to, 'core/dist/index.d.ts')] })
     await bundle(pkg, out)
-    for (const file of [...extra, 'README.md']) {
-      fs.cpSync(path.join(root, pkg, file), path.join(out, file), { recursive: true })
+    for (const file of tracked(path.join(root, pkg), [...extra, 'README.md'])) {
+      fs.cpSync(path.join(root, pkg, file), path.join(out, file))
     }
     fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE'))
     const manifest = JSON.parse(fs.readFileSync(path.join(root, pkg, 'package.json'), 'utf8'))

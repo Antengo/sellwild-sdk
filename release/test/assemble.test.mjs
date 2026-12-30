@@ -4,11 +4,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { FRAMEWORKS, localPackageSwift, packageSwift, podspec, readme, readSource } from '../assemble.mjs'
+import { FRAMEWORKS, localPackageSwift, packageSwift, podspec, readme, readSource, releaseProblem } from '../assemble.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
-const source = readSource(read('SellwildSDK.podspec'), read('Package.swift'))
+const source = readSource(read('Package.swift'))
 const shas = Object.fromEntries(FRAMEWORKS.map((name, i) => [name, String(i).repeat(64)]))
 const url = 'https://example.com/releases/9.9.9'
 const template = read('release/public/Package.swift')
@@ -63,4 +63,22 @@ test('README: no folders or maintainer docs of this repo', () => {
 
 test('Android: the published library has no sources jar', () => {
   assert.doesNotMatch(read('android/build.gradle.kts'), /^\s*(withSourcesJar\(|.*sourcesJar)/m)
+})
+
+test('a version that is out, or files not in a commit, are not released', () => {
+  assert.match(releaseProblem('1.2.3', 'abc\trefs/tags/1.2.3\n', ''), /1\.2\.3 is released already/)
+  assert.match(releaseProblem('1.2.3', '', ' M ios/A.swift\n'), /not in a commit:\n M ios\/A\.swift/)
+  assert.equal(releaseProblem('1.2.3', '\n', ''), null)
+})
+
+test('the public repo names the license of the fork it ships', () => {
+  assert.match(read('release/public/THIRD-PARTY.md'), /SellwildPrebidSDK.*Apache License 2\.0\]\(\.\/licenses\/SellwildPrebidSDK\.txt\)/)
+  assert.match(read('release/ios/package.mjs'), /licenses\/SellwildPrebidSDK\.txt/)
+})
+
+test('checks: no `grep -q` on a pipe, which pipefail can turn into a wrong answer', () => {
+  for (const file of fs.readdirSync(path.join(root, 'release'), { recursive: true }).filter((f) => f.endsWith('.sh'))) {
+    const code = read(`release/${file}`).replace(/^\s*#.*$/gm, '')
+    assert.doesNotMatch(code, /\|\s*grep -\w*q/, file)
+  }
 })

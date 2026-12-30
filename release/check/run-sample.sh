@@ -20,7 +20,8 @@ xcrun simctl launch --console-pty "$sim" "$bundle" > "$out/app.log" 2>&1 &
 for _ in $(seq 60); do
   if grep -qE 'feed rows=[0-9]+ listings=[1-9]' "$out/app.log"; then
     sleep 5
-    xcrun simctl spawn "$sim" launchctl list | grep -q "$bundle" || { echo "check: the app quit after it loaded" >&2; exit 1; }
+    # Not grep -q: it stops reading early, and pipefail then fails the check.
+    xcrun simctl spawn "$sim" launchctl list | grep "$bundle" > /dev/null || { echo "check: the app quit after it loaded" >&2; exit 1; }
     xcrun simctl io "$sim" screenshot "$out/sample.png" > /dev/null 2>&1
     grep -oE 'feed rows=[0-9]+ listings=[0-9]+' "$out/app.log" | tail -1 | sed 's/^/sample app: /'
     exit 0

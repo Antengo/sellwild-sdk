@@ -1,6 +1,7 @@
 {
   "name": "@sellwild/sdk-core",
   "version": "1.15.0",
+  "private": true,
   "description": "Sellwild mobile advertising SDK - core types, API client, and ad configuration",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
