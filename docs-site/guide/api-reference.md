@@ -495,7 +495,7 @@ function Listings({ config }) {
 
 `useSellwildListings(config)` returns `{ listings, loading, error, refresh, config }`. `refresh()` fetches again.
 
-Versions after 1.15.0 also return `onListingTap`, `urlFor`, `reportVisibility`, `onViewableItemsChanged`, `viewabilityConfig`, `cardLook`, `uid` and `session`, and take a second argument, `{ storage }`. See [Your own listings layout](/guide/react-native#your-own-listings-layout).
+Versions after 1.15.0 also return `onListingTap`, `urlFor`, `reportVisibility`, `onViewableItemsChanged`, `viewabilityConfig`, `cardLook`, `uid` and `session`, and take a second argument, `{ storage, geoState }`. They can set `listings` twice in a load: the main listings at once, then the same list with local listings among them. `uid` is `null` until the listings load, or when your `storage` is slow. See [Your own listings layout](/guide/react-native#your-own-listings-layout).
 
 `SellwildListingCard` props: `listing` and `config` (required), `onPress(listing)` and `style` (optional), and `place` (optional, after 1.15.0). The card does nothing on tap unless you pass `onPress`.
 

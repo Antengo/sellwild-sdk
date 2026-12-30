@@ -94,8 +94,8 @@ The next four sections describe what versions after 1.15.0 add. All of it goes t
 
 ### Listing views and taps
 
-- **Tap.** One event per listing tap, with the listing ID, the listing's source, which set of listings the feed showed, your partner code and slug, and the SDK version.
-- **View counts.** At most one event each time the feed loads, sent when your app goes to the background, the feed leaves the screen or a new load replaces it. It says which set of listings was shown, which local car and sports lists were shown and whether they loaded, and how many taps there were and how many left sellwild.com. For local lists it also counts the cards seen. A card counts as seen after half of it is on screen for one second. The event has counts only, no listing IDs.
+- **Tap.** One event per listing tap, also when your app handles the tap itself, with the listing ID, the listing's source, which set of listings the feed showed, your partner code and slug, and the SDK version.
+- **View counts.** At most one event each time the feed loads, sent when your app goes to the background, the feed leaves the screen or a new load replaces it. It says which set of listings was shown, which local car and sports lists were shown and whether they loaded, and how many taps there were and how many left sellwild.com. For local lists it also counts the cards seen. It lists the IDs of the listings the reader saw, in order, 40 at most. A card counts as seen after half of it is on screen for one second. Like every SDK event, it carries the install ID.
 - **Links.** A sellwild.com link that the SDK opens, or that `tapURL`, `tapUrl`, `urlFor` or `onListingTap` gives you, carries the install ID as `sw_wuid`, so sellwild.com can match the visit to the install. Links to other sites don't carry it.
 
 iOS, Android and React Native all send these. In React Native, a list you draw with `useSellwildListings` counts only the taps and views you report to the hook.
@@ -121,14 +121,14 @@ Before a report leaves the device, the SDK removes web addresses (it keeps the h
 
 ### Crash, hang and memory reports
 
-The SDK installs no crash handler. It reads the reports that iOS and Android make themselves, on a later launch, and sends only those that name Sellwild code. These are failure reports, with the same fields.
+The SDK installs no crash handler. It reads the reports that iOS and Android make themselves, on a later launch, and sends only those where Sellwild code was running in the thread that crashed or hung. These are failure reports, with the same fields.
 
 | Report | iOS | Android |
 |---|---|---|
-| Crash | From MetricKit: exception type, code, signal, reason and stack | Android 11 and later: the system's description of the crash |
-| Hang | From MetricKit: how long it lasted, and the stack | Android 11 and later, "app not responding": the system's description and the stack |
+| Crash | From MetricKit: exception type, code, signal, reason and stack | Android 12 and later, crashes in native code only: the system's description of the crash. Java and Kotlin crashes are not sent |
+| Hang | From MetricKit: how long it lasted, and the stack | Android 11 and later, "app not responding" with Sellwild code on the main thread: the system's description and that thread's stack |
 | High CPU use, heavy disk writes | From MetricKit: the amount, and the stack | Not sent |
-| Low memory | When iOS warns the app: the app's memory use in MB and how many Sellwild feeds and ad views are on screen. At most once per app run | When Android says memory is low: the same |
+| Low memory | When iOS warns the app: the app's memory use in MB and how many Sellwild feeds and ad views are on screen. At most once per app run | When Android says memory is low while the app is on screen: the same |
 
 On iOS, MetricKit names a Sellwild framework only when the SDK is linked as a dynamic framework. An app that links it statically, as Swift Package Manager does by default and as the Podfile lines in these guides do, sends no crash, hang, CPU or disk reports. Low-memory reports are sent either way.
 
@@ -149,7 +149,7 @@ A starting point for the App Privacy section in App Store Connect:
 | Location: Coarse Location | You show the feed or use the listings API (region from IP address), your app has location permission, or you call `setGeo` | Third-party advertising. After 1.15.0, also App functionality and Analytics if local listings are on |
 | Location: Precise Location | Your app has precise location permission, or you pass precise coordinates with `setGeo` | Third-party advertising |
 | Usage Data: Advertising Data | Always (ads shown, ad events) | Third-party advertising; Analytics |
-| Usage Data: Product Interaction | Always (feed and banner views, ad clicks, listing taps; after 1.15.0, listing view counts) | Analytics |
+| Usage Data: Product Interaction | Always (feed and banner views, ad clicks, listing taps; after 1.15.0, listing view counts and the IDs of listings seen) | Analytics |
 | Diagnostics: Crash Data | After 1.15.0, if you link the SDK as a dynamic framework (crash reports that name the SDK) | Analytics; App functionality |
 | Diagnostics: Performance Data | After 1.15.0, always (load times, memory use; hang, CPU and disk reports if you link the SDK as a dynamic framework) | Analytics; App functionality |
 | Diagnostics: Other Diagnostic Data | Always (ad error events carry the error message; after 1.15.0, failure reports) | Analytics; App functionality |
@@ -165,8 +165,8 @@ A starting point for the App Privacy section in App Store Connect:
 | Location: Approximate location | You show the feed or use the listings API (region from IP address), your app has location permission, or you call `setGeo` | Advertising or marketing. After 1.15.0, also App functionality and Analytics if local listings are on |
 | Location: Precise location | Your app has precise location permission, or you pass precise coordinates | Advertising or marketing |
 | Device or other IDs | Always (advertising ID; install ID) | Advertising or marketing; Analytics |
-| App activity: App interactions | Always (feed and banner views, ad views and clicks, listing taps; after 1.15.0, listing view counts) | Analytics |
-| App info and performance: Crash logs | After 1.15.0, always (crash reports that name the SDK, on Android 11 and later) | Analytics; App functionality |
+| App activity: App interactions | Always (feed and banner views, ad views and clicks, listing taps; after 1.15.0, listing view counts and the IDs of listings seen) | Analytics |
+| App info and performance: Crash logs | After 1.15.0, always (native crash reports that name the SDK, on Android 12 and later) | Analytics; App functionality |
 | App info and performance: Diagnostics | Always (ad error events; after 1.15.0, load times, failure reports, hang reports and memory use) | Analytics; App functionality |
 
 - Data is encrypted in transit (HTTPS).
@@ -177,7 +177,6 @@ A starting point for the App Privacy section in App Store Connect:
 The SDK doesn't ship a `PrivacyInfo.xcprivacy` file. Your app's privacy manifest should cover:
 
 - **Required-reason API `UserDefaults`** (`NSPrivacyAccessedAPICategoryUserDefaults`). The SDK and its bundled ad library use `UserDefaults` for the install ID, the place in each set of listings (after 1.15.0), the IAB consent keys and the user-agent string. Only your app can read this data.
-- **Required-reason API system boot time** (`NSPrivacyAccessedAPICategorySystemBootTime`), after 1.15.0. The SDK reads `systemUptime` to time its own steps and how long a card is on screen. It sends the times it measured, never the boot time.
 - **Collected data types**, as in [Apple App Privacy](#apple-app-privacy).
 - **Tracking** (`NSPrivacyTracking`) if your app tracks, for example by sharing the IDFA after the user allows tracking.
 - **Tracking domains.** iOS blocks requests to domains in `NSPrivacyTrackingDomains` when the user hasn't allowed tracking. Listing a Sellwild domain there stops ads for those users, so email sdk@sellwild.com before you list one.
