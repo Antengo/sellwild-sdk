@@ -86,6 +86,16 @@ final class SellwildFeedEdgeTests: XCTestCase {
         XCTAssertFalse(called, "nobody is left to tell")
     }
 
+    func testARequestThatHasNothingToDropCanBeCancelledTwice() {
+        let requests = SellwildRequests()
+        let nothing = SellwildCancel()
+        requests.add(nothing)
+        requests.cancel()
+        requests.cancel()
+        nothing.cancel()
+        XCTAssertTrue(requests.isCancelled)
+    }
+
     // MARK: Events
 
     func testCompactLeavesOutNilAndEmpty() {
@@ -102,6 +112,10 @@ final class SellwildFeedEdgeTests: XCTestCase {
             "pf_fx": SellwildFeedSlices.baseExperiment, "pf_fr": SellwildFeedSlices.controlArm, "pf_fv": "",
             "pf_fc": SellwildFeedSlices.feedCode(load.feedUrl)
         ])
+        var blank = load
+        blank.tag.swc = ""
+        XCTAssertEqual(SellwildFeedExposure(load: blank, config: makeConfig()).feedFields["pf_fc"],
+                       SellwildFeedSlices.feedCode(load.feedUrl), "an empty code is no code")
         exposure.addOrigins(["c1": .local(.cars, "examplecars-tx-1")])
         exposure.addOrigins(["c1": .local(.cars, "examplecars-tx-2")])
         XCTAssertEqual(exposure.origin(of: "c1"), .local(.cars, "examplecars-tx-1"), "the first file keeps a car")

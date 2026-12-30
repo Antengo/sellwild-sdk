@@ -1,6 +1,6 @@
 {
   "platform": "ios",
-  "generatedAt": "2026-12-30T07:15:59.448Z",
+  "generatedAt": "2026-12-30T16:36:10.115Z",
   "tool": "xccov+llvm-cov",
   "commands": [
     "bash scripts/coverage/ios.sh",
@@ -22,14 +22,14 @@
     },
     "branches": null,
     "regions": {
-      "covered": 4765,
-      "total": 4794,
-      "pct": 99.4
+      "covered": 4771,
+      "total": 4793,
+      "pct": 99.54
     },
     "functions": {
-      "covered": 1996,
-      "total": 2009,
-      "pct": 99.35
+      "covered": 1999,
+      "total": 2008,
+      "pct": 99.55
     },
     "unmeasured": []
   },
@@ -45,14 +45,14 @@
     },
     "branches": null,
     "regions": {
-      "covered": 4765,
-      "total": 4823,
-      "pct": 98.8
+      "covered": 4771,
+      "total": 4822,
+      "pct": 98.94
     },
     "functions": {
-      "covered": 1996,
-      "total": 2034,
-      "pct": 98.13
+      "covered": 1999,
+      "total": 2033,
+      "pct": 98.33
     },
     "unmeasured": []
   },
@@ -98,16 +98,16 @@
       "reason": "fetch-demand: BannerAdUnit.fetchDemand sends the Prebid Server request."
     },
     {
+      "path": "ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:35-39",
+      "reason": "network-call: Safari loads the page; tests replace the environment."
+    },
+    {
       "path": "ios/Sources/SellwildSDK/SellwildAdNetwork.swift:59-62",
       "reason": "third-party-object: only Prebid's auction creates a winning bid."
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildAdNetwork.swift:66-81",
       "reason": "network-call: GAM, Prebid Server, Safari; tests replace the environment."
-    },
-    {
-      "path": "ios/Sources/SellwildSDK/SellwildFeedEnvironment.swift:35-39",
-      "reason": "network-call: Safari loads the page; tests replace the environment."
     },
     {
       "path": "ios/Sources/SellwildSDK/SellwildFeedCells.swift:53-53",
@@ -691,7 +691,7 @@
       "path": "ios/Sources/SellwildSDK/SellwildFeedEvents.swift",
       "lines": 100,
       "branches": null,
-      "regions": 98.96,
+      "regions": 100,
       "functions": 100,
       "inGate": true,
       "linesCovered": 141,
@@ -713,8 +713,8 @@
       "path": "ios/Sources/SellwildSDK/SellwildFeedFetch.swift",
       "lines": 100,
       "branches": null,
-      "regions": 98.55,
-      "functions": 96.43,
+      "regions": 100,
+      "functions": 100,
       "inGate": true,
       "linesCovered": 98,
       "linesTotal": 98,
@@ -779,8 +779,8 @@
       "path": "ios/Sources/SellwildSDK/SellwildFeedSlices.swift",
       "lines": 100,
       "branches": null,
-      "regions": 95.65,
-      "functions": 91.3,
+      "regions": 98.25,
+      "functions": 95.56,
       "inGate": true,
       "linesCovered": 138,
       "linesTotal": 138,
@@ -1116,8 +1116,8 @@
       "path": "ios/Sources/SellwildSDK/SellwildStateSlices.swift",
       "lines": 100,
       "branches": null,
-      "regions": 98.61,
-      "functions": 97.87,
+      "regions": 100,
+      "functions": 100,
       "inGate": true,
       "linesCovered": 147,
       "linesTotal": 147,
@@ -1224,7 +1224,7 @@
     "exitCode": 0,
     "passed": true,
     "result": "Passed",
-    "passedTests": 1045,
+    "passedTests": 1047,
     "failedTests": 0,
     "skippedTests": 0,
     "expectedFailures": 1,

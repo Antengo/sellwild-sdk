@@ -99,8 +99,8 @@ enum SellwildFeedSlices {
         switch value {
         case let text as String:
             let digits = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard SellwildJSValue.matches(digits, "^[0-9]{1,3}$") else { return 100 }
-            n = Double(digits) ?? 100
+            guard SellwildJSValue.matches(digits, "^[0-9]{1,3}$"), let percent = Double(digits) else { return 100 }
+            n = percent
         case let number as NSNumber where !SellwildJSValue.isBool(number):
             n = number.doubleValue
         default:

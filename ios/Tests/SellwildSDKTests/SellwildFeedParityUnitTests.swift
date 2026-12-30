@@ -68,6 +68,19 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertEqual(SellwildFeedSlices.stepSlices(["s-a", "s-b"], start: -1, step: 0, n: 1), ["s-b"])
         XCTAssertEqual(SellwildFeedSlices.sliceStart(count: 0, readerId: "x", rng: { 0.5 }), 0)
         XCTAssertEqual(SellwildFeedSlices.sliceStart(count: 4, readerId: "   ", rng: { 0.5 }), 2, "a blank id is no id")
+        XCTAssertEqual(SellwildFeedSlices.sliceStart(count: 4, readerId: nil, rng: { .nan }), 0)
+        XCTAssertEqual(SellwildFeedSlices.sliceStart(count: 4, readerId: nil, rng: { -0.25 }), 3, "never below 0")
+    }
+
+    func testJoinSlicesLeavesOutOneThatIsNotIn() {
+        typealias File = SellwildFeedSlices.SliceFile<String>
+        let late = File(id: "s-1", listings: nil, rv: nil)
+        let out = SellwildFeedSlices.joinSlices([late, File(id: "s-2", listings: ["a", "b"], rv: "7")], rv: nil,
+                                                code: "examplepub", id: { $0 })
+        XCTAssertEqual(out.listings, ["a", "b"])
+        XCTAssertEqual(out.origins, ["a": "s-2", "b": "s-2"])
+        XCTAssertEqual(out.tag.swr, "s-1", "the view is counted for the first")
+        XCTAssertEqual(out.tag.swv, "", "which has no version")
     }
 
     func testRotationSliceEdges() {
@@ -93,6 +106,7 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertNil(SellwildStateSlices.carManifestUrl(lane: "Bad Lane", state: "TX"))
         XCTAssertNil(SellwildStateSlices.carManifestUrl(lane: "examplecars", state: "TEX"))
         XCTAssertNil(SellwildStateSlices.carSliceUrl(lane: "examplecars", id: "Bad Id"))
+        XCTAssertNil(SellwildStateSlices.carSliceLightUrl(lane: "examplecars", id: "Bad Id"))
         let base = "https://cache.sellwild.com"
         let sports = SellwildStateSlices.sportsTemplate
         XCTAssertEqual(SellwildStateSlices.sportsManifestUrl(baseUrl: base, urlTemplate: sports, state: "OR"),
@@ -164,6 +178,7 @@ final class SellwildFeedParityUnitTests: XCTestCase {
         XCTAssertEqual(out, ["1", "b", "2", "c", "3", "a", "4"])
         XCTAssertEqual(Set(out).count, out.count, "no listing twice")
         XCTAssertEqual(SellwildStateSlices.shuffle([1], rng: { 0.99 }), [1])
+        XCTAssertEqual(SellwildStateSlices.shuffle(["a", "b", "c"], rng: { .nan }), ["b", "c", "a"], "as 0")
     }
 
     func testReadCodes() {
