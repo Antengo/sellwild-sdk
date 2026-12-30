@@ -68,6 +68,14 @@
     "link-rules-click-url.json": {
       "instancePath": "/linkRules/shop/clickUrl",
       "keyword": "pattern"
+    },
+    "timing-budget-too-big.json": {
+      "instancePath": "/TIMING_BUDGET_CONFIG_MS",
+      "keyword": "maximum"
+    },
+    "slices-share-over-100.json": {
+      "instancePath": "/SLICES_SHARE",
+      "keyword": "maximum"
     }
   }
 }

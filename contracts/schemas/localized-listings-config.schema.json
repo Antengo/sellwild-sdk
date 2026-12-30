@@ -41,6 +41,20 @@
         }
       ]
     },
+    "slices": {
+      "description": "How many numbered files each state has; a reader moves to the next one each hour. 0 or 1 = the one state file. Above 10000 reads as 10000.",
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*[0-9]{1,5}\\s*$"
+        }
+      ]
+    },
     "forceState": {
       "description": "Force a 2-letter state instead of geo resolution.",
       "type": "string",

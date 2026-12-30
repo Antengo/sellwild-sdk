@@ -136,6 +136,20 @@
         }
       ]
     },
+    "budgetMs": {
+      "description": "A whole number of ms from 1 to 600000 (10 minutes), or its digits as text. Below 1 reads as unset; above 600000 reads as 600000 (FAILURES.md 18.1).",
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600000
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*(\\+?[0-9]{1,6})?\\s*$"
+        }
+      ]
+    },
     "webObject": {
       "description": "Web widget object passed through to the WebView (bidder or feature settings). '' when unset.",
       "anyOf": [
@@ -366,7 +380,7 @@
       ]
     },
     "BH_TAG": {
-      "description": "Amazon affiliate tag for listing links, or ''.",
+      "description": "Affiliate tag for listing links, or ''.",
       "type": "string"
     },
     "BANNER_ZID": {
@@ -590,7 +604,7 @@
       "$ref": "#/$defs/webObject"
     },
     "APSTAG": {
-      "description": "Amazon APS web settings.",
+      "description": "APS web bidder settings.",
       "$ref": "#/$defs/webObject"
     },
     "PUB_VENTURES": {
@@ -614,7 +628,7 @@
       "$ref": "#/$defs/localized"
     },
     "SLICES": {
-      "description": "Feed slices for this pub (spec/FEED-PARITY.md section 2): the listings feed is replaced by the reader's next slice of the pub's manifest. Absent = off.",
+      "description": "Feed slices for this pub (spec/FEED-PARITY.md section 2): the reader's next slices of the pub's manifest are shown in place of the listings feed. Absent = off; text is off only for '', 'false', '0', 'no' and 'off'.",
       "$ref": "#/$defs/flag"
     },
     "SLICE_COUNT": {
@@ -622,6 +636,20 @@
       "type": [
         "number",
         "string"
+      ]
+    },
+    "SLICES_SHARE": {
+      "description": "With SLICES on, the percent of readers shown slices: a whole number from 0 to 100, as a number or as digits. The rest get the normal feed as with SLICES off. Anything else reads as 100.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "type": "string",
+          "pattern": "^\\s*([0-9]{1,3})?\\s*$"
+        }
       ]
     },
     "LOCAL_CAR_LANES": {
@@ -984,24 +1012,15 @@
     },
     "TIMING_BUDGET_CONFIG_MS": {
       "description": "Remote config fetch budget in ms (default 3000); over it logs config.fetch.slow.",
-      "type": [
-        "number",
-        "string"
-      ]
+      "$ref": "#/$defs/budgetMs"
     },
     "TIMING_BUDGET_LISTINGS_MS": {
       "description": "Listings fetch budget in ms (default 4000); over it logs listings.fetch.slow.",
-      "type": [
-        "number",
-        "string"
-      ]
+      "$ref": "#/$defs/budgetMs"
     },
     "TIMING_BUDGET_AD_MS": {
       "description": "First-ad-per-zone budget in ms (default 6000); over it logs ad.load.slow.",
-      "type": [
-        "number",
-        "string"
-      ]
+      "$ref": "#/$defs/budgetMs"
     },
     "GROWTHCODE_ENABLED": {
       "description": "Enable the GrowthCode sync.",

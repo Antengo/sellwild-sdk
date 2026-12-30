@@ -5,8 +5,8 @@ import crypto from 'node:crypto'
 
 export const FETCHED_AT = '2026-09-23'
 
-/** Why a sample was edited after capture: SOURCES.json keeps the original body's sha256, so validate skips the byte check. */
-export const REDACTED_NOTE = 'The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. sha256 and bytes are of the original body. Not refreshed: a new capture needs the same edit.'
+/** Why a sample was edited after capture. Its SOURCES.json entry says nothing of the original body, not even its size. */
+export const REDACTED_NOTE = 'The repo is public, so ids, titles, sellers, links and photo paths were replaced with made-up ones after capture; the shape and value types are the original. Not refreshed: a new capture needs the same edit.'
 const redacted = { refreshable: false, redacted: true, note: REDACTED_NOTE }
 /** A partner's payload with every name and id made up: no URL, since the placeholder partner has no file on the CDN. */
 const placeholder = { url: null, status: 200, ...redacted }
@@ -123,7 +123,7 @@ export function prepareSample(spec, originalBytes, fetchedAt = FETCHED_AT) {
 
 export function sourcesDocument(entries) {
   return {
-    description: 'Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body; when truncated is true the committed file has its base64 images cut to a 16-character stub. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.',
+    description: 'Real payloads captured with read-only GETs. sha256 and bytes describe the ORIGINAL response body (a redacted sample has neither); when truncated is true the committed file has its base64 images cut to a 16-character stub. Refresh with CONTRACTS_LIVE=1 node scripts/refresh-samples.mjs.',
     samples: entries,
   }
 }

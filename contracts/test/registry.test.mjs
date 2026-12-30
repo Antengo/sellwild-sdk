@@ -72,17 +72,7 @@ test('no registry code names a no-fill or an events-transport failure', () => {
   }
 })
 
-test('every phase-1 failure point maps to a registry code or a defined exclusion', () => {
-  assert.equal(sources.points.length, 641)
-  for (const p of sources.points) {
-    const has = (p.code !== undefined) !== (p.excluded !== undefined)
-    assert.ok(has, `${p.file}:${p.line} needs exactly one of code/excluded`)
-    if (p.code) assert.ok(codes.has(p.code), `${p.file}:${p.line} -> unknown code ${p.code}`)
-    else assert.ok(sources.exclusions[p.excluded], `${p.file}:${p.line} -> undefined exclusion ${p.excluded}`)
-  }
-})
-
-test('every registry code has a source point or an `added` record', () => {
+test('every `added` record is a registry code with a date and a reason', () => {
   const added = new Map(sources.added.map((a) => [a.code, a]))
   assert.equal(added.size, sources.added.length, 'a code is recorded twice in added')
   for (const a of sources.added) {
@@ -90,33 +80,12 @@ test('every registry code has a source point or an `added` record', () => {
     assert.match(a.date, /^\d{4}-\d{2}-\d{2}$/, a.code)
     assert.ok(typeof a.note === 'string' && a.note.length > 10, `${a.code} needs a note`)
   }
-  const used = new Set(sources.points.filter((p) => p.code).map((p) => p.code))
-  for (const e of registry) assert.ok(used.has(e.code) || added.has(e.code), `${e.code} has no source`)
 })
 
-// The platform a phase-1 point's file belongs to (the RN native bridges are
-// iOS and Android code).
-function platformOf(point) {
-  const file = point.file.replace(/^sellwild-sdk\//, '')
-  if (point.unit.startsWith('widget-')) return 'widget'
-  if (file.startsWith('react-native/ios/')) return 'ios'
-  if (file.startsWith('react-native/android/')) return 'android'
-  if (file.startsWith('react-native/')) return 'react-native'
-  for (const p of ['core', 'ios', 'android', 'flutter']) if (file.startsWith(`${p}/`)) return p
-  return null
-}
-
-test('a point mapped to a code comes from a platform that emits it', () => {
-  const byCode = new Map(registry.map((e) => [e.code, e]))
-  const wrong = []
-  for (const p of sources.points.filter((x) => x.code)) {
-    const platform = platformOf(p)
-    assert.ok(platform, `${p.file}: no platform`)
-    // core points also run inside react-native, and the other way round.
-    const ok = platform === 'core' || platform === 'react-native'
-      ? byCode.get(p.code).clients.some((c) => c === 'core' || c === 'react-native')
-      : byCode.get(p.code).clients.includes(platform)
-    if (!ok) wrong.push(`${p.file}:${p.line} ${p.code} (${platform} is not a client)`)
-  }
-  assert.deepEqual(wrong, [])
+// This repo is public. The sources file once listed every failure point of a
+// private repo by file and line.
+test('the sources file holds only the added records, and maps no source file', () => {
+  assert.deepEqual(Object.keys(sources), ['description', 'added'])
+  for (const a of sources.added) assert.deepEqual(Object.keys(a), ['code', 'date', 'note'], a.code)
+  assert.doesNotMatch(JSON.stringify(sources), /\bsrc\/|\.(?:tsx?|jsx?|mjs|swift|kt):\d/)
 })

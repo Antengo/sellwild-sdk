@@ -109,7 +109,12 @@ export function runValidation({ only = null, env = process.env } = {}) {
       continue
     }
     const bytes = fs.readFileSync(p)
-    // Truncated or redacted samples differ from the original body their sha256 describes.
+    // A redacted sample must not say anything of the original body: a hash or a size can confirm a guess at it.
+    if (s.redacted && ('sha256' in s || 'bytes' in s)) {
+      add('sample', `samples/${s.file}`, false, 'a redacted sample must not keep the sha256 or size of the original')
+      continue
+    }
+    // A truncated sample differs from the original body its sha256 describes.
     if (!s.truncated && !s.redacted && sha256(bytes) !== s.sha256) {
       add('sample', `samples/${s.file}`, false, 'sha256 differs from SOURCES.json')
       continue

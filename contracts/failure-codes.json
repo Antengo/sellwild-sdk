@@ -9,7 +9,7 @@
     "clients": [
       "widget"
     ],
-    "description": "The AD_UNITS config (JS literal, URL-overridable) could not be evaluated, so no ad units were built."
+    "description": "The ad unit setting could not be read, so no ad units were built."
   },
   {
     "code": "ad.append_scripts.exception",
@@ -22,66 +22,6 @@
       "widget"
     ],
     "description": "Appending the ad stack scripts to the page threw or rejected."
-  },
-  {
-    "code": "ad.aps_bid.invalid",
-    "area": "ad",
-    "operation": "aps_bid",
-    "reason": "invalid",
-    "component": "banner",
-    "severity": "warn",
-    "clients": [
-      "widget"
-    ],
-    "description": "An Amazon APS bid arrived without a usable size, so it could not be rendered."
-  },
-  {
-    "code": "ad.aps_bids.timeout",
-    "area": "ad",
-    "operation": "aps_bids",
-    "reason": "timeout",
-    "component": "banner",
-    "severity": "error",
-    "clients": [
-      "widget"
-    ],
-    "description": "apstag.fetchBids never called back (apstag.js blocked or stubbed)."
-  },
-  {
-    "code": "ad.aps_init.exception",
-    "area": "ad",
-    "operation": "aps_init",
-    "reason": "exception",
-    "component": "banner",
-    "severity": "warn",
-    "clients": [
-      "widget"
-    ],
-    "description": "apstag.init threw."
-  },
-  {
-    "code": "ad.aps_render.exception",
-    "area": "ad",
-    "operation": "aps_render",
-    "reason": "exception",
-    "component": "banner",
-    "severity": "error",
-    "clients": [
-      "widget"
-    ],
-    "description": "Rendering an APS creative inside a SafeFrame threw."
-  },
-  {
-    "code": "ad.aps_slots.exception",
-    "area": "ad",
-    "operation": "aps_slots",
-    "reason": "exception",
-    "component": "banner",
-    "severity": "error",
-    "clients": [
-      "widget"
-    ],
-    "description": "Building the APS slot list threw after requestBids, so APS never bid."
   },
   {
     "code": "ad.auction.timeout",
@@ -446,18 +386,6 @@
       "widget"
     ],
     "description": "A Lotame sync was requested before the Lotame client loaded."
-  },
-  {
-    "code": "ad.mediafuse_script.network",
-    "area": "ad",
-    "operation": "mediafuse_script",
-    "reason": "network",
-    "component": "banner",
-    "severity": "warn",
-    "clients": [
-      "widget"
-    ],
-    "description": "The MediaFuse script failed to load; GPT starts without it."
   },
   {
     "code": "ad.native_create.invalid",
@@ -2343,30 +2271,6 @@
       "widget"
     ],
     "description": "hls.js raised a fatal media error."
-  },
-  {
-    "code": "video.iheart_player.exception",
-    "area": "video",
-    "operation": "iheart_player",
-    "reason": "exception",
-    "component": "video",
-    "severity": "warn",
-    "clients": [
-      "widget"
-    ],
-    "description": "Accessing the iHeart player frame threw (cross-origin or missing)."
-  },
-  {
-    "code": "video.iheart_player.missing",
-    "area": "video",
-    "operation": "iheart_player",
-    "reason": "missing",
-    "component": "video",
-    "severity": "warn",
-    "clients": [
-      "widget"
-    ],
-    "description": "The iHeart player was not found when the widget looked for it."
   },
   {
     "code": "video.ima_script.network",
