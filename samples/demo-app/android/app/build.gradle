@@ -124,3 +124,11 @@ dependencies {
 }
 
 apply from: file("../../node_modules/@react-native-community/cli-platform-android/native_modules.gradle"); applyNativeModulesAppBuildGradle(project)
+
+// The bundle holds the SDK's JavaScript, which is outside this app's folder. React Native's
+// Gradle plugin doesn't look there, so without this a change to the SDK keeps the old bundle.
+tasks.matching { it.name ==~ /createBundle\w+JsAndAssets/ }.configureEach {
+    ["react-native/src", "core/dist"].each { sdk ->
+        inputs.files(fileTree("$rootDir/../../../$sdk")).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}
