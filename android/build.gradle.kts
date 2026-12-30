@@ -35,11 +35,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            // Partners get this build: code nobody calls is gone and the rest of our own names
+            // are scrambled. Not optimized (the file without "-optimize"): the app's R8 does that.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
         }
     }
 
@@ -69,6 +68,8 @@ android {
         apiVersion = "1.9"
         freeCompilerArgs = freeCompilerArgs + listOf(
             "-Xskip-metadata-version-check",
+            // No copy of our file names and line tables in each class.
+            "-Xno-source-debug-extension",
         )
     }
 
@@ -108,6 +109,11 @@ android {
         // (support/FixtureLoader.kt). A missing dir is fine.
         getByName("test").resources.srcDir("../contracts")
     }
+}
+
+// Trace markers put our file names in the library.
+composeCompiler {
+    includeTraceMarkers.set(false)
 }
 
 dependencies {
@@ -180,6 +186,8 @@ dependencies {
     testImplementation("io.mockk:mockk:1.13.17")
     // Validates mock factories against ../contracts/schemas (JSON Schema 2020-12).
     testImplementation("com.networknt:json-schema-validator:1.5.6")
+    // Reads which classes are public in Kotlin, for PublicApiRulesTest. Same version as Kotlin.
+    testImplementation("org.jetbrains.kotlin:kotlin-metadata-jvm:2.1.20")
     // The existing JUnit 4 tests run unchanged on the vintage engine; the
     // launcher API is for support/NetworkBlockSessionListener.kt.
     testImplementation("org.junit.platform:junit-platform-launcher:1.11.4")

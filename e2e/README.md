@@ -85,7 +85,7 @@ Flags each app's flow sets in `env` (the string `"true"` turns one on):
 
 1. App: `samples/feed-demo-android`. Jetpack Compose, application id `com.sellwild.sample`, name "Sellwild Sample".
 2. The build first publishes the SDK in `android/` to mavenLocal (`publishReleasePublicationToMavenLocal`). The sample takes `com.sellwild:sdk` only from there, at the version in `android/build.gradle.kts`. So the app tests the SDK as checked out.
-3. Then it runs `./gradlew :app:assembleDebug` in the sample, with 2 Gradle workers, and stops Gradle before the emulator boots.
+3. Then it runs `./gradlew :app:assembleDebug` in the sample, with 2 Gradle workers, and stops Gradle before the emulator boots. `SELLWILD_E2E_SHRUNK=1 bash scripts/e2e/run.sh android` builds `:app:assembleRelease` instead, which R8 shrinks as it does a store build. Run that before a release, and after a change to `android/proguard-rules.pro` or `android/consumer-rules.pro`.
 4. Flow: `e2e/maestro/android/sample.yaml`. Flags: `FEED_AD_ROWS` on, `NATIVE_AD` on, `HOUSE_AD` off, `FAILURE_SINK` off.
 5. Device: the AVD `SELLWILD_ANDROID_AVD` (default `Pixel_5_API_36`) on port 5554 (`emulator-5554`), booted with `-memory 2560 -no-snapshot-save -no-audio -no-boot-anim`. 2560 MB is the emulator's floor for API 36; the AVD's own 4 GB is not used, and its config is not changed. Animations are turned off, and `pm trim-caches` clears app caches.
 6. The AVD needs room for the APK (15 MB here, 59 MB for `rn-android`). A full data partition fails the install with "Requested internal only, but not enough space". If your default AVD has no room, set `SELLWILD_ANDROID_AVD`.

@@ -87,6 +87,8 @@ step detekt-android       fast lint      gradle  -            "$GRADLE detektAll
 step android-lint         full lint      gradle  -            "$GRADLE lintDebug"
 step android-coverage     full coverage  gradle  -            'bash scripts/coverage/android.sh'
 step kotlin-warnings      full warnings  gradle  -            'node scripts/lint/kotlin-warnings.mjs'
+# The AAR partners get: every public class as it was, every other name scrambled.
+step android-aar          full check     gradle  -            "$GRADLE assembleRelease && node release/check/android.mjs"
 # The Android sample: the SDK to mavenLocal (the sample takes it only from
 # there), then detekt with the SDK's rules and Android Lint on the sample.
 step sample-android-lint  full lint      gradle  -            "$GRADLE publishReleasePublicationToMavenLocal && $SAMPLE_GRADLE :app:detekt :app:detektDebug :app:lintDebug"

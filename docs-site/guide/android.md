@@ -414,7 +414,7 @@ To pass your own user IDs or location, see [Audience signals](/guide/audience-si
 
 The SDK ships its own consumer rules. You don't need to add anything to `proguard-rules.pro`.
 
-After 1.15.0 the rules also keep the names of the SDK's classes and methods, so that crash and hang reports can tell the SDK's code from yours. R8 still removes SDK code your app doesn't use, and your own code is built as before.
+After 1.15.0 the rules also keep the names of the SDK's classes and methods, so that crash and hang reports can tell the SDK's code from yours. R8 still removes SDK code your app doesn't use, and your own code is built as before. The SDK itself also comes shrunk after 1.15.0: in a stack trace, a short class name such as `com.sellwild.sdk.a` is the SDK's own code. Send us the trace and the SDK version, and we can read it.
 
 ## Troubleshooting
 
