@@ -494,7 +494,9 @@ function Listings({ config }) {
 
 `useSellwildListings(config)` returns `{ listings, loading, error, refresh }`. `refresh()` fetches again, bypassing the cache.
 
-`SellwildListingCard` props: `listing` and `config` (required), `onPress(listing)` and `style` (optional). The card does nothing on tap unless you pass `onPress`.
+Versions after 1.12.1 also return `config`, `onListingTap`, `urlFor`, `reportVisibility`, `onViewableItemsChanged`, `viewabilityConfig`, `cardLook` and `uid`, and take a second argument, `{ storage }`. See [Your own listings layout](/guide/react-native#your-own-listings-layout).
+
+`SellwildListingCard` props: `listing` and `config` (required), `onPress(listing)` and `style` (optional), and `place` (optional, after 1.12.1). The card does nothing on tap unless you pass `onPress`.
 
 ### SellwildListingsResponse
 
@@ -528,7 +530,7 @@ Helpers on iOS and Android:
 |---|---|
 | `displayPrice` | The price as a whole-number string, or `nil`/`null` when it is zero or not a number. |
 | `primaryPhoto` (iOS), `primaryPhotoUrl` (Android) | The first photo, or its URL. |
-| `tapURL(partnerCode:bhTag:)` (iOS), `tapUrl(partnerCode, bhTag)` (Android) | The URL the feed opens on tap. Pass `config.partnerCode` and `config.bhTag`. |
+| `tapURL(partnerCode:bhTag:)` (iOS), `tapUrl(partnerCode, bhTag)` (Android) | The URL the feed opens on tap. Pass `config.partnerCode` and `config.bhTag`. On Android after 1.12.1, `SellwildFeedView.urlFor(listing)` gives the exact link for the feed on screen. |
 
 ### SellwildUser
 

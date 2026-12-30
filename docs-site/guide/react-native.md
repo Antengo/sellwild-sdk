@@ -293,6 +293,38 @@ function Listings({ config }: { config: SellwildConfig }) {
 | `refresh` | `() => void` | Fetches the listings again from the network. |
 | `config` | `Record<string, unknown>` | Display settings returned with the listings. |
 
+Versions after 1.12.1 add these, so your list opens and counts listings as the feed does:
+
+| Field | Type | Description |
+|---|---|---|
+| `onListingTap` | `(listing) => string` | Call it on every tap. It counts the tap and returns the URL to open. |
+| `urlFor` | `(listing) => string` | The same URL, without counting a tap. |
+| `onViewableItemsChanged`, `viewabilityConfig` | | Pass both to a `FlatList` of listings to count the cards that were seen. |
+| `reportVisibility` | `(listing, visibleFraction) => void` | For other lists: how much of a card is on screen, 0 to 1. |
+| `cardLook` | `(listing) => { carLook, place }` | Pass `place` to `<SellwildListingCard place={...}>` to show where a local car is. |
+| `uid` | `string \| null` | The anonymous reader ID the listings were loaded for. |
+
+They also take a second argument: `useSellwildListings(config, { storage: AsyncStorage })` keeps the reader's place in the listings between app launches. `storage` is anything with `getItem` and `setItem`; without it the place lasts until the app closes.
+
+```tsx
+const feed = useSellwildListings(config, { storage: AsyncStorage });
+
+<FlatList
+  data={feed.listings}
+  keyExtractor={(item) => item.id}
+  onViewableItemsChanged={feed.onViewableItemsChanged}
+  viewabilityConfig={feed.viewabilityConfig}
+  renderItem={({ item }) => (
+    <SellwildListingCard
+      listing={item}
+      config={config}
+      place={feed.cardLook(item).place}
+      onPress={(listing) => Linking.openURL(feed.onListingTap(listing))}
+    />
+  )}
+/>
+```
+
 `<SellwildListingCard>` props: `listing` and `config` (required), `onPress?: (listing) => void`, `style?: ViewStyle`. The card does nothing on tap unless you pass `onPress`.
 
 ## Audience signals

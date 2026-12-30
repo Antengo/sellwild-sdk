@@ -338,7 +338,7 @@ fun SellwildBannerSlot(
 `onListingTap` returns a `Boolean`:
 
 - `false`: the SDK opens the listing in Chrome Custom Tabs.
-- `true`: you handle the tap, for example with your own screen. `listing.tapUrl(config.partnerCode, config.bhTag)` gives the link the SDK would open.
+- `true`: you handle the tap, for example with your own screen. `listing.tapUrl(config.partnerCode, config.bhTag)` gives the link the SDK would open. After 1.12.1, prefer `feedView.urlFor(listing)`: it gives the exact link for the feed on screen, or null when the listing has none.
 
 ## Your own listing UI
 
@@ -360,7 +360,7 @@ suspend fun loadListings(context: Context, config: SellwildConfig): List<Sellwil
 }
 
 fun describe(listing: SellwildListing, config: SellwildConfig): String {
-    val price = listing.displayPrice?.let { "${listing.currency ?: ""} $it" } ?: ""
+    val price = listing.displayPrice?.let { "${listing.currency.orEmpty()} $it" }.orEmpty()
     val photo = listing.primaryPhotoUrl
     val link = listing.tapUrl(config.partnerCode, config.bhTag)
     return "${listing.title} $price $photo $link"

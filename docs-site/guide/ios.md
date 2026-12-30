@@ -166,7 +166,7 @@ final class FeedViewController: UIViewController, SellwildFeedViewDelegate {
             feedView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             feedView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             feedView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            feedView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            feedView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         feedView.load()
     }
@@ -257,7 +257,7 @@ final class ArticleBannerViewController: UIViewController, SellwildAdViewDelegat
             adView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             adView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             adView.widthAnchor.constraint(equalToConstant: 320),
-            adView.heightAnchor.constraint(equalToConstant: 50),
+            adView.heightAnchor.constraint(equalToConstant: 50)
         ])
         adView.load()
     }
