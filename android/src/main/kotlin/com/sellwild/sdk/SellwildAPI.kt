@@ -219,7 +219,7 @@ class SellwildAPIClient internal constructor(
 
     /** One GET with its own deadline, run on [dispatcher]. The feed loader reads through it too. Tests swap it. */
     @Volatile
-    internal var fetcher: SellwildFetcher = SellwildHttpFetcher.on(dispatcher)
+    internal var fetcher: SellwildFetcher = SellwildWebpFiles.fetcher(SellwildHttpFetcher.on(dispatcher))
 
     /**
      * A feed-only app never builds an ad view or calls prewarm, so this client may be

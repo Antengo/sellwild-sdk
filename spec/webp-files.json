@@ -1,0 +1,29 @@
+{
+  "about": "The WebP copy of each listings file, for a device that cannot draw AVIF (FEED-PARITY.md, Words 6). Written by hand; the web widget has the same names in src/core/utils/webpFiles.ts: change both. Every platform's tests read it.",
+  "files": [
+    { "in": "https://cache.sellwild.com/listings-img-data-sm-avif", "out": "https://cache.sellwild.com/listings-img-data-sm" },
+    { "in": "https://cache.sellwild.com/listings-img-data-sm-avif-example", "out": "https://cache.sellwild.com/listings-img-data-sm-example" },
+    { "in": "https://cache.sellwild.com/listings-img-data-sm-avif?v=2", "out": "https://cache.sellwild.com/listings-img-data-sm?v=2" },
+    { "in": "https://cache.sellwild.com/slices/s-a1-avif", "out": "https://cache.sellwild.com/slices/s-a1" },
+    { "in": "https://cache.sellwild.com/sports-img-data-sm-tx.json", "out": "https://cache.sellwild.com/sports-img-data-sm-webp-tx.json" },
+    { "in": "https://cache.sellwild.com/sports-img-data-sm-tx-7.json", "out": "https://cache.sellwild.com/sports-img-data-sm-webp-tx-7.json" },
+    { "in": "https://cache.sellwild.com/schools/sports-img-data-sm-1939.json", "out": "https://cache.sellwild.com/schools/sports-img-data-sm-webp-1939.json" },
+    { "in": "https://cache.sellwild.com/sports-slices/s/sports-tx-20261230-1.json", "out": "https://cache.sellwild.com/sports-slices/s/sports-tx-20261230-1-webp.json" },
+    { "in": "https://cache.sellwild.com/vehicles/examplecars/vehicles-img-data-sm-tx-7.json", "out": "https://cache.sellwild.com/vehicles/examplecars/vehicles-img-data-sm-webp-tx-7.json" },
+    { "in": "https://cache.sellwild.com/vehicles/examplecars/s/examplecars-tx-20261230-1.json", "out": "https://cache.sellwild.com/vehicles/examplecars/s/examplecars-tx-20261230-1-webp.json" },
+
+    { "in": "https://cache.sellwild.com/listings-img-data-sm-example", "out": "https://cache.sellwild.com/listings-img-data-sm-example" },
+    { "in": "https://cache.sellwild.com/slices/s-a1", "out": "https://cache.sellwild.com/slices/s-a1" },
+    { "in": "https://cache.sellwild.com/slices/pubs/example.json", "out": "https://cache.sellwild.com/slices/pubs/example.json" },
+    { "in": "https://cache.sellwild.com/sports-img-data-sm-webp-tx-7.json", "out": "https://cache.sellwild.com/sports-img-data-sm-webp-tx-7.json" },
+    { "in": "https://cache.sellwild.com/sports-slices/states/tx.json", "out": "https://cache.sellwild.com/sports-slices/states/tx.json" },
+    { "in": "https://cache.sellwild.com/vehicles/examplecars/states/tx.json", "out": "https://cache.sellwild.com/vehicles/examplecars/states/tx.json" },
+    { "in": "https://cache.sellwild.com/vehicles/examplecars/s/examplecars-tx-20261230-1-webp.json", "out": "https://cache.sellwild.com/vehicles/examplecars/s/examplecars-tx-20261230-1-webp.json" },
+    { "in": "https://feeds.example/our-avif-listings.json", "out": "https://feeds.example/our-avif-listings.json" }
+  ],
+  "carPhotos": [
+    { "in": "https://sellwild-sports-cache.s3.us-east-1.amazonaws.com/vehicles/photos/12-480.avif", "out": "https://cache.sellwild.com/vehicles/photos/12-480.webp" },
+    { "in": "https://photos.example/12_320x320.webp", "out": "https://photos.example/12_320x320.webp" },
+    { "in": "https://photos.example/12.avif", "out": "https://photos.example/12.avif" }
+  ]
+}
