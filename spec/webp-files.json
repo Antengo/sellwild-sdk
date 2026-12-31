@@ -1,5 +1,5 @@
 {
-  "about": "The WebP copy of each listings file, for a device that cannot draw AVIF (FEED-PARITY.md, Words 6). Written by hand: the web widget has no such rule. Every platform's tests read it.",
+  "about": "The WebP copy of each listings file, for a device that cannot draw AVIF (FEED-PARITY.md, Words 6). Written by hand; the web widget has the same names in src/core/utils/webpFiles.ts: change both. Every platform's tests read it.",
   "files": [
     { "in": "https://cache.sellwild.com/listings-img-data-sm-avif", "out": "https://cache.sellwild.com/listings-img-data-sm" },
     { "in": "https://cache.sellwild.com/listings-img-data-sm-avif-example", "out": "https://cache.sellwild.com/listings-img-data-sm-example" },
