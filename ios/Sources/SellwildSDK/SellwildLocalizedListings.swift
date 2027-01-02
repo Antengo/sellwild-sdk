@@ -146,6 +146,30 @@ public enum SellwildLocalizedListings {
         return out
     }
 
+    // MARK: Waiting
+
+    /// How long the feed, its ads included, may wait for the localized file once
+    /// the main listings are in. After that it draws without it; a later answer
+    /// is dropped, so cards never move under the reader.
+    static let maxWait: TimeInterval = 1.5
+
+    /// Calls `completion` once, on the main thread: with what `fetch` gives, or
+    /// with nil when it fails or takes longer than `limit`.
+    static func firstAnswer<T>(
+        within limit: TimeInterval = maxWait,
+        fetch: (@escaping (Result<T, Error>) -> Void) -> Void,
+        completion: @escaping (T?) -> Void
+    ) {
+        var answered = false
+        let answer: (T?) -> Void = { value in
+            guard !answered else { return }
+            answered = true
+            completion(value)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { answer(nil) }
+        fetch { result in DispatchQueue.main.async { answer(try? result.get()) } }
+    }
+
     // MARK: Remote parsing
 
     /// The remote `LOCALIZED_LISTINGS` value may arrive as a JSON object or as a

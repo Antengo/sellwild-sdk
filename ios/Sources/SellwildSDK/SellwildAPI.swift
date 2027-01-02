@@ -253,6 +253,7 @@ public final class SellwildAPIClient {
             }
         }
 
+        request.timeoutInterval = Self.listingsTimeout
         let task = session.dataTask(with: request) { [weak self] data, response, error in
             if let error = error {
                 DispatchQueue.main.async { completion(.failure(error)) }
@@ -293,6 +294,11 @@ public final class SellwildAPIClient {
         }
     }
 
+    /// Seconds without data before a listings request fails, as on Android. The
+    /// system's default is 60, and a first load draws its ads only once the
+    /// listings are in or have failed.
+    static let listingsTimeout: TimeInterval = 15
+
     // MARK: Fetch Cache Listings (localized secondary cache)
 
     /// GET a state-keyed secondary listings cache and reuse the primary listing
@@ -308,6 +314,7 @@ public final class SellwildAPIClient {
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
+        request.timeoutInterval = Self.listingsTimeout
         let task = session.dataTask(with: request) { [weak self] data, response, error in
             if let error = error {
                 DispatchQueue.main.async { completion(.failure(error)) }

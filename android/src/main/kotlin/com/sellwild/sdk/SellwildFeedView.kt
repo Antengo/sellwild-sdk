@@ -338,7 +338,8 @@ open class SellwildFeedView @JvmOverloads constructor(
     /**
      * Resolve the localized-listings integration and, when active with a
      * resolvable state, fetch the state-keyed secondary cache and merge it into
-     * [primary] (every Nth slot). Returns [primary] unchanged on skip/failure.
+     * [primary] (every Nth slot). Returns [primary] unchanged on skip, failure, or
+     * when the cache takes longer than [SellwildLocalizedListings.MAX_WAIT_MS].
      */
     private suspend fun applyLocalizedDispersion(
         config: SellwildConfig,
@@ -351,10 +352,9 @@ open class SellwildFeedView @JvmOverloads constructor(
         val state = SellwildLocalizedListings.resolveState(integration, SellwildGeoStore.current?.state)
             ?: return primary
         val url = SellwildLocalizedListings.buildCacheUrl(integration, state)
-        return client.fetchCacheListings(url).fold(
-            onSuccess = { secondary -> SellwildLocalizedListings.merge(primary, secondary, everyN) },
-            onFailure = { primary },
-        )
+        val secondary = SellwildLocalizedListings.firstAnswer(scope) { client.fetchCacheListings(url) }
+            ?: return primary
+        return SellwildLocalizedListings.merge(primary, secondary, everyN)
     }
 
     /** Force a re-fetch. Wired to SwipeRefreshLayout. */

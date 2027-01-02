@@ -22,6 +22,9 @@
 
 package com.sellwild.sdk
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 object SellwildLocalizedListings {
@@ -145,6 +148,33 @@ object SellwildLocalizedListings {
             }
         }
         return out
+    }
+
+    // ── Waiting ───────────────────────────────────────────────────────────────
+
+    /**
+     * How long the feed, its ads included, may wait for the localized file once
+     * the main listings are in. After that it draws without it; a later answer
+     * is dropped, so cards never move under the reader.
+     */
+    internal const val MAX_WAIT_MS = 1_500L
+
+    /**
+     * What [fetch] gives, or null when it fails or takes longer than [limitMs].
+     * It runs in [scope], not as a child of the caller: a blocking read can't be
+     * cancelled, and the caller would otherwise wait for it to end.
+     */
+    internal suspend fun <T : Any> firstAnswer(
+        scope: CoroutineScope,
+        limitMs: Long = MAX_WAIT_MS,
+        fetch: suspend () -> Result<T>,
+    ): T? {
+        val running = scope.async { fetch() }
+        try {
+            return withTimeoutOrNull(limitMs) { running.await().getOrNull() }
+        } finally {
+            running.cancel()
+        }
     }
 
     // ── Remote parsing ────────────────────────────────────────────────────────
