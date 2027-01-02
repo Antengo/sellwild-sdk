@@ -251,8 +251,9 @@ public final class SellwildFeedView: UIView {
 
     /// After the primary fetch, optionally disperse geo-based secondary
     /// listings into the feed before rendering. When the integration is off,
-    /// no state resolves, or the secondary fetch fails/404s, the primary feed
-    /// renders unchanged (current behavior). Runs on the main thread.
+    /// no state resolves, or the secondary fetch fails, 404s or takes longer than
+    /// `SellwildLocalizedListings.maxWait`, the primary feed renders unchanged.
+    /// Runs on the main thread.
     private func applyLocalizedDispersion(primary: [SellwildListing]) {
         guard let integration = SellwildLocalizedListings.resolve(config: config) else {
             finishLoad(with: primary)
@@ -267,21 +268,20 @@ public final class SellwildFeedView: UIView {
         }
 
         NSLog("[Sellwild] localized listings state=%@ everyN=%d url=%@", state, everyN, url.absoluteString)
-        apiClient.fetchCacheListings(url: url) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                switch result {
-                case .success(let secondary):
-                    let merged = SellwildLocalizedListings.merge(primary: primary, secondary: secondary, everyN: everyN)
-                    NSLog("[Sellwild] localized merge primary=%d secondary=%d merged=%d",
-                          primary.count, secondary.count, merged.count)
-                    self.finishLoad(with: merged)
-                case .failure(let error):
-                    NSLog("[Sellwild] localized fetch skipped: %@", error.localizedDescription)
-                    self.finishLoad(with: primary)
-                }
+        SellwildLocalizedListings.firstAnswer(fetch: { done in
+            apiClient.fetchCacheListings(url: url, completion: done)
+        }, completion: { [weak self] secondary in
+            guard let self = self else { return }
+            guard let secondary = secondary else {
+                NSLog("[Sellwild] localized listings skipped: failed or too slow")
+                self.finishLoad(with: primary)
+                return
             }
-        }
+            let merged = SellwildLocalizedListings.merge(primary: primary, secondary: secondary, everyN: everyN)
+            NSLog("[Sellwild] localized merge primary=%d secondary=%d merged=%d",
+                  primary.count, secondary.count, merged.count)
+            self.finishLoad(with: merged)
+        })
     }
 
     private func finishLoad(with listings: [SellwildListing]) {
